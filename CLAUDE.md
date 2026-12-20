@@ -21,7 +21,8 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 - MCP tools: validate inputs, return structured errors, never print to stdout (stdio transport).
 - Every tool result states `basis` (record|median). Never derive percentiles or ranges from medians.
 - Agent graph pauses for human approval before any report is final. Never bypass.
-- Secrets only in .env (gitignored). Never log or echo them.
+- Secrets only in .env (gitignored). Never log or echo them (incl. GEMINI_API_KEY).
+- LLM calls only via agent/llm.py (ADR-0007). LLM never computes numbers; maths is SQL/Python. Free-tier model = synthetic input only.
 
 ## Workflow
 - After finishing any feature, and before /compact, run save-memory.
@@ -41,7 +42,7 @@ Not for style, naming or routine refactors.
 
 ## Gotchas
 - Stop hook runs pytest; exit code 5 (no tests collected) is treated as pass.
-- Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents or use Bash.
+- Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents; do not read it another way.
 - Hooks live in .claude/settings.json; put must-always rules there, not here.
 - Rental data is public but messy and licences are unverified: no source loads until I confirm its licence (ADR-0006).
 

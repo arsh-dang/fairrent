@@ -1,7 +1,7 @@
 # 4. Use LangGraph instead of a framework-free loop
 
 Date: 2026-12-20
-Status: Accepted
+Status: Accepted. Refined by ADR-0007 (the `llm.py` client is now a provider-agnostic `LLMClient`).
 
 ## Context
 CompSight is a multi-step workflow with two bounded loops (retry 3, revise 2) and a human pause that may last days. The author previously built [agent-from-scratch](https://github.com/arsh-dang/agent-from-scratch): a minimal tool-calling loop on the Anthropic SDK with no framework, step/time/cost limits, tools that never raise, JSONL cost logs, an MCP client with an allowlist, and an eval script. That loop is a single model-driven tool-use cycle that runs to completion in one process. CompSight's graph is mostly deterministic edges between named nodes, and it must survive a restart while waiting for approval.

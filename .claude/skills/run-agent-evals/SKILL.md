@@ -8,5 +8,5 @@ description: Run the FairRent agent eval tasks and update the README results tab
 4. Per task capture: pass/fail, expected tool calls, basis stated, no percentile or range from median data, report cites only retrieved figures, approval pause reached, latency, token cost.
 5. Update the results table in README.md under "Eval results": one row per task, with date, result, notes. Keep older rows; mark regressions.
 6. Compare with the previous run. Report regressions first, plainly. Do not hide failures or loosen criteria to pass.
-7. Real LLM calls cost money: state the task count and rough cost before a full run.
+7. Use `--provider {gemini,anthropic,ollama}`; run the same tasks for each requested provider and add one README row per provider with pass rate, steps, latency, tokens, cost. Free tier: $0 but daily quotas may stop a run; report that, never hide it. Paid providers cost money: state task count and rough cost first. Synthetic data only.
 8. Run save-memory if results change status.

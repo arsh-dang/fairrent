@@ -2,6 +2,12 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-20: Decision: Gemini free tier default via provider-agnostic LLM layer (ADR-0007)
+- Advisor (opus): recommended A (Gemini default through a thin LLMClient over LangChain, with conditions), medium confidence; agreed with main session. Added: MODEL_TIER guard refusing free tier with real-user data, LangChain retries off, unknown model in pricing table is an error, pinned model names, AC-22 names provider. Corrections: ADR-0004 stays Accepted (refined, not superseded); CLAUDE.md told agents to use Bash for .env.example, which bypasses the deny rule, so removed.
+- User choice: Gemini default, anthropic and ollama supported. Overridden: no.
+- Applied: ADR-0007, SPEC (§12 LLM layer, limits, failure modes, AC-24..28), ARCHITECTURE invariants 15-17 and diagram, README data note and eval table, .env.example, pyproject deps, run-agent-evals skill, CLAUDE.md.
+- Not applied: deny rules cover only the Read tool, so GEMINI_API_KEY is not protected from Bash reads; settings hardening awaits the user.
+
 ## 2026-12-20: Decision: pivot CompSight (sales) to FairRent (rent)
 - Advisor (decision-advisor, opus): recommended A, full pivot with NSW adapter first, medium confidence; agreed with main session; added fair-range rule, granularity checks, no cross-basis ranking, negotiation points as general information.
 - User choice: A; name FairRent. Overridden: no.

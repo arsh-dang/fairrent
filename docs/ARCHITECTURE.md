@@ -12,7 +12,7 @@ Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (Fas
 
 ```
 src/fairrent/
-  config.py            settings from env; model id, limits, DB urls
+  config.py            settings from env; startup and per-run guards (tier, provider pairs, keys, pricing)
   models.py            pydantic: Request, AreaInfo, Envelope, RentStats, RentComparison, errors
   db.py                psycopg pool, parameterised queries only
   adapters/
@@ -28,7 +28,10 @@ src/fairrent/
     errors.py          structured error results
     tools/             rent_stats.py, compare_rent.py, nearby_areas.py
   agent/
-    state.py  graph.py  checks.py  llm.py
+    state.py  graph.py  checks.py
+    llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py)
+    redact.py          single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
+    pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     nodes/             understand_request, gather_data, check_results,
                        draft_report, human_approval, final_report
   api.py               POST /runs, GET /runs/{id}, POST /runs/{id}/decision
@@ -54,9 +57,12 @@ The repository directory is still named `compsight`; the Python package is `fair
 9. `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
 10. No personal data is stored. Every row carries source and licence; no source loads before the user confirms its licence.
 11. Loaders, tools and the API use different DB roles; the MCP process gets a minimal environment. Secrets live only in `.env`; never logged or put in tool errors or traces.
-14. A loader runs only for a source with a verified entry in `config/sources.toml`.
 12. Tests use synthetic fixtures; no network, no real data files.
 13. All adapters pass the same contract test suite.
+14. A loader runs only for a source with a verified entry in `config/sources.toml`.
+15. The LLM never computes a number; it only parses requests and words reports. All maths is SQL and Python.
+16. LLM calls go only through `LLMClient`; `langchain_*` imports exist only in `agent/llm.py` and `tracing.py`. API keys (Gemini, Anthropic, Langfuse) never appear in logs, errors, checkpoints or traces; `redact.py` is the single scrubber.
+17. Free-tier models run only on synthetic or test input. Startup and run start refuse `MODEL_TIER=free` with `ALLOW_REAL_USER_DATA=true`; the guard is a configuration tripwire, not proof of tier.
 
 ## Graph
 
@@ -99,7 +105,7 @@ flowchart LR
     NSW -->|SELECT-only role| PG[(Postgres<br/>rent data)]
     VIC -->|SELECT-only role| PG
     API -->|checkpoints| PG2[(Postgres<br/>checkpoints)]
-    API -->|Messages API| LLM[Claude Sonnet]
+    API -->|LLMClient via LangChain chat models| LLM[LLM provider<br/>gemini default / anthropic / ollama]
     API -->|traces| LF[Langfuse]
     SRC1[NSW Fair Trading<br/>bond lodgements] -.->|manual download, gitignored| L1[nsw_bond loader]
     SRC2[Homes Victoria<br/>Rental Report] -.->|manual download, gitignored| L2[vic loader]

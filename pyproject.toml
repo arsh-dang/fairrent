@@ -9,6 +9,10 @@ dependencies = [
     "fastmcp",
     "fastapi",
     "psycopg[binary]",
+    "langchain-core",
+    "langchain-google-genai",
+    "langchain-anthropic",
+    "langchain-ollama",
 ]
 
 [dependency-groups]

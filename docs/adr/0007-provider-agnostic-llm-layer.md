@@ -1,0 +1,41 @@
+# 7. Provider-agnostic LLM layer with Gemini free tier as the development default
+
+Date: 2026-12-20
+Status: Accepted
+Refines: ADR-0004 (its `llm.py` client). Supersedes nothing; ADR-0004 stays Accepted.
+
+## Context
+The LLM does two jobs only: `understand_request` (parse text into a validated `Request`) and `draft_report` (write markdown from tool results). All maths is deterministic SQL and Python. Development should cost $0. The user chose the Gemini API free tier as the default, with Anthropic and Ollama as alternatives and evals that compare providers. The earlier plan assumed Claude Sonnet and a $0.25 dollar cap per run, which means nothing for free calls.
+
+Free-tier data use: Google's official Gemini API pricing page lists "Used to improve our products: Yes" for the free tier and "No" for the paid tier (https://ai.google.dev/gemini-api/docs/pricing). Verified by the user from that page on 2026-12-20; the assistant has not fetched it independently. Free-tier prompts and responses may therefore be used by Google, with possible human review.
+
+Rate limits: quotas are per project, not per API key. Requests-per-day (RPD) resets at midnight Pacific; per-minute limits clear in seconds. The project's actual free-tier RPM and RPD are pending (the user will paste them from AI Studio). Other 429 details came from secondary sources and are unverified.
+
+decision-advisor (2026-12-20) recommended option A, medium confidence, with conditions; it agreed with the user's choice. Security, architecture and spec reviews (2026-12-20) tightened the guard, redaction and budget rules, now in SPEC §12.
+
+## Options considered
+1. **Gemini free tier by default through a thin wrapper over LangChain chat models** (gemini, anthropic, ollama). $0 to develop, easy provider comparison, `langchain-core` already arrives with LangGraph. Cost: free-tier data exposure, changing quotas and model names, provider differences leaking through the abstraction.
+2. **Claude Sonnet by default, Gemini and Ollama optional.** No training exposure and matches the earlier plan, but every run costs money.
+3. **Ollama by default.** No third party sees prompts and $0, but needs local hardware, structured output is weaker and evals are slow.
+4. **Each provider's own SDK, no LangChain.** Full control, three integrations to maintain.
+
+## Decision
+We will use option 1. The detailed rules and numbers live in SPEC §12; this ADR records the reasoning.
+- Config: `MODEL_PROVIDER` (default `gemini`), `MODEL_NAME` (**required, no default**: startup refuses if unset, so nothing runs on a guessed model name), `MODEL_TIER`, `ALLOW_REAL_USER_DATA` (strict boolean, default false). The intended Gemini default is a stable (non-preview) Flash-Lite model; the exact ID is pinned once the user confirms it from AI Studio.
+- Provider/tier pairs are validated (ollama is `local` only, anthropic is `paid` only, gemini is `free` or `paid` with explicit paid confirmation). `free` with real-user data refuses to start. This guard is a tripwire on what the operator declares; it cannot detect a free key labelled paid.
+- Keys live only in `.env`, as `SecretStr`. Nodes call a thin `LLMClient` in `agent/llm.py`; LangChain imports are allowed only there and in `tracing.py`, enforced by lint.
+- Retries: LangChain's are off; the client does bounded backoff on 429 and transient errors, counts every attempt against the call and token caps, never hangs, and fails fast on a per-day quota with a clear message.
+- Redaction: one boundary (`redact.py`) scrubs keys (Gemini, Anthropic, Langfuse) by value and pattern from exceptions, logs, checkpoints, API errors and Langfuse payloads. It is built and tested before the first real LLM call.
+- Deterministic maths: the LLM never computes a number; a mocked-LLM test proves report figures equal computed stats.
+- Cost: a pricing table per model with a check date; free calls cost $0 and tokens are still logged; unknown cloud models are an error.
+- Evals: `run_evals --provider` compares providers on the same synthetic tasks; quota-stopped runs are reported as incomplete.
+
+## Consequences
+- Development is free and providers can be compared on the same tasks.
+- Real downside: on the free tier, prompts may be read by humans and used for training. Only synthetic or test inputs are allowed until a paid key or local model is configured, and the guard is a config tripwire, not proof.
+- Downside: free quotas are small and per project, so one anonymous client could exhaust them for everyone, and full eval runs may hit the daily limit and be incomplete. Results can vary across providers and runs.
+- Downside: the abstraction hides differences in structured-output, usage-reporting and error behaviour across providers; the Anthropic and Ollama behaviour is not yet verified.
+- Downside: a leaked key or SDK error text could expose a secret; redaction needs adversarial tests (SPEC AC-26).
+- Downside: all three provider packages install unconditionally, widening the dependency surface; accepted for v1, revisit with optional extras. Dependency audit in CI is a next step.
+- Changes the earlier Claude Sonnet default; Anthropic remains supported.
+- Reversible: yes. The provider is config and the wrapper is the single coupling point.

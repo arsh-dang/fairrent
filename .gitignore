@@ -18,3 +18,5 @@ data/raw/
 !tests/fixtures/**/*.csv
 .claude/settings.local.json
 .DS_Store
+.envrc
+*.env

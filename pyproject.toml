@@ -1,7 +1,7 @@
 [project]
-name = "compsight"
+name = "fairrent"
 version = "0.1.0"
-description = "AI agent that finds comparable property sales and drafts market reports a human approves."
+description = "AI agent that checks whether an asking weekly rent is fair and drafts a report a human approves."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

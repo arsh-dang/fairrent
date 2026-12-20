@@ -1,6 +1,7 @@
-# CompSight
+# FairRent
 
-AI agent: Australian suburb/address -> comparable sales -> stats -> drafted report -> human approval.
+AI agent: renter gives area, bedrooms, dwelling type, asking weekly rent -> rental data via MCP -> "is this rent fair?" report -> human approval.
+Repo dir is still `compsight`; package is `fairrent`.
 Stack: Python 3.12, uv, LangGraph, FastAPI, Postgres (psycopg), FastMCP, Langfuse. Next.js later.
 
 ## Start of every task
@@ -11,13 +12,14 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 - `uv run pytest -q` tests
 - `uv run ruff format . && uv run ruff check --fix .` format and lint
 - `uv run mypy src` types
-- `uv run fastapi dev src/compsight/api.py` API (once it exists)
+- `uv run fastapi dev src/fairrent/api.py` API (once it exists)
 
 ## Conventions
 - Spec first: change docs/SPEC.md, then tests, then code.
 - Failing test before implementation. No network in tests; mock HTTP.
 - Typed everywhere (mypy strict). SQL is parameterised, never f-strings.
 - MCP tools: validate inputs, return structured errors, never print to stdout (stdio transport).
+- Every tool result states `basis` (record|median). Never derive percentiles or ranges from medians.
 - Agent graph pauses for human approval before any report is final. Never bypass.
 - Secrets only in .env (gitignored). Never log or echo them.
 
@@ -41,7 +43,7 @@ Not for style, naming or routine refactors.
 - Stop hook runs pytest; exit code 5 (no tests collected) is treated as pass.
 - Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents or use Bash.
 - Hooks live in .claude/settings.json; put must-always rules there, not here.
-- Sales data is public but messy: dedupe, normalise dates and prices before use.
+- Rental data is public but messy and licences are unverified: no source loads until I confirm its licence (ADR-0006).
 
 ## Pointers
 - docs/PROJECT_MEMORY.md: status, decisions, open questions, next steps

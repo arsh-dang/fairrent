@@ -11,5 +11,10 @@ node_modules/
 .next/
 data/raw/
 *.csv
+*.xlsx
+*.xls
+*.zip
+*.parquet
+!tests/fixtures/**/*.csv
 .claude/settings.local.json
 .DS_Store

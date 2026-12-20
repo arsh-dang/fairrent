@@ -1,0 +1,114 @@
+# Architecture
+
+Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: design only, no code yet. Product: FairRent, "is this rent fair?" (formerly CompSight).
+
+## Overview
+
+A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGraph agent turns the request into a validated query, calls a read-only MCP server for rental data, checks the results, drafts a one-page report, and pauses for a human to approve, revise or reject it. The MCP server exposes three common tools. Behind them, one adapter per state hides how that state's data is shaped: NSW publishes record-level bond lodgements by postcode, Victoria publishes suburb medians. Every result carries a `basis` (`record` or `median`) so the report never treats a median as a distribution. The agent never touches the database directly.
+
+Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
+
+## Codemap (planned)
+
+```
+src/fairrent/
+  config.py            settings from env; model id, limits, DB urls
+  models.py            pydantic: Request, AreaInfo, Envelope, RentStats, RentComparison, errors
+  db.py                psycopg pool, parameterised queries only
+  adapters/
+    base.py            RentAdapter protocol, shared compare logic
+    registry.py        resolve area text -> adapter; ambiguity handling
+    nsw_bond.py        record basis, by postcode
+    vic_rental_report.py   median basis, by suburb
+    data/              static adjacency and suburb->postcode tables
+  loaders/             one per source, own DB role; nsw_bond.py, vic_rental_report.py
+  migrations/          schema for rent tables and roles; separate schema for checkpoints
+  mcp/
+    server.py          FastMCP app, tool registration
+    errors.py          structured error results
+    tools/             rent_stats.py, compare_rent.py, nearby_areas.py
+  agent/
+    state.py  graph.py  checks.py  llm.py
+    nodes/             understand_request, gather_data, check_results,
+                       draft_report, human_approval, final_report
+  api.py               POST /runs, GET /runs/{id}, POST /runs/{id}/decision
+  tracing.py           Langfuse hooks
+config/sources.toml    per-source verified licence entries (loader gate)
+data/raw/              downloaded source files (gitignored)
+tests/                 synthetic fixtures only; adapter contract suite
+evals/                 30 tasks, runner, pinned data snapshot
+docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
+```
+The repository directory is still named `compsight`; the Python package is `fairrent`.
+
+## Invariants
+
+1. No report becomes final without an `approve` decision recorded in state.
+2. Tools are read-only: SELECT-only DB role, parameterised SQL, no write tools.
+3. The agent reaches rent data only through MCP tools. The only graph-side DB use is the checkpointer, in a schema the tools role cannot read.
+4. Every tool result states `basis`, `period`, `source`, `licence`, `matched`.
+5. Percentile and fair range come only from record basis with `n >= 20`. Quartiles, min and max need record basis with `n >= 8`. Median basis returns nulls with a reason. Never estimated.
+6. No comparison or ranking across bases or states.
+7. Every figure in a report comes from that run's tool results or a deterministic field derived from them (`nearby_summary`). Final reports contain no URLs, images or HTML.
+8. User text and data text are never followed as instructions. Negotiation points are general information, not legal advice.
+9. `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
+10. No personal data is stored. Every row carries source and licence; no source loads before the user confirms its licence.
+11. Loaders, tools and the API use different DB roles; the MCP process gets a minimal environment. Secrets live only in `.env`; never logged or put in tool errors or traces.
+14. A loader runs only for a source with a verified entry in `config/sources.toml`.
+12. Tests use synthetic fixtures; no network, no real data files.
+13. All adapters pass the same contract test suite.
+
+## Graph
+
+```mermaid
+flowchart TD
+    START([start]) --> U[understand_request]
+    U -- "not a rent check / bad input" --> R1([END rejected_request])
+    U -- "missing fields" --> N1([END needs_clarification])
+    U -- valid --> G[gather_data]
+    G -- "ambiguous area" --> N1([END needs_clarification])
+    G -- "out of coverage" --> R1
+    G --> C[check_results]
+    C -- "ok: record n>=20 or median available" --> D[draft_report]
+    C -- "record n<20, retry<3: next ladder step" --> G
+    C -- "retryable error, retry<3: same step" --> G
+    C -- "retries used, record 8<=n<20" --> D
+    C -- "retries used, n<8" --> E1([END insufficient_data])
+    C -- "median unavailable" --> E1
+    C -- "retryable error, retries used" --> E3([END error])
+    D -- "draft check failed, once" --> D
+    D -- "draft check failed twice" --> E3
+    D --> H{{human_approval<br/>interrupt}}
+    H -- approve --> F[final_report]
+    H -- "revise, revise<2" --> D
+    H -- "revise at limit: REVISE_LIMIT" --> H
+    H -- reject --> E2([END rejected_by_human])
+    H -- "TTL expired" --> E2
+    F --> DONE([END approved])
+```
+
+## System
+
+```mermaid
+flowchart LR
+    User((Renter / approver)) -->|HTTP| API[FastAPI<br/>LangGraph runtime]
+    API -->|stdio MCP client| MCP[FastMCP server<br/>rent_stats, compare_rent, nearby_areas]
+    MCP --> REG[adapter registry]
+    REG --> NSW[nsw_bond adapter<br/>basis: record]
+    REG --> VIC[vic_rental_report adapter<br/>basis: median, suburb]
+    NSW -->|SELECT-only role| PG[(Postgres<br/>rent data)]
+    VIC -->|SELECT-only role| PG
+    API -->|checkpoints| PG2[(Postgres<br/>checkpoints)]
+    API -->|Messages API| LLM[Claude Sonnet]
+    API -->|traces| LF[Langfuse]
+    SRC1[NSW Fair Trading<br/>bond lodgements] -.->|manual download, gitignored| L1[nsw_bond loader]
+    SRC2[Homes Victoria<br/>Rental Report] -.->|manual download, gitignored| L2[vic loader]
+    L1 -->|write role| PG
+    L2 -->|write role| PG
+```
+
+## Data flow notes
+- Source files are downloaded by hand, kept out of git, loaded idempotently by per-source loaders after the user confirms each licence.
+- Adding a state means a new adapter, loader, fixtures and contract tests (skill `add-state-source`) plus an ADR for the licence and basis.
+- The checkpointer stores state in Postgres so approval can arrive after a restart.
+- MCP is stdio; the server logs to stderr only.

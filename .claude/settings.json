@@ -1,0 +1,47 @@
+{
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)"],
+    "ask": ["Bash(git push *)"]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          { "type": "command", "command": "cat \"$CLAUDE_PROJECT_DIR/docs/PROJECT_MEMORY.md\"" }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Preserve in the summary: current task, decisions made this session, unresolved spec/code disagreements, files changed. Full memory is in docs/PROJECT_MEMORY.md.'"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet ruff format . >/dev/null; uv run --quiet ruff check --fix . ; true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet pytest -q >&2; rc=$?; if [ $rc -ne 0 ] && [ $rc -ne 5 ]; then exit 2; fi; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

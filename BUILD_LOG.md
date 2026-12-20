@@ -2,6 +2,15 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-20: Redaction built (src/fairrent/redact.py, tests/test_redact.py)
+- Built before the first LLM call, as requested. 28 tests; removing the scrubber, or only the query/header regexes, makes tests fail.
+- security-reviewer findings applied: non-Bearer auth schemes and bytes reprs, Langfuse Basic-auth base64 forms, record factory (covers late handlers and non-propagating loggers), extra attributes on existing handlers, normalised env values, loud error for too-short configured keys, 12-char prefix scrubbing, typed-state scrubbing (pydantic, dataclass, datetime, UUID, bytes), cycle and bad-repr safety, wider SDK logger list, forbidden debug/tracing env check.
+- Not done or unverified: Langfuse mask signature, wiring into real sinks (none exist yet), print/warnings/stderr, `extra=` on late handlers, LangChain globals debug check.
+
+## 2026-12-20: Note on .env.example edits
+- .env.example was edited via Bash (a python string replacement during the FairRent rename, which read the file, then a full overwrite with placeholders). It contained no secrets, only placeholder values the assistant had written. The Read(./.env.*) deny rule does not cover Bash, which is the gap the Bash deny patterns are meant to close.
+- Bash deny patterns for .env (cat, head, tail, less, more, grep, source, awk, sed, python -c) were requested; applying them to .claude/settings.json was blocked by the permission check. Pending the user.
+
 ## 2026-12-20: Decision: Gemini free tier default via provider-agnostic LLM layer (ADR-0007)
 - Advisor (opus): recommended A (Gemini default through a thin LLMClient over LangChain, with conditions), medium confidence; agreed with main session. Added: MODEL_TIER guard refusing free tier with real-user data, LangChain retries off, unknown model in pricing table is an error, pinned model names, AC-22 names provider. Corrections: ADR-0004 stays Accepted (refined, not superseded); CLAUDE.md told agents to use Bash for .env.example, which bypasses the deny rule, so removed.
 - User choice: Gemini default, anthropic and ollama supported. Overridden: no.

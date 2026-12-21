@@ -232,7 +232,13 @@ def _fetch_one(
     if not found:
         raise FetchError("no files found on the source page")
     if backfill:
-        chosen = sorted(found, key=lambda c: periods.key(c.period))[-backfill:]  # oldest first
+        # the last N calendar months ending at the newest listed one, whatever the page skips
+        newest = max(periods.key(c.period) for c in found)
+        floor = newest[0] * 12 + newest[1] - backfill
+        chosen = sorted(
+            (c for c in found if periods.key(c.period)[0] * 12 + periods.key(c.period)[1] > floor),
+            key=lambda c: periods.key(c.period),
+        )  # oldest first
     else:
         chosen = [latest(found)]
     # Resource hosts may serve a download of a file the CKAN listing named; nothing else.

@@ -1807,3 +1807,16 @@ def test_backfill_loads_an_accepted_but_unloaded_period(store: Store) -> None:
         backfill(make_source(), store, 2)  # fetched, not loaded
         again = backfill(make_source(), store, 2, load=True, loaders={"nsw_bonds": loader})
     assert seen == ["2026-10", "2026-11"] and [r.status for r in again] == ["loaded", "loaded"]
+
+
+def test_backfill_window_is_calendar_months_not_the_count_of_listed_files(store: Store) -> None:
+    files = {
+        file_url("november_2026"): xlsx_bytes(good_rows(10, rent=400.0)),
+        file_url("october_2026"): xlsx_bytes(good_rows(10, rent=450.0)),
+        file_url("june_2026"): xlsx_bytes(good_rows(10, rent=500.0)),  # inside 6 months
+        file_url("march_2025"): xlsx_bytes(good_rows(10, rent=550.0)),  # a gap, then old
+    }
+    with respx.mock(assert_all_called=False) as router:
+        mock_world(router, files=files)
+        results = backfill(make_source(), store, 6)
+    assert [r.period for r in results] == ["2026-06", "2026-10", "2026-11"]

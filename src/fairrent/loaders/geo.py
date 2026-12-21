@@ -2,7 +2,8 @@
 
 The zip is untrusted but already passed the fetch checks (pinned sha256, allowlisted entries). It is
 read in memory with pyshp, never extracted. Only NSW and VIC features are kept. Every statement is
-parameterised; nothing from the file goes into SQL text or a log line (only counts and areas do).
+parameterised; nothing from the file goes into SQL text. The log carries counts, areas and, escaped
+with %r, the names of suburbs left without a postcode.
 Each load is one transaction: replace this source's boundaries, then rebuild the two derived plain
 tables `rent.suburb_postcode` and `rent.postcode_adjacency` once both boundary tables are present.
 """
@@ -164,19 +165,18 @@ _POA_STATE = (
     "FROM (SELECT postcode, state, sum(area_m2) AS a FROM sal_poa_overlap WHERE area_m2 >= %s "
     "GROUP BY postcode, state) x ORDER BY postcode, a DESC, state"
 )
-# Overlaps kept per suburb: those of at least the tolerance in postcodes of the suburb's own state.
-# A suburb with no such overlap (tiny, or a border suburb inside a postcode that is mostly the
-# other state) keeps its single largest overlap whatever the state, so a known suburb never
-# vanishes and a sliver can never displace its real postcode.
+# Overlaps kept per suburb: every overlap of at least the tolerance in a postcode of the suburb's
+# own state, plus its single largest overlap whatever the state or the size. So a known suburb
+# never vanishes (Barooga, NSW, mostly inside the Victorian-majority 3644), a sliver in its own
+# state can never displace its real postcode, and the primary is simply the largest overlap (no
+# percentage).
 _KEPT = (
     "SELECT suburb_code, name, state, postcode, area_m2, total_m2 FROM ("
     " SELECT o.*, (ps.state = o.state) AS own, "
-    "  bool_or(ps.state = o.state AND o.area_m2 >= %s) OVER w AS has_own, "
-    "  max(o.area_m2) OVER w AS biggest_any "
-    " FROM sal_poa_overlap o JOIN poa_state ps ON ps.postcode = o.postcode "
-    " WINDOW w AS (PARTITION BY o.suburb_code)"
-    ") x WHERE (has_own AND own AND area_m2 >= %s) "
-    "OR (NOT has_own AND area_m2 > 0 AND area_m2 = biggest_any) "
+    "  row_number() OVER (PARTITION BY o.suburb_code ORDER BY o.area_m2 DESC, o.postcode) AS rk "
+    " FROM sal_poa_overlap o LEFT JOIN poa_state ps ON ps.postcode = o.postcode "
+    " WHERE o.area_m2 > 0"
+    ") x WHERE rk = 1 OR (own AND area_m2 >= %s) "
     "ORDER BY suburb_code, area_m2 DESC, postcode"
 )
 _BIG_ROWS = "SELECT suburb_code, postcode, area_m2 FROM sal_poa_overlap WHERE area_m2 >= %s"
@@ -246,7 +246,7 @@ def rebuild_derived(conn: psycopg.Connection[Any], edition: str) -> dict[str, in
         conn.execute(statement)  # fixed text
     conn.execute(_OVERLAPS)
     conn.execute(_POA_STATE, (SLIVER_M2,))
-    kept = conn.execute(_KEPT, (SLIVER_M2, SLIVER_M2)).fetchall()
+    kept = conn.execute(_KEPT, (SLIVER_M2,)).fetchall()
     kept_keys = {(row[0], row[3]) for row in kept}
     dropped = [
         float(area)
@@ -260,8 +260,8 @@ def rebuild_derived(conn: psycopg.Connection[Any], edition: str) -> dict[str, in
         if (code, postcode) not in kept_keys
     ]
     log.info(
-        "geography: %d overlap(s) of at least %.0f m2 left out because the postcode belongs to "
-        "another state than the suburb (largest %.0f m2)",
+        "geography: %d overlap(s) of at least %.0f m2 not kept (a postcode of another state or of "
+        "no state, and not the suburb's largest); largest %.0f m2",
         len(other_state),
         SLIVER_M2,
         max(other_state, default=0.0),

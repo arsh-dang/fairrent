@@ -109,6 +109,10 @@ def sal_zip() -> bytes:
             rect(X0 + 0.02, Y0 - 0.28, 0.08 + 0.000002, 0.03),
         ),  # NSW, in 3644 + an NSW sliver in 2004
         (("10008", "Tiny", "1", 1.0), rect(X0 + 0.02, Y0 + 0.07, 0.00004, 0.00004)),  # ~16 m2
+        (
+            ("10013", "Edgeville", "1", 1.0),
+            rect(X0 + 0.02, Y0 - 0.24, 0.08 + 0.0000048, 0.03),
+        ),  # ~1,500 m2 into 2004
         (("10012", "Eastside", "1", 1.0), square(1, -3)),  # NSW, fills 2004
         (("10010", "Cobram", "2", 1.0), square(0, -3)),  # VIC, fills most of 3644
         (("10011", "Northside", "2", 1.0), square(-1, 0)),  # VIC, in 3001
@@ -209,6 +213,7 @@ def test_only_nsw_and_vic_are_kept(loader: psycopg.Connection[Any], tmp_path: Pa
         "Cobram",
         "Northside",
         "Eastside",
+        "Edgeville",
     ]
 
 
@@ -299,7 +304,7 @@ def test_a_second_load_replaces_and_a_bad_file_changes_nothing(
     with pytest.raises(LoadError):
         geo.load_file(loader, source("abs_sal_2021", bad), path)
     assert rows(loader, "SELECT count(*) FROM rent.suburb_postcode") == before
-    assert rows(loader, "SELECT count(*) FROM geo.sal") == [(11,)]
+    assert rows(loader, "SELECT count(*) FROM geo.sal") == [(12,)]
 
 
 def test_a_file_that_does_not_match_the_pinned_hash_is_refused(
@@ -436,3 +441,15 @@ def test_a_failed_rebuild_changes_nothing(loader: psycopg.Connection[Any], tmp_p
         geo.load_file(loader, other, path)  # fails inside the transaction, after the replace
     assert rows(loader, "SELECT count(*) FROM rent.suburb_postcode") == before
     assert rows(loader, "SELECT DISTINCT edition FROM geo.sal") == [("2021-07",)]
+
+
+def test_an_own_state_overlap_just_over_the_tolerance_does_not_displace_the_main_postcode(
+    loader: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    load_both(loader, tmp_path)
+    got = rows(
+        loader,
+        "SELECT postcode, is_primary FROM rent.suburb_postcode WHERE suburb_name = 'Edgeville' "
+        "ORDER BY area_m2 DESC",
+    )
+    assert got == [("3644", True), ("2004", False)]  # the small NSW overlap is kept, not primary

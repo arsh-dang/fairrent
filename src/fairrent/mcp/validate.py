@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import (
     BaseModel,
@@ -14,7 +14,7 @@ from pydantic import (
     field_validator,
 )
 
-Dwelling = Literal["house", "unit", "other"]
+from fairrent.models import Dwelling, State
 
 
 def _whole_number(value: Any) -> Any:
@@ -38,7 +38,7 @@ class StatsInput(_Base):
     area: str = Field(min_length=1)
     bedrooms: Annotated[StrictInt, Field(ge=0, le=6)]
     dwelling_type: Dwelling
-    state: Literal["NSW", "VIC"] | None = None
+    state: State | None = None
     window_months: Annotated[StrictInt, Field(ge=3, le=24)] = 6
     pool_adjacent: StrictBool = False
 
@@ -54,7 +54,7 @@ class CompareInput(StatsInput):
 
 class NearbyInput(_Base):
     area: str = Field(min_length=1)
-    state: Literal["NSW", "VIC"] | None = None
+    state: State | None = None
     max_results: Annotated[StrictInt, Field(ge=1, le=10)] = 5
 
 

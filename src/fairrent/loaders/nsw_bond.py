@@ -219,7 +219,7 @@ def _with_seq(row: Row, seq: int) -> Row:
 
 
 def check_reject_rate(*, total: int, rejected: int, valid: int, unknown: int = 0) -> None:
-    """Bad values are capped at 5% of rows; `U` markers (never loaded) at 25%, as in fetch."""
+    """Bad values are capped at 5% of rows; `U` markers (never loaded) at 10%, as in fetch."""
     if valid == 0:
         raise LoadError("no valid rows in the file")
     if rejected * 100 > REJECT_PERCENT * total:

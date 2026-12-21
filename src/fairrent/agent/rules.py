@@ -1,0 +1,315 @@
+"""Deterministic graph rules: the retry ladder, check_results, nearby_summary, the facts the
+writer sees, the draft check and report clean-up (SPEC 3, 5.5, 7, 8). No LLM and no I/O here, so
+every number a report states comes from tool results by plain Python."""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from fairrent.agent.state import MAX_RETRIES
+
+# SPEC 5.5: bedrooms and dwelling type are never widened.
+LADDER: tuple[dict[str, Any], ...] = (
+    {"window_months": 6, "pool_adjacent": False},
+    {"window_months": 12, "pool_adjacent": False},
+    {"window_months": 12, "pool_adjacent": True},
+    {"window_months": 24, "pool_adjacent": True},
+)
+NEARBY_WINDOW_MONTHS = LADDER[0]["window_months"]  # same period as the first pass (SPEC 5.5)
+MAX_NEARBY = 5
+MIN_N_VERDICT = 20
+MIN_N_THIN = 8
+STALE_AFTER_DAYS = 90  # provisional: a caveat, not a verdict input
+RETRYABLE = {"DB_UNAVAILABLE", "TIMEOUT"}
+FINAL_ERRORS = {"AMBIGUOUS_AREA": "needs_clarification", "OUT_OF_COVERAGE": "rejected_request"}
+GENERAL_INFORMATION = "General information, not advice."
+
+# ---- check_results --------------------------------------------------------------------------
+
+
+def check_results(state: dict[str, Any]) -> dict[str, Any]:
+    """Decide ok / retry / retry_same / thin / fail / insufficient and say why (SPEC 3 edges)."""
+    errors = state.get("tool_errors") or []
+    retry = int(state.get("retry_count", 0))
+    for err in errors:
+        if err["code"] in FINAL_ERRORS:
+            return {"decision": FINAL_ERRORS[err["code"]], "reasons": [err["code"]]}
+    if any(err["code"] in RETRYABLE for err in errors):
+        if retry < MAX_RETRIES:
+            return {"decision": "retry_same", "reasons": ["retryable tool error"]}
+        return {"decision": "fail", "reasons": ["retryable error persisted"]}
+    if errors:
+        return {"decision": "fail", "reasons": [errors[0]["code"]]}
+    cmp = state.get("comparison") or {}
+    if cmp.get("basis") == "median":
+        if cmp.get("available"):
+            return {"decision": "ok", "reasons": []}
+        return {"decision": "insufficient", "reasons": [str(cmp.get("reason", "unavailable"))]}
+    n = int(cmp.get("n") or 0)
+    if n >= MIN_N_VERDICT:
+        return {"decision": "ok", "reasons": []}
+    if retry < MAX_RETRIES:
+        return {"decision": "retry", "reasons": [f"n={n} is below {MIN_N_VERDICT}"]}
+    if n >= MIN_N_THIN:
+        return {"decision": "thin", "reasons": [f"n={n} after the widening ladder"]}
+    return {"decision": "insufficient", "reasons": [f"n={n} after the widening ladder"]}
+
+
+# ---- nearby_summary (SPEC 5.5) --------------------------------------------------------------
+
+
+def nearby_summary(comparison: dict[str, Any], stats: list[dict[str, Any]]) -> dict[str, Any]:
+    """Neighbours whose median is below the home median, cheapest first, with the dollar gap.
+
+    No percentage threshold. Areas that are unavailable, thin, a different basis or a pool member
+    are excluded and counted.
+    """
+    home = comparison.get("median_weekly_aud")
+    cheaper: list[dict[str, Any]] = []
+    excluded = 0
+    matched = comparison.get("matched") or {}
+    pooled = set(matched.get("pooled_members") or [])
+    # SPEC 5.5: same period only. A widened or pooled home figure is not comparable with the
+    # first-pass window, unpooled neighbour medians, so say so instead of comparing.
+    comparable = (
+        not matched.get("pooled") and comparison.get("window_months") == NEARBY_WINDOW_MONTHS
+    )
+    if not comparable:
+        return {"cheaper": [], "excluded": len(stats), "comparable": False}
+    for item in stats:
+        name = (item.get("area") or {}).get("name")
+        median = item.get("median_weekly_aud")
+        usable = (
+            isinstance(home, int)
+            and isinstance(median, int)
+            and item.get("available")
+            and not item.get("low_sample")
+            and item.get("basis") == comparison.get("basis")
+            and name not in pooled
+        )
+        if not usable:
+            excluded += 1
+        elif isinstance(home, int) and isinstance(median, int) and median < home:
+            cheaper.append(
+                {"area": name, "median_weekly_aud": median, "difference_aud": home - median}
+            )
+        else:
+            excluded += 1
+    cheaper.sort(key=lambda row: (row["median_weekly_aud"], str(row["area"])))
+    return {"cheaper": cheaper, "excluded": excluded, "comparable": True}
+
+
+# ---- facts and caveats ----------------------------------------------------------------------
+
+
+def money(value: int | float) -> str:
+    return f"${int(Decimal(str(value)).quantize(Decimal(1), rounding=ROUND_HALF_UP)):,}"
+
+
+def signed_percent(value: float) -> str:
+    return f"{abs(value):.1f}%"
+
+
+def _stale(as_of: date, data_as_of: str | None) -> bool:
+    if not data_as_of:
+        return False
+    return (as_of - date.fromisoformat(data_as_of)).days > STALE_AFTER_DAYS
+
+
+def caveats(state: dict[str, Any]) -> list[str]:
+    """Caveats come from the data by rule, never from the writer (SPEC 7 item 7)."""
+    cmp, req = state.get("comparison") or {}, state.get("request") or {}
+    out: list[str] = []
+    area = cmp.get("area") or {}
+    if cmp.get("basis") == "record":
+        out.append(
+            f"Based on rental bond lodgements for postcode {area.get('postcode')} "
+            f"({area.get('state')}), not advertised asking rents; the two can differ."
+        )
+    window = cmp.get("window_months")
+    if window:
+        out.append(f"The window is the {window} months ending {cmp.get('data_as_of')}.")
+    n = cmp.get("n")
+    if cmp.get("basis") == "record" and isinstance(n, int) and n < MIN_N_VERDICT:
+        out.append(
+            f"Thin data: only {n} matching records, so no percentile, range or verdict is given."
+        )
+    matched = cmp.get("matched") or {}
+    if matched.get("pooled"):
+        out.append("Figures describe a group of adjacent areas, not the home area alone.")
+    if (state.get("nearby_summary") or {}).get("comparable") is False:
+        out.append(
+            "Nearby areas are not compared: this figure covers a widened or pooled window, and "
+            "the neighbours' medians cover the first-pass window."
+        )
+    if req.get("dwelling_type") == "house" and area.get("state") == "NSW":
+        out.append("In this data, house includes terraces, townhouses and semi-detached homes.")
+    if _stale(date.fromisoformat(state["as_of"]), cmp.get("data_as_of")):
+        out.append(f"The latest data is from {cmp.get('data_as_of')}, so it may be out of date.")
+    for note in cmp.get("notes") or []:
+        out.append(str(note))
+    out.append(GENERAL_INFORMATION)
+    return out
+
+
+def sources_lines(cmp: dict[str, Any]) -> list[str]:
+    period = cmp.get("period") or {}
+    return [
+        f"Source: {cmp.get('source')}; licence: {cmp.get('licence')}.",
+        f"Period: {period.get('from')} to {period.get('to')}; "
+        f"latest data month: {cmp.get('data_as_of')}"
+        + (f"; file updated: {cmp['source_updated']}." if cmp.get("source_updated") else "."),
+    ]
+
+
+def build_facts(state: dict[str, Any]) -> dict[str, Any]:
+    """Everything the writer may state, pre-formatted. The draft check allows only these."""
+    cmp, req = state["comparison"], state["request"]
+    asking = req["asking_weekly_rent_aud"]
+    diff, pct = cmp.get("asking_vs_median_aud"), cmp.get("asking_vs_median_pct")
+    area = cmp.get("area") or {}
+    direction = None
+    if diff is not None:
+        direction = "above" if diff > 0 else "below" if diff < 0 else "equal to"
+    facts: dict[str, Any] = {
+        "subject": f"{req['bedrooms']}-bedroom {req['dwelling_type']}, "
+        f"postcode {area.get('postcode')}, {area.get('state')}",
+        "asking": money(asking),
+        "basis": cmp.get("basis"),
+        "basis_label": "NSW rental bond lodgements (individual records)"
+        if cmp.get("basis") == "record"
+        else "moving annual suburb medians",
+        "records_in_window": cmp.get("n"),
+        "median": money(cmp["median_weekly_aud"]) if cmp.get("median_weekly_aud") else None,
+        "asking_vs_median": (
+            f"{money(abs(diff))} ({signed_percent(pct)}) {direction} the median"
+            if diff is not None and pct is not None
+            else None
+        ),
+        "verdict": cmp.get("band"),
+        "verdict_basis": cmp.get("band_basis"),
+        "percentile": cmp.get("percentile"),
+        "fair_range": (
+            f"{money(cmp['fair_range']['low'])} to {money(cmp['fair_range']['high'])} "
+            "(the middle half of recent matching records)"
+            if cmp.get("fair_range")
+            else None
+        ),
+        "indicative_range": None,
+        "reason_no_verdict": cmp.get("null_reason") if cmp.get("band") is None else None,
+        "nearby_cheaper": [
+            {
+                "area": row["area"],
+                "median": money(row["median_weekly_aud"]),
+                "cheaper_by": money(row["difference_aud"]),
+            }
+            for row in (state.get("nearby_summary") or {}).get("cheaper", [])
+        ],
+        "negotiation_allowed": cmp.get("band") == "above",
+    }
+    return facts
+
+
+# ---- draft check ----------------------------------------------------------------------------
+
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_LIST_MARKER = re.compile(r"(?m)^\s*(?:#{1,6}\s*)?(?:\d{1,2}[.)]\s+)")
+_NUMBER_WORDS = re.compile(
+    r"(?i)\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|"
+    r"ninety|hundred|thousand|half|third|thirds|quarter|quarters|double|triple|twice|"
+    r"per ?cent)\b|[\u00bc-\u00be\u2150-\u215e\u2460-\u2473]"
+)
+_ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
+_URL = re.compile(r"(?i)(?:https?://|www\.)\S+")
+_TAG = re.compile(r"</?[A-Za-z][^>]*>|<!--.*?-->|<![A-Za-z][^>]*>", re.S)
+_NEGATION = r"n't|\bnot\b|\bno\b|unavailable|\bcannot\b|\bn/a\b|\bwithout\b|\bnone\b"
+_REF_DEF = re.compile(r"(?m)^\s*\[[^\]]+\]:.*$")
+_REF_LINK = re.compile(r"!?\[([^\]]*)\]\[[^\]]*\]")
+_SCHEME = re.compile(r"(?i)\b(?:javascript|data|vbscript|ftp|mailto|file):\S*")
+_CONTROL_CHARS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]"
+)
+_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def _numbers(text: str) -> set[str]:
+    found: set[str] = set()
+    for token in _NUMBER.findall(text):
+        cleaned = token.replace(",", "").rstrip(".")
+        found.add(cleaned)
+        if "." in cleaned:
+            found.add(cleaned.rstrip("0").rstrip("."))
+    return found
+
+
+def _canonical(text: str) -> set[str]:
+    """Numbers as the writer may spell them ("520.00" is 520, "12.50" is 12.5)."""
+    out: set[str] = set()
+    for token in _NUMBER.findall(text):
+        cleaned = token.replace(",", "").rstrip(".")
+        if "." in cleaned:
+            cleaned = cleaned.rstrip("0").rstrip(".")
+        out.add(cleaned)
+    return out
+
+
+def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
+    """What is wrong with a draft, per SPEC 8: numbers not in the facts, an implied percentile or
+    range, a negotiation section when it is not allowed, a missing verdict."""
+    problems: list[str] = []
+    allowed = _numbers(json.dumps(facts))
+    draft = _ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", draft))
+    body = _LIST_MARKER.sub("", draft)
+    prose = "\n".join(line for line in draft.splitlines() if not line.lstrip().startswith("#"))
+    stray = sorted(n for n in _canonical(body) if n not in allowed)
+    if stray:
+        problems.append(f"numbers that are not in the facts: {', '.join(stray[:8])}")
+    words = sorted({m.group(0).lower() for m in _NUMBER_WORDS.finditer(prose)})
+    if words and not set(words) <= set(re.findall(r"(?i)[a-z]+", json.dumps(facts).lower())):
+        problems.append(f"figures written as words, which the facts do not contain: {words[:6]}")
+    if facts.get("percentile") is None:
+        for sentence in re.split(r"(?<=[.!?\n])", prose):
+            if re.search(r"percentile", sentence, re.I) and not re.search(
+                _NEGATION,
+                sentence,
+                re.I,
+            ):
+                problems.append("it implies a percentile that the data does not support")
+                break
+    if facts.get("fair_range") is None and re.search(r"fair range|typical range", prose, re.I):
+        for sentence in re.split(r"(?<=[.!?\n])", prose):
+            if re.search(r"fair range|typical range", sentence, re.I) and not re.search(
+                _NEGATION, sentence, re.I
+            ):
+                problems.append("it implies a fair range that the data does not support")
+                break
+    if not facts.get("negotiation_allowed") and re.search(r"(?im)^\W*(?:#+\s*)?negotiation", draft):
+        problems.append("it has negotiation points but the verdict is not 'above'")
+    verdict = facts.get("verdict")
+    if verdict and not re.search(rf"\b{verdict}\b", draft, re.I):
+        problems.append(f"it does not state the verdict '{verdict}'")
+    return problems
+
+
+# ---- clean-up -------------------------------------------------------------------------------
+
+
+def sanitise(text: str) -> str:
+    """Strip images, links, URLs and HTML (SPEC 7). Link text is kept."""
+    text = _CONTROL_CHARS.sub("", text)
+    text = _TAG.sub("", text)
+    text = _REF_DEF.sub("", text)
+    text = _IMAGE.sub("", text)
+    text = _REF_LINK.sub(r"\1", text)
+    text = _LINK.sub(r"\1", text)
+    text = _SCHEME.sub("", text)
+    text = _URL.sub("", text)
+    text = _TAG.sub("", text)
+    return re.sub(r"[ \t]+\n", "\n", text).strip()

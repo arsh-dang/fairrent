@@ -10,13 +10,7 @@ import psycopg
 from fairrent import dbconfig
 
 TOOLS_ROLE = "fairrent_tools"
-TOOLS_ENV = (
-    "FAIRRENT_DB_HOST",
-    "FAIRRENT_DB_PORT",
-    "FAIRRENT_DB_NAME",
-    "FAIRRENT_DB_SSLMODE",
-    "FAIRRENT_TOOLS_PASSWORD",
-)
+TOOLS_ENV = dbconfig.TOOLS_ENV
 
 
 def tools_connector(env: Mapping[str, str]) -> Callable[[], psycopg.Connection[Any]]:

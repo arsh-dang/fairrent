@@ -21,3 +21,6 @@ We will use option 1. `human_approval` sits after `draft_report` and before `fin
 - Downside: a pending run holds a checkpoint row; stale runs need expiry cleanup.
 - Downside: Revise cannot fetch new data; a revision that needs different filters means a new run.
 - Reversible: moving approval out of the graph later would be a graph change and a new ADR.
+
+## Amendment 1 (2026-12-21, DECISION K5)
+A terminal approval loop (`fairrent ask`) runs the same graph in one process with an in-memory checkpointer, as a stand-in until the Postgres checkpointer and the API exist. The interrupt, the trusted approver argument and the no-bypass rules are unchanged; only the transport differs. `awaiting_since` is set once and is not reset by a revise, so the 7-day TTL runs from the first draft.

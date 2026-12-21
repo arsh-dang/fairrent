@@ -1,0 +1,72 @@
+"""Request model and graph state (SPEC sections 2 and 4). State is plain JSON-able data so a
+checkpointer can store it; models are used only at the edges."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Any, Literal, TypedDict
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+
+from fairrent.models import Dwelling, State
+
+RAW_INPUT_MAX = 500
+RAW_PLACEHOLDER = "[raw input removed after parsing]"
+MAX_RETRIES = 3
+MAX_REVISES = 2
+MAX_DRAFT_CHECKS = 1
+MAX_LLM_CALLS = 12
+APPROVAL_TTL_DAYS = 7
+
+Status = Literal[
+    "running",
+    "awaiting_approval",
+    "approved",
+    "rejected_request",
+    "needs_clarification",
+    "insufficient_data",
+    "rejected_by_human",
+    "error",
+]
+
+
+class Request(BaseModel):
+    """What the renter asked (SPEC 2). Every field is validated before any tool is called."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    area_text: Annotated[str, Field(min_length=1, max_length=80)]
+    state: State | None = None
+    bedrooms: Annotated[StrictInt, Field(ge=0, le=6)]
+    dwelling_type: Dwelling
+    asking_weekly_rent_aud: Annotated[StrictInt, Field(ge=50, le=5000)]
+    as_of: date
+
+
+class AgentState(TypedDict, total=False):
+    run_id: str
+    raw_input: str
+    as_of: str  # ISO date the run is pinned to
+    request: dict[str, Any] | None
+    missing: list[str]
+    comparison: dict[str, Any] | None
+    nearby: dict[str, Any] | None
+    nearby_stats: list[dict[str, Any]]
+    nearby_summary: dict[str, Any] | None
+    tool_errors: list[dict[str, Any]]
+    check: dict[str, Any] | None
+    caveats: list[str]
+    draft: str | None
+    final_report: str | None
+    approval: dict[str, Any] | None
+    approval_error: str | None
+    revise_notes: str | None
+    draft_problems: list[str]
+    awaiting_since: str | None
+    status: Status
+    reason: str | None
+    retry_count: int
+    revise_count: int
+    draft_checks: int
+    widening_step: int
+    llm_calls: int

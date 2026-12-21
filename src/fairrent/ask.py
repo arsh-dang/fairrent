@@ -1,0 +1,145 @@
+"""`fairrent ask`: run the agent on one request and take the human decision at the terminal.
+
+The run pauses at the approval step (SPEC 3, ADR-0005); nothing is final until a person answers
+here. Replay is the default and makes no model calls; `--live` makes real, throttled, recorded
+calls. The free tier is for synthetic requests only, so it needs `--synthetic`.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable, Mapping
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from langgraph.checkpoint.memory import InMemorySaver
+
+from fairrent import dbconfig
+from fairrent.agent import graph as agent_graph
+from fairrent.agent import rules
+from fairrent.agent.budget import CallBudget, Limits
+from fairrent.agent.llm import UNMETERED, LLMClient, MissingRecording, make_langchain_backend
+from fairrent.agent.replay import RecordingBackend, ReplayBackend, recordings_path
+from fairrent.agent.tools import McpTools, Tools
+from fairrent.config import Config, ConfigError, load_config
+from fairrent.redact import Redactor, forbidden_debug_settings
+
+EXIT_OK = 0
+EXIT_REJECTED_BY_HUMAN = 10
+EXIT_NO_REPORT = 11  # rejected request, needs clarification, or insufficient data
+EXIT_ERROR = 12
+EXIT_CONFIG = 2
+DEFAULT_RECORDINGS = Path("evals/recordings")
+DEFAULT_BUDGET = Path(".fairrent/llm_budget.json")
+MAX_ANSWERS = 20  # a terminal loop must end
+
+
+def stdio_tools(env: Mapping[str, str]) -> Tools:
+    """The MCP data server as a child process that sees only its own database settings."""
+    from fastmcp.client.transports import StdioTransport
+
+    child = {k: v for k, v in env.items() if k in dbconfig.TOOLS_ENV}
+    child["PATH"] = "/usr/bin:/bin"
+    return McpTools(
+        StdioTransport(command=sys.executable, args=["-m", "fairrent.mcp.server"], env=child)
+    )
+
+
+def build_client(
+    cfg: Config,
+    env: Mapping[str, str],
+    redactor: Redactor,
+    *,
+    live: bool,
+    recordings: Path,
+    budget_file: Path,
+) -> LLMClient:
+    path = recordings_path(recordings, cfg.provider, cfg.model)
+    if not live:
+        return LLMClient(
+            ReplayBackend(path, cfg.provider, cfg.model), cfg.model, redactor, UNMETERED
+        )
+    inner = make_langchain_backend(
+        cfg.provider, cfg.model, env, redactor, ollama_base_url=cfg.ollama_base_url
+    )
+    backend = RecordingBackend(inner, path, cfg.provider, cfg.model, redactor)
+    return LLMClient(backend, cfg.model, redactor, CallBudget(budget_file, Limits()))
+
+
+def _decide(
+    result: dict[str, Any],
+    approver: str | None,
+    ask: Callable[[str], str],
+    say: Callable[[str], None],
+) -> tuple[dict[str, Any], str]:
+    """The person's answer and, separately, who they are (the trusted channel, not the answer)."""
+    say("\n" + rules.sanitise(str(result["draft"])) + "\n")
+    if result.get("approval_error"):
+        say(f"(last answer refused: {result['approval_error']})")
+    choice = ask("Decision [approve / revise / reject]: ").strip().lower()
+    if choice == "approve":
+        return {"decision": "approve"}, approver or ask("Approver name: ").strip()
+    if choice == "revise":
+        return {"decision": "revise", "notes": ask("What should change? ")}, ""
+    if choice == "reject":
+        return {"decision": "reject"}, ""
+    return {"decision": "invalid"}, ""
+
+
+def run_ask(
+    text: str,
+    env: Mapping[str, str],
+    *,
+    live: bool = False,
+    synthetic: bool = False,
+    approver: str | None = None,
+    as_of: date | None = None,
+    recordings: Path = DEFAULT_RECORDINGS,
+    budget_file: Path = DEFAULT_BUDGET,
+    tools: Tools | None = None,
+    ask: Callable[[str], str] = input,
+    say: Callable[[str], None] = print,
+    err: Callable[[str], None] = lambda s: print(s, file=sys.stderr),
+) -> int:
+    try:
+        cfg = load_config(env)
+        redactor = Redactor.from_env(env)
+    except (ConfigError, ValueError) as exc:
+        err(f"config error: {exc}")
+        return EXIT_CONFIG
+    if cfg.tier == "free" and not synthetic:
+        err("the free tier is for synthetic requests only: pass --synthetic to confirm this one is")
+        return EXIT_CONFIG
+    if live and forbidden_debug_settings(env):
+        err("--live refuses to run with debug or tracing settings on")
+        return EXIT_CONFIG
+    client = build_client(
+        cfg, env, redactor, live=live, recordings=recordings, budget_file=budget_file
+    )
+    graph = agent_graph.build_graph(
+        client, tools if tools is not None else stdio_tools(env), checkpointer=InMemorySaver()
+    )
+    try:
+        result = agent_graph.start_run(graph, text, as_of=as_of or date.today())
+        for _ in range(MAX_ANSWERS):
+            if not result["awaiting"]:
+                break
+            answer, who = _decide(result, approver, ask, say)
+            result = agent_graph.resume_run(graph, result["run_id"], answer, approver=who)
+    except MissingRecording as exc:
+        err(redactor.scrub(str(exc)))
+        return EXIT_ERROR
+    except EOFError:
+        err("input ended before a decision was given; nothing was approved")
+        return EXIT_ERROR
+    status = result["status"]
+    if status == "approved":
+        say("\n" + rules.sanitise(str(result["final_report"])))
+        return EXIT_OK
+    err(redactor.scrub(f"{status}: {result.get('reason') or ''} {result.get('missing') or ''}"))
+    if status == "rejected_by_human":
+        return EXIT_REJECTED_BY_HUMAN
+    if status in ("rejected_request", "needs_clarification", "insufficient_data"):
+        return EXIT_NO_REPORT
+    return EXIT_ERROR

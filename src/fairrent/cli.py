@@ -42,6 +42,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     manual.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     manual.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    ask = commands.add_parser("ask", help="check one rent request; you approve the report")
+    ask.add_argument("text", help="for example: 2-bed unit in postcode 2300, asking $520/week")
+    ask.add_argument("--live", action="store_true", help="make real, throttled, recorded calls")
+    ask.add_argument("--synthetic", action="store_true", help="confirm the request is synthetic")
+    ask.add_argument("--approver", help="name stamped on an approved report")
+    ask.add_argument("--recordings", type=Path, default=Path("evals/recordings"))
     return parser
 
 
@@ -135,6 +141,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _fetch(args)
     if args.command == "import":
         return _with_redaction(args, _import_with)
+    if args.command == "ask":
+        from fairrent import ask as ask_module
+
+        return ask_module.run_ask(
+            args.text,
+            os.environ,
+            live=args.live,
+            synthetic=args.synthetic,
+            approver=args.approver,
+            recordings=args.recordings,
+        )
     return SourceConfigError.exit_code  # pragma: no cover - argparse requires a command
 
 

@@ -9,6 +9,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+# The settings the MCP data server (and only it) is given; the agent passes just these to the child.
+TOOLS_ENV = (
+    "FAIRRENT_DB_HOST",
+    "FAIRRENT_DB_PORT",
+    "FAIRRENT_DB_NAME",
+    "FAIRRENT_DB_SSLMODE",
+    "FAIRRENT_TOOLS_PASSWORD",
+)
 ALLOWED_SSLMODES = ("require", "verify-ca", "verify-full")
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 

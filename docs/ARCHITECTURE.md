@@ -50,7 +50,7 @@ src/fairrent/
   tracing.py           Langfuse hooks
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
-evals/                 tasks.json (36 tasks), run_evals.py (replay default, --live), recordings/
+evals/                 tasks.json (40 tasks), run_evals.py (replay default, --live), recordings/
 data/                  local state, gitignored: raw/ (accepted files), quarantine/, drift/ (reports), manifest.json, .fetch.lock
 tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests; adapter contract suite
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY

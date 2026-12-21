@@ -92,9 +92,9 @@ def test_dwelling_codes_are_mapped(tmp_path: Path, code: str, expected: str) -> 
 @pytest.mark.parametrize(
     ("override", "reason"),
     [
-        ({"dwelling": "5"}, "dwelling"),
-        ({"dwelling": "H'; DROP TABLE rent.nsw_bond_lodgements; --"}, "dwelling"),
-        ({"dwelling": None}, "dwelling"),
+        ({"dwelling": "5"}, "invalid_dwelling"),
+        ({"dwelling": "H'; DROP TABLE rent.nsw_bond_lodgements; --"}, "invalid_dwelling"),
+        ({"dwelling": None}, "invalid_dwelling"),
         ({"bedrooms": "11"}, "bedrooms"),
         ({"bedrooms": "-1"}, "bedrooms"),
         ({"bedrooms": "2.5"}, "bedrooms"),
@@ -154,7 +154,7 @@ def test_a_bad_value_beats_a_u_marker_in_the_same_row(tmp_path: Path) -> None:
 def test_the_unknown_marker_comes_from_the_source_config(tmp_path: Path) -> None:
     other = dataclasses.replace(source(), rent_unknown_values=("n/a",))
     parsed = nsw_bond.parse(write(tmp_path, [good()] * 5 + [good(dwelling="U")]), other, PERIOD)
-    assert parsed.rejected == {"dwelling": 1}  # U is no longer a marker: it is a bad code
+    assert parsed.rejected == {"invalid_dwelling": 1}  # U is no longer a marker: it is a bad code
 
 
 def test_the_unknown_cap_is_ten_percent_and_bad_stays_five() -> None:

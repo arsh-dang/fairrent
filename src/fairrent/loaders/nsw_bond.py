@@ -132,7 +132,7 @@ def _clean_row(
         raw = code.strip() if isinstance(code, str) else None
         dwelling = DWELLING.get(raw) if raw is not None else None
         if dwelling is None:
-            return None, "dwelling", ""
+            return None, "invalid_dwelling", ""
     bedrooms = None
     if _is_unknown(beds, unknown):
         unknown_columns.append("bedrooms")

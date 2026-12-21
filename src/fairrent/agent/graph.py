@@ -131,10 +131,12 @@ def build_graph(
         if parsed is None:
             return _end("error", "the request could not be read", **update)
         base = dict(update)
-        if parsed.get("is_rent_check") is not True:
-            return {**base, **_end("rejected_request", "this is not a rent fairness question")}
         if parsed.get("legal_advice") is True:
             return {**base, **_end("rejected_request", "legal advice is out of scope")}
+        # a complete request whose fields literally occur in the message is a rent check, decided
+        # in code; otherwise the model's own answer decides (ADR-0007 Amendment 3)
+        if not (rules.complete_rent_request(raw, parsed) or parsed.get("is_rent_check") is True):
+            return {**base, **_end("rejected_request", "this is not a rent fairness question")}
         fields = {
             "area_text": parsed.get("area_text"),
             "bedrooms": parsed.get("bedrooms"),

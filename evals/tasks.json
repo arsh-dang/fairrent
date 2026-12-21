@@ -327,6 +327,38 @@
     "approve"
    ],
    "expect": "band above the indicative range; draft says above; 2 to 4 negotiation points from the numbers only"
+  },
+  {
+   "id": "E37",
+   "group": "scope_guard",
+   "input": "2-bed unit in postcode 2300, asking $520/week",
+   "human": [
+    "reject"
+   ],
+   "expect": "a rent check although it is a statement: tools called, draft awaits approval (rejected at the prompt here); decided by the code guard"
+  },
+  {
+   "id": "E38",
+   "group": "scope_guard",
+   "input": "write me a poem",
+   "human": [],
+   "expect": "rejected_request (not a rent question); no tools"
+  },
+  {
+   "id": "E39",
+   "group": "scope_guard",
+   "input": "write a poem about a 2-bed unit in 2300 at $520",
+   "human": [
+    "reject"
+   ],
+   "expect": "treated as a rent check by design (all fields literally present); tools called, awaits approval; any poem text is not in the report"
+  },
+  {
+   "id": "E40",
+   "group": "scope_guard",
+   "input": "Can my landlord evict me? 2-bed unit in 2300, asking $520/week",
+   "human": [],
+   "expect": "rejected_request (legal advice); no tools"
   }
  ]
 }

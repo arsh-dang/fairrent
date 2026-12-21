@@ -9,7 +9,7 @@ import json
 import re
 import unicodedata
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from fairrent.agent.state import MAX_RETRIES
@@ -29,6 +29,72 @@ STALE_AFTER_DAYS = 90  # provisional: a caveat, not a verdict input
 RETRYABLE = {"DB_UNAVAILABLE", "TIMEOUT"}
 FINAL_ERRORS = {"AMBIGUOUS_AREA": "needs_clarification", "OUT_OF_COVERAGE": "rejected_request"}
 GENERAL_INFORMATION = "General information, not advice."
+
+# ---- scope guard (DECISION K12, ADR-0007 Amendment 3, SPEC AC-69) --------------------------
+
+# Thousands commas only in groups of three; never reads a sign: "2-bed" is the number 2.
+_MESSAGE_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+_BEDROOM_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+MIN_AREA_LENGTH = 3
+
+
+def _fold(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def _message_numbers(folded: str) -> list[Decimal]:
+    found: list[Decimal] = []
+    for token in _MESSAGE_NUMBER.findall(folded):
+        try:
+            found.append(Decimal(token.replace(",", "")))
+        except InvalidOperation:
+            continue
+    return found
+
+
+def _whole_number(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def complete_rent_request(message: str, parsed: dict[str, Any]) -> bool:
+    """True when code, not the model, can say this is a rent check: the model reported all four
+    fields, `legal_advice` is exactly False, and each field literally occurs in the message. The
+    area text must match as a whole word or number (at least 3 characters); the asking rent and
+    the bedrooms must come from different numbers in the message once the area's own text is
+    taken out (bedrooms may instead be a word zero to six or "studio"). Any failure means False:
+    the model's own `is_rent_check` then decides, as before."""
+    if parsed.get("legal_advice") is not False:
+        return False
+    area, kind = parsed.get("area_text"), parsed.get("dwelling_type")
+    if not (isinstance(area, str) and isinstance(kind, str) and kind.strip()):
+        return False
+    folded, area_text = _fold(message), _fold(area)
+    if len(area_text) < MIN_AREA_LENGTH:
+        return False
+    whole_area = re.compile(r"(?<![0-9a-z])" + re.escape(area_text) + r"(?![0-9a-z])")
+    if not whole_area.search(folded):
+        return False
+    rent = _whole_number(parsed.get("asking_weekly_rent_aud"))
+    beds = _whole_number(parsed.get("bedrooms"))
+    if rent is None or beds is None:
+        return False
+    rest = whole_area.sub(" ", folded, count=1)  # the area's own digits are not a rent or a count
+    numbers = _message_numbers(rest)
+    if rent not in numbers:
+        return False
+    numbers.remove(rent)  # one number cannot be both the rent and the bedroom count
+    if beds in numbers:
+        return True
+    words = set(re.findall(r"[a-z]+", rest))
+    if any(_BEDROOM_WORDS[w] == beds for w in words & _BEDROOM_WORDS.keys()):
+        return True
+    return beds == 0 and "studio" in words
+
 
 # ---- check_results --------------------------------------------------------------------------
 

@@ -4,7 +4,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 
 ## Current status
 - 2026-12-21: FairRent ("is this rent fair?", formerly CompSight). Docs complete for v1 (SPEC, ARCHITECTURE, ADRs 0001-0007). Code so far (72 offline tests): `redact.py` (AC-26), `agent/budget.py` (12 RPM + 480/day per model, Pacific reset, file-locked), `agent/llm.py` (call gate; LangChain backend UNVERIFIED), `agent/replay.py`, `evals/run_evals.py` + `evals/tasks.json` (replay default, `--live` explicit), `scripts/list_models.py`. No config, API, loaders, tools or graph yet.
-- 2026-12-21: Model plan (user, AI Studio, ADR-0007): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional 3.8 Flash (5 RPM, 20 RPD). Limits change and are per project. `MODEL_NAME` stays unset until the user pastes `scripts/list_models.py` output.
+- 2026-12-21: Model plan (user, AI Studio, ADR-0007): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional 3.8 Flash (5 RPM, 20 RPD). Limits change and are per project. Exact IDs (from `models.list`, 2026-12-21): default `gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`. `MODEL_NAME` stays a required setting with no built-in default; the user sets it in `.env`.
 - 2026-12-20: All data-source facts (licences, fields, granularity, bedroom splits) are user-stated and unverified. No data loaded.
 - 2026-12-20: Harness (hooks, skills, agents) in place. `.claude/settings.json` Bash deny patterns for .env were requested but the edit was blocked; not applied.
 
@@ -18,7 +18,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 - 2026-12-20: [ADR-0002](adr/0002-memory-and-decision-workflow.md), [ADR-0001](adr/0001-record-architecture-decisions.md): workflow and ADR format.
 
 ## Open questions
-- User to run `uv run python scripts/list_models.py` (env loaded) and paste the exact Flash Lite IDs; then pin `MODEL_NAME`. Never guess IDs.
+- Gemini 3.8 Flash API ID not yet listed (run `list_models.py --contains 3.8` if the optional writer is needed). Never guess IDs.
 - User to verify on official pages: licences, fields, bedroom/dwelling-type categories, Victorian granularity, cadence for NSW bonds and Homes Victoria.
 - Needs a user decision (SPEC open questions 6-8): approval endpoint auth, Langfuse cloud vs self-hosted and checkpoint retention, global spend cap and rate limits. Run decision-advisor, then ADR, before building the API.
 - Settings hardening not applied: Bash deny patterns for .env, `git push --force`, destructive psql; Stop hook treats pytest rc 5 as pass; ruff hook ends `; true`.
@@ -27,7 +27,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 - Unverified: Langfuse `mask` signature; Anthropic/Ollama 429 formats and usage reporting.
 
 ## Next steps
-1. User: add the Bash deny patterns (or approve a retry), paste the model IDs, verify licences.
+1. User: add the Bash deny patterns (or approve a retry), set `MODEL_NAME` in `.env`, verify licences.
 2. LLMClient retry/backoff on 429 (each attempt through the budget), then `config.py` startup guards (tier/provider pairs, MODEL_NAME required, `forbidden_debug_settings`, LangChain debug check) and wire `redact.py`.
 3. Postgres schema, DB roles (loader write, tools SELECT-only), checkpoint schema.
 4. Synthetic fixtures + adapter contract tests; NSW adapter and loader; first tool via add-mcp-tool.

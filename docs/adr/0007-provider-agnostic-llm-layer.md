@@ -22,7 +22,11 @@ Read by the user from their AI Studio free-tier limits page on 2026-12-21 (not i
 | Optional report writer, only if evals show Flash Lite reports are weak | Gemini 3.8 Flash | 5 RPM, 20 RPD |
 Other Gemini text models are 20 RPD on this project, too low for evals.
 - These limits **change** and are **per project** (and per model); treat them as inputs, not constants. RPD resets at midnight Pacific.
-- Exact API model IDs are not guessed. `scripts/list_models.py` lists IDs containing "flash-lite" from `models.list`; the user pastes the result, then `MODEL_NAME` is set. Until then `MODEL_NAME` stays unset.
+- Exact API IDs were not guessed. The user ran `scripts/list_models.py` (models.list, filter "flash-lite") on 2026-12-21 and it returned: `gemini-2.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-lite-preview`, `gemini-3.5-flash-lite`, `gemini-3.8-flash-lite-tts`, `gemini-flash-lite-latest`.
+  - Default `MODEL_NAME`: `gemini-3.5-flash-lite`. Fallback: `gemini-3.1-flash-lite`.
+  - Not chosen: the `-preview`, `-image` and `-tts` variants (not stable text models), `gemini-flash-lite-latest` (a moving alias; this ADR requires pinned names) and `gemini-2.5-flash-lite` (older, not in the plan).
+  - The Gemini 3.8 Flash ID is not in this list (the filter was "flash-lite"); list again with `--contains 3.8` before using it.
+  - `MODEL_NAME` is still a required setting with no built-in default. The user sets it in `.env`.
 - Client defaults leave headroom: 12 RPM (limit 15) and a 480 calls/day cap (limit 500), configurable. 3.8 Flash would need its own lower settings (RPM 4, cap 18 suggested).
 - TPM (250K) is not enforced client-side yet; the per-run token cap (SPEC section 12) is the guard.
 

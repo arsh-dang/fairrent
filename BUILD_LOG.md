@@ -2,6 +2,9 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-21: Model IDs confirmed
+- User ran scripts/list_models.py: gemini-2.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-flash-lite-image, gemini-3.1-flash-lite-preview, gemini-3.5-flash-lite, gemini-3.8-flash-lite-tts, gemini-flash-lite-latest. Chosen: gemini-3.5-flash-lite (default), gemini-3.1-flash-lite (fallback). Recorded in ADR-0007. .env.example was not edited (a sed on it was blocked by the permission check).
+
 ## 2026-12-21: Model choice, call budget, replay evals
 - User checked AI Studio limits (2026-12-21): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional Gemini 3.8 Flash (5 RPM, 20 RPD); others 20 RPD. Recorded in ADR-0007; limits change and are per project.
 - Built: scripts/list_models.py (no guessed IDs), agent/budget.py (12 RPM, 480/day defaults, Pacific reset, shared file lock), agent/llm.py (call gate, scrubbed unchained errors, lazy LangChain backend UNVERIFIED), agent/replay.py, evals/tasks.json (30 tasks), evals/run_evals.py (--replay default, --live explicit). 55 tests pass offline.

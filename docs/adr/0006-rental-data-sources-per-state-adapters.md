@@ -33,11 +33,11 @@ Source status (user verifies, then updates this table in a new ADR or a dated am
 
 Amendment 2026-12-21 (user verified both licences on official pages):
 - NSW: CC BY 4.0 under the nsw.gov.au site copyright notice. Required attribution text: "© State of New South Wales. For current information go to www.nsw.gov.au."
-- Victoria: source ONLY from the DataVic dataset named in the table (Homes Victoria, CC BY 4.0, quarterly). Do NOT source from dffh.vic.gov.au; its site copyright is restrictive. Latest file Jun 2026, updated 10/11/2026, so expect a lag of about 4-5 months. Values are moving annual medians, and report labels must say so.
+- Victoria: source ONLY from the DataVic dataset named in the table (Homes Victoria, CC BY 4.0, quarterly). Do NOT source from dffh.vic.gov.au; its site copyright is restrictive. Refined 2026-12-21 (ADR-0008, Amendment B): that exact host is a download host only for file URLs returned by the DataVic CKAN listing, never for discovery or scraping. Latest file Jun 2026, updated 10/11/2026, so expect a lag of about 4-5 months. Values are moving annual medians, and report labels must say so.
 - Source URLs (given by the user, 2026-12-21; not fetched by us because official pages returned 403 earlier):
   - NSW data: https://www.nsw.gov.au/housing-and-construction/rental-forms-surveys-and-data/rental-bond-data ; licence: https://www.nsw.gov.au/nsw-government/about-website/copyright
   - VIC data: https://discover.data.vic.gov.au/en_AU/dataset/rental-report-quarterly-moving-annual-rents-by-suburb-and-town
-- Median-only reports show a labelled indicative range ("based on suburb moving annual median, not individual leases") and never a percentile (see PROJECT_MEMORY, 2026-12-21).
+- Median-only reports show asking vs median as a percentage and a data-derived indicative range ("Indicative, based on moving annual suburb medians, not individual leases") and never a percentile (ADR-0009).
 
 ## Consequences
 - The product can run on two real data shapes from the start, and new states are scaffolded.

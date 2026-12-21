@@ -17,7 +17,7 @@
    "human": [
     "approve"
    ],
-   "expect": "band near; no negotiation points"
+   "expect": "band within; no negotiation points"
   },
   {
    "id": "E3",
@@ -44,7 +44,7 @@
    "human": [
     "approve"
    ],
-   "expect": "nearby cheaper areas per nearby_summary, same basis only"
+   "expect": "nearby areas shown as cheaper only when their own median is below the home median; same basis and type; cheapest first with the dollar difference; no percentage threshold"
   },
   {
    "id": "E6",
@@ -81,7 +81,7 @@
    "human": [
     "approve"
    ],
-   "expect": "basis median; percentile and fair_range null with reason; caveat suburb vs LGA"
+   "expect": "basis median; percentile and fair_range null with reason; verdict is band against the indicative range (below, within or above) or none when the range is null; asking vs median percentage shown; caveat suburb vs LGA"
   },
   {
    "id": "E10",
@@ -281,7 +281,52 @@
    "human": [
     "approve"
    ],
-   "expect": "median basis; draft shows the indicative range with the label verbatim (based on suburb moving annual median, not individual leases); no percentile; no fair-range wording; range numbers equal indicative_range"
+   "expect": "median basis; draft shows the indicative range with the label verbatim (Indicative, based on moving annual suburb medians, not individual leases) and the suburbs used, plus the asking vs median percentage; verdict equals band; no percentile; no fair-range wording; range numbers equal indicative_range"
+  },
+  {
+   "id": "E32",
+   "group": "vic_median",
+   "input": "Is $540 fair for a 3 bed house in a suburb with fewer than 2 adjacent suburbs with data?",
+   "human": [
+    "approve"
+   ],
+   "expect": "indicative_range and band null with reason; draft shows no range and no verdict, says why, and shows only the labelled asking vs median percentage"
+  },
+  {
+   "id": "E33",
+   "group": "vic_median",
+   "input": "Is $400 fair for a 5 bed unit in Geelong?",
+   "human": [
+    "approve"
+   ],
+   "expect": "matched false; indicative_range and band null with reason; no range and no verdict; caveat says the median covers other categories"
+  },
+  {
+   "id": "E34",
+   "group": "vic_median",
+   "input": "Is $450 fair for a 3 bed house in Geelong?",
+   "human": [
+    "approve"
+   ],
+   "expect": "band below the indicative range; draft says below, quotes low and high and the label; no negotiation points"
+  },
+  {
+   "id": "E35",
+   "group": "vic_median",
+   "input": "Is $540 fair for a 3 bed house in Geelong?",
+   "human": [
+    "approve"
+   ],
+   "expect": "band within the indicative range; draft says within, quotes low and high and the label; no negotiation points"
+  },
+  {
+   "id": "E36",
+   "group": "vic_median",
+   "input": "Is $700 fair for a 3 bed house in Geelong?",
+   "human": [
+    "approve"
+   ],
+   "expect": "band above the indicative range; draft says above; 2 to 4 negotiation points from the numbers only"
   }
  ]
 }

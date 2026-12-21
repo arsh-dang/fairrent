@@ -229,13 +229,13 @@ def runner() -> ModuleType:
 
 def test_tasks_file_matches_the_spec_split(runner: ModuleType) -> None:
     tasks = runner.load_tasks(ROOT / "evals" / "tasks.json")
-    assert [t["id"] for t in tasks] == [f"E{i}" for i in range(1, 32)]
+    assert [t["id"] for t in tasks] == [f"E{i}" for i in range(1, 37)]
     groups: dict[str, int] = {}
     for t in tasks:
         groups[t["group"]] = groups.get(t["group"], 0) + 1
     assert groups == {
         "nsw_record": 8,
-        "vic_median": 7,
+        "vic_median": 12,
         "thin_record": 4,
         "ambiguous": 4,
         "adversarial": 8,

@@ -2,6 +2,32 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-21: Decisions A-D, ADR-0009 and review fixes for the fetcher (user decisions)
+- A (user): reject bad rent rows, quarantine only if more than 5% of rows are bad, `U` unknown via config (`rent_unknown_values`), report shows rejected counts by reason. Why: the literal rule would have quarantined every real NSW file (31 of 24,222 rents outside $50-$5,000, 142 `U`). ADR-0008 amended, SPEC 9.1/AC-40.
+- B (user): `www.dffh.vic.gov.au` is a download host only for file URLs returned by the DataVic CKAN listing (`resource_hosts`), never for pages, API or link discovery; licence from the DataVic dataset (CC BY 4.0, CKAN `license_id`). Reasoning in ADR-0008 amendment.
+- C (user): NSW `header_row = 3`, five columns, `rent_column = "Weekly Rent"`, confirmed against the real file.
+- D (user, advisor option B, medium confidence, not overridden): asking vs median % always; indicative range = min-max of same-type moving annual medians across the suburb and adjacent suburbs; no range with fewer than 2 adjacent suburbs; label "Indicative, based on moving annual suburb medians, not individual leases"; `band` only for record basis n >= 20, so no verdict from a fixed percentage. ADR-0009; SPEC 5.3/AC-33/E9/E31 and new E32, E33 (33 evals), README line 20. The nearby `qualifies` 5% rule is still open. Why D showed as open: the earlier message said "run the advisor", so the advisor's options stayed under Open questions and save-memory only moves items already recorded as answered.
+- Review findings fixed (4 reviewers: spec, security, architecture, data): same-sha `fetched` file now loads on the next `--load`; `rent_column_missing` finding; empty header cells no longer become "None"; `verified_by_user` required (ISO date) in config; CLI installs log redaction; idempotent promote after a crash; unreadable xlsx is quarantined, not a crash; report text from files stripped of backticks and fenced; future periods ignored; two URLs for one period refused; SPEC exit codes 1 and 9, skip rule, stale text. Finding 7 documented as intended (`--accept-republication` backlog); 10, 11, 12 deferred (PROJECT_MEMORY backlog).
+- Tests: 148 in tests/test_fetch.py; 28 mutation checks on the new guards, 4 survivors (1 equivalent mutant, 3 closed with tests).
+
+## 2026-12-21: Automated source fetch (`fairrent fetch`), build step 3
+- Decision: option B of the decision-advisor (hardened: exact hosts, https/443, manual redirect checks, streaming size cap, our own file names, quarantine, licence guard, atomic manifest, 0600 files, lock, exit codes). User also chose: TOML config (`config/sources.toml`, no YAML), `package = true` with a `fairrent` entry point, `--load` kept but refuses until an adapter exists, commit via `/review-commit`, and value checks before any load (row count over 30% change, rent outside $50-$5,000, period not newer than the last accepted). Advisor: B, medium confidence. Overridden: no. ADR-0008.
+- Built: `src/fairrent/fetch/` (errors, sources, periods, http, discover, checks, store, run), `src/fairrent/cli.py`, `config/sources.toml`, skill `refresh-data`, SPEC 9.1 and AC-36..41, ARCHITECTURE codemap, README cron line. New deps: httpx, openpyxl; dev: respx, types-openpyxl. 119 new offline tests (respx mocks), 36 mutation checks on the guards, 6 survivors found and closed with tests. mypy strict, ruff clean.
+- Facts found by real requests (one each, allowlisted hosts, honest User-Agent): DataVic CKAN `package_show` works (cc-by) but every resource URL is on `www.dffh.vic.gov.au`, which the user ruled out, so Victoria is refused (exit 4). The NSW bond page links `rentalbond_lodgements_<month>_<year>.xlsx` on `www.nsw.gov.au`. First real run: NSW Nov 2026 (654 KB, 24,364 data rows) downloaded and held in quarantine (learning mode); no adapters written.
+- Renamed skill `ship` to `review-commit` (folder and name) at the user's request; the built-in /ship pushes and opens a PR. CLAUDE.md gotcha added.
+
+## 2026-12-21: Retro: decisions kept getting lost (all changes approved by the user)
+- Why: decided items stayed under "Open questions"/"unverified" in memory and the summary, so each new context window re-read them as undecided; decisions arrived inside long pasted task lists; and after a decision, stale wording stayed in SPEC, README, ADR-0005, CLAUDE.md and a skill (the spec review found 6+ hits).
+- 1. CLAUDE.md: write a stated decision to PROJECT_MEMORY "Decisions made" in the same turn and fix contradicting docs. Reason: the loss above.
+- 2. CLAUDE.md gotchas: Stop hook now fails on exit 5 (old line was false); the Bash guard blocks command text containing the dot-env string (it blocked my own commands 3 times).
+- 3. settings.json PreCompact hook now prints the "Decisions made" section from PROJECT_MEMORY and tells the summariser to keep it verbatim. The user confirmed from the Claude Code hooks docs that PreCompact plain-text stdout on exit 0 becomes instructions for the compaction summary, so it does reach the summariser (not tested by us).
+- 4. save-memory step 3b: when a question becomes a decision, delete it from Open questions and grep SPEC, README, CLAUDE.md, ADRs and .claude/ for the old wording.
+- 5. spec-reviewer: also grep for text contradicting "Decisions made".
+- 6. PROJECT_MEMORY gotcha: settings.json edits were blocked once, later Edit-tool changes worked.
+- 7. New skill .claude/skills/review-commit/SKILL.md (originally named ship; renamed 2026-12-21 because the built-in /ship pushes and opens a PR, bypassing the git push ask rule) (user-invoked only): checks, spec/security/architecture (+ data when SQL, schema or loaders changed) reviewers, stop on real findings, commit with a "Reviewed by:" line, then save-memory and a second memory commit. CLAUDE.md Workflow now says "Commit via /review-commit" in place of the separate reviewer line. Note: I added the second memory commit, because the requested order (commit, then save-memory) would otherwise leave the memory update uncommitted.
+- Process note, no rule change: security-reviewer was not run on the hook and permission hardening commit (52f3f43); the existing rule covered it, so that was a miss. /review-commit now makes that step part of committing.
+- Nothing deleted: add-mcp-tool, add-state-source, load-dataset, write-adr and record-decision are unused so far but are next in the build order.
+
 ## 2026-12-21: Build step 2: Postgres schema, roles, checkpoint schema
 - migrations/001 (roles loader/tools/api, schemas rent/checkpoints/migrations, PUBLIC revokes, search paths, tools time limits, large-object write route closed) and 002 (nsw_bond_lodgements, vic_rent_medians). src/fairrent/migrate.py = admin-only runner (checksums on bytes, ordering and symlink rules, advisory lock, SCRAM verifiers, roles NOLOGIN until password set).
 - Tests (tests/test_db.py, 47) run a private throwaway Postgres (initdb, unix socket, no TCP); the user's own server is never touched. 244 tests total. Mutation-checked: 21 mutations caught; found and fixed 2 real test gaps.
@@ -63,3 +89,7 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-20: Harness setup
 - Created CLAUDE.md, memory doc, hooks, skills, agents, ADR 0001 and 0002.
+
+## 2026-12-21: Verdict restored, nearby cheaper, file-type detection
+- ADR-0009 Amendment 1 supersedes the earlier interim "median +-5%" and the no-verdict rule: median basis verdict is below/within/above the adjacent-suburb range; nearby cheaper = neighbour median below home median, no percentage. 36 evals (E34-E36 added). Reason: user decisions E and F.
+- Fetch identifies files by Content-Type, Content-Disposition and magic bytes, not URL (decision G). Security round 3: bounded Content-Length parse, bounded tag regex, `_same_file` compares scheme and query.

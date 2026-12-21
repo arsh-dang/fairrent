@@ -1,6 +1,6 @@
 # Architecture
 
-Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations); graph, tools, adapters and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
+Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); graph, tools, adapters and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
 
 ## Overview
 
@@ -8,11 +8,11 @@ A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGr
 
 Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
 
-## Codemap (planned)
+## Codemap (built so far: redact, config, cli, fetch/, migrate, budget, replay, llm client, evals; the rest is planned)
 
 ```
 src/fairrent/
-  config.py            settings from env; startup and per-run guards (tier, provider pairs, keys, pricing)
+  config.py            settings from env; startup guards: provider/tier pairs, strict booleans, loopback Ollama, https Langfuse, debug flags; per-run guards (keys, pricing)
   models.py            pydantic: Request, AreaInfo, Envelope, RentStats, RentComparison, errors
   db.py                psycopg pool, parameterised queries only
   adapters/
@@ -24,6 +24,9 @@ src/fairrent/
   loaders/             one per source, own DB role; nsw_bond.py, vic_rental_report.py
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   migrate.py           admin migration runner; db.py (runtime pool) comes with the API
+  redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
+  cli.py               `fairrent` console script (fetch); never imported by mcp/ or agent/ (it prints to stdout)
+  fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
     server.py          FastMCP app, tool registration
     errors.py          structured error results
@@ -31,10 +34,8 @@ src/fairrent/
   agent/
     state.py  graph.py  checks.py
     llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py)
-    config.py          startup guards: provider/tier pairs, strict booleans, loopback Ollama, https Langfuse, debug flags (../config.py)
     budget.py          CallBudget: RPM + daily cap per model, file-locked, Pacific reset
     replay.py          record/replay of LLM responses (hash keys, scrubbed, no prompt text)
-    redact.py          single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
     pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     nodes/             understand_request, gather_data, check_results,
                        draft_report, human_approval, final_report
@@ -42,10 +43,9 @@ src/fairrent/
   tracing.py           Langfuse hooks
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
-evals/                 tasks.json (31 tasks), run_evals.py (replay default, --live), recordings/
-data/raw/              downloaded source files (gitignored)
+evals/                 tasks.json (36 tasks), run_evals.py (replay default, --live), recordings/
+data/                  local state, gitignored: raw/ (accepted files), quarantine/, drift/ (reports), manifest.json, .fetch.lock
 tests/                 synthetic fixtures only; adapter contract suite
-evals/                 31 tasks, runner, pinned data snapshot
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
 ```
 The repository directory is still named `compsight`; the Python package is `fairrent`.
@@ -56,7 +56,7 @@ The repository directory is still named `compsight`; the Python package is `fair
 2. Tools are read-only: SELECT-only DB role, parameterised SQL, no write tools.
 3. The agent reaches rent data only through MCP tools. The only graph-side DB use is the checkpointer, in a schema the tools role cannot read.
 4. Every tool result states `basis`, `period`, `source`, `licence`, `matched`.
-5. Percentile and fair range come only from record basis with `n >= 20`. Quartiles, min and max need record basis with `n >= 8`. Median basis returns nulls with a reason. Never estimated.
+5. Percentile and fair range come only from record basis with `n >= 20`. Quartiles, min and max need record basis with `n >= 8`. For median basis those are null with a reason; its only range and verdict are the labelled `indicative_range` and `band` built from adjacent-suburb medians (ADR-0009). Never estimated.
 6. No comparison or ranking across bases or states.
 7. Every figure in a report comes from that run's tool results or a deterministic field derived from them (`nearby_summary`). Final reports contain no URLs, images or HTML.
 8. User text and data text are never followed as instructions. Negotiation points are general information, not legal advice.
@@ -113,14 +113,14 @@ flowchart LR
     API -->|checkpoints| PG2[(Postgres<br/>checkpoints)]
     API -->|LLMClient via LangChain chat models| LLM[LLM provider<br/>gemini default / anthropic / ollama]
     API -->|traces| LF[Langfuse]
-    SRC1[NSW Fair Trading<br/>bond lodgements] -.->|manual download, gitignored| L1[nsw_bond loader]
-    SRC2[Homes Victoria<br/>Rental Report] -.->|manual download, gitignored| L2[vic loader]
+    SRC1[NSW Fair Trading<br/>bond lodgements] -.->|fairrent fetch, quarantine then data/raw| L1[nsw_bond loader]
+    SRC2[Homes Victoria<br/>Rental Report] -.->|fairrent fetch (CKAN listing; dffh download host only)| L2[vic loader]
     L1 -->|write role| PG
     L2 -->|write role| PG
 ```
 
 ## Data flow notes
-- Source files are downloaded by hand, kept out of git, loaded idempotently by per-source loaders after the user confirms each licence.
+- Source files are fetched by `fairrent fetch` into quarantine, checked, then promoted to `data/raw/` (kept out of git), and loaded idempotently by per-source loaders only with `--load` and only for sources whose licence the user confirmed (`verified_by_user`).
 - Adding a state means a new adapter, loader, fixtures and contract tests (skill `add-state-source`) plus an ADR for the licence and basis.
 - The checkpointer stores state in Postgres so approval can arrive after a restart.
 - MCP is stdio; the server logs to stderr only.

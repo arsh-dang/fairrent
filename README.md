@@ -17,7 +17,19 @@ Formerly named CompSight (sales comparables). The repository directory is still 
 | NSW | Fair Trading rental bond lodgements | record, by postcode | Newcastle, Lake Macquarie |
 | VIC | DataVic "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria) | moving annual median | Greater Geelong |
 
-Medians cannot give a percentile or spread, so reports for median data show a labelled indicative range (median ±5%, "based on suburb moving annual median, not individual leases") and say why there is no percentile. Both sources are CC BY 4.0 (ADR-0006); NSW attribution: "© State of New South Wales. For current information go to www.nsw.gov.au." Raw data files are never committed. Reports are general information, not advice.
+Medians cannot give a percentile or spread, so reports for median data show the asking rent as a percentage of the suburb median plus an indicative range taken from the data (the min-max of same-type moving annual medians across the suburb and its adjacent suburbs, labelled "Indicative, based on moving annual suburb medians, not individual leases"; no range and no verdict when fewer than 2 adjacent suburbs have data), say whether the asking rent is below, within or above that range, and say why there is no percentile. Nearby cheaper areas are those whose median is below the suburb's, cheapest first. Both sources are CC BY 4.0 (ADR-0006); NSW attribution: "© State of New South Wales. For current information go to www.nsw.gov.au." Raw data files are never committed. Reports are general information, not advice.
+
+### Fetching the data
+
+`uv run fairrent fetch [--source nsw_bonds|vic_moving_annual] [--load]` downloads the latest file for each source into `data/quarantine/`, checks it, and only then moves it to `data/raw/` (details in SPEC 9.1 and ADR-0008). No file is loaded unless you pass `--load` and an adapter exists. Exit codes: 0 ok or unchanged, 3 held in quarantine, 4 blocked (host, size, 4xx/5xx), 5 network, 6 licence changed, 7 already running, 8 no adapter, 9 loader failed.
+
+Monthly cron example (1st of the month, 06:00), run from the repo directory:
+
+```
+0 6 1 * * cd /path/to/compsight && uv run fairrent fetch >> data/fetch.log 2>&1
+```
+
+Check the exit code and `data/drift/` afterwards; Victoria files are downloaded only from URLs listed by the DataVic catalogue and only from the exact allowed download host; a response that is a web page rather than a file is refused and never scraped (see ADR-0008).
 
 ## LLM provider and data note (read before using real input)
 

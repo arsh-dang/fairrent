@@ -1,0 +1,61 @@
+# Source registry for `fairrent fetch` and the loaders (SPEC 9.1, ADR-0008, AC-15).
+# A source loads only with a licence the user verified. Hosts are EXACT names (no wildcards).
+# `expected_columns = []` means learning mode: the first file stays in quarantine and the
+# report lists the columns it found; a human fills the list in after reviewing it.
+
+[nsw_bonds]
+enabled = true
+title = "NSW Fair Trading rental bond lodgements"
+page_url = "https://www.nsw.gov.au/housing-and-construction/rental-forms-surveys-and-data/rental-bond-data"
+discovery = "html_links"
+link_pattern = 'rentalbond_lodgements_(?P<month>[a-z]+)_(?P<year>\d{4})\.xlsx$'
+allowed_hosts = ["www.nsw.gov.au", "nsw.gov.au"]
+file_type = "xlsx"
+content_types = [
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/octet-stream",
+]
+update_frequency = "monthly"
+licence = "CC BY 4.0"
+licence_url = "https://www.nsw.gov.au/nsw-government/about-website/copyright"
+licence_marker = "licensed under the Creative Commons Attribution 4.0"
+attribution = "© State of New South Wales. For current information go to www.nsw.gov.au."
+verified_by_user = "2026-12-21"
+# Confirmed by the user against the real Nov 2026 file (2026-12-21): title row 1, blank row 2,
+# header row 3; Bedrooms and Weekly Rent are text with "U" for unknown. First sheet is read.
+header_row = 3
+sheet = ""
+expected_columns = ["Lodgement Date", "Postcode", "Dwelling Type", "Bedrooms", "Weekly Rent"]
+rent_column = "Weekly Rent"
+rent_unknown_values = ["U"]
+
+[vic_moving_annual]
+enabled = true
+title = "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town (Homes Victoria)"
+page_url = "https://discover.data.vic.gov.au/en_AU/dataset/rental-report-quarterly-moving-annual-rents-by-suburb-and-town"
+discovery = "ckan"
+ckan_api = "https://discover.data.vic.gov.au/api/3/action/package_show"
+ckan_id = "rental-report-quarterly-moving-annual-rents-by-suburb-and-town"
+ckan_license_id = "cc-by"
+# Decision B (user, 2026-12-21, ADR-0008): the CKAN resource URLs point at www.dffh.vic.gov.au.
+# That exact host may serve a DOWNLOAD, and only for a file URL the CKAN listing returned. It is
+# never used for pages, the API or link discovery. The licence is the DataVic dataset's
+# (checked through ckan_license_id), not the dffh site's.
+allowed_hosts = ["discover.data.vic.gov.au", "data.vic.gov.au"]
+resource_hosts = ["www.dffh.vic.gov.au"]
+file_type = "xlsx"
+content_types = [
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/octet-stream",
+]
+update_frequency = "quarterly"
+licence = "CC BY 4.0"
+attribution = "Homes Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town, CC BY 4.0."
+verified_by_user = "2026-12-21"
+# No Victorian file has been seen yet: learning mode (file held for review) until the user
+# approves the columns. header_row, sheet and rent_column are set then.
+header_row = 1
+sheet = ""
+expected_columns = []
+rent_column = ""
+rent_unknown_values = []

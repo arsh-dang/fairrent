@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo 'Preserve in the summary: current task, decisions made this session, unresolved spec/code disagreements, files changed. Full memory is in docs/PROJECT_MEMORY.md.'"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo 'Preserve in the summary: current task, unresolved spec/code disagreements, files changed. Keep the FINAL decisions below verbatim:' && sed -n '/^## Decisions made/,/^## Open questions/p' docs/PROJECT_MEMORY.md"
           }
         ]
       }

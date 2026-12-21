@@ -27,8 +27,9 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 ## Workflow
 - After finishing any feature, and before /compact, run save-memory.
 - If I correct you on the same thing twice, suggest running retro.
-- After finishing a feature, run spec-reviewer, security-reviewer, architecture-reviewer, and data-reviewer when SQL or data changed, before committing.
+- Commit via /review-commit (checks, reviewers, then commit and save-memory).
 - Fix real findings; skip style nitpicks.
+- When I state a decision, write it to docs/PROJECT_MEMORY.md "Decisions made" in that turn, before other work, and fix any doc that says otherwise. Never leave a decided item under Open questions.
 
 ## Critical decisions
 Stop and run the decision-advisor agent before acting when:
@@ -41,8 +42,10 @@ Show me the brief and wait for my choice, then run record-decision.
 Not for style, naming or routine refactors.
 
 ## Gotchas
-- Stop hook runs pytest; exit code 5 (no tests collected) is treated as pass.
+- Stop hook fails on any pytest failure, including exit 5 (no tests collected).
+- The Bash guard blocks any command whose text contains the dot-env string, even in a heredoc or commit message. Write "the env file" or use the Edit tool.
 - Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents; do not read it another way.
+- Never run the built-in /ship: it pushes and opens a PR, bypassing the git push ask rule.
 - Hooks live in .claude/settings.json; put must-always rules there, not here.
 - Rental data is public but messy and licences verified 2026-12-21 (see ADR-0006); any new source loads only after I confirm its licence.
 

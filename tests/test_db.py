@@ -410,8 +410,7 @@ def test_checksum_uses_file_bytes(migrated: Path, tmp_path: Path) -> None:
 def test_concurrent_runs_are_serialised_by_an_advisory_lock(migrated: Path) -> None:
     with connect(migrated, "admin") as holder, connect(migrated, "admin") as second:
         holder.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
-        second.execute("SET lock_timeout = '300ms'")
-        with pytest.raises(errors.LockNotAvailable):
+        with pytest.raises(MigrationError, match="another migrate is running"):
             apply_migrations(second, ENV)
         holder.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
         assert apply_migrations(second, ENV) == []

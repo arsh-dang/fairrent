@@ -49,6 +49,15 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("--synthetic", action="store_true", help="confirm the request is synthetic")
     ask.add_argument("--approver", help="name stamped on an approved report")
     ask.add_argument("--recordings", type=Path, default=Path("evals/recordings"))
+    migrate = commands.add_parser(
+        "migrate", help="apply migrations and set the role passwords (local superuser)"
+    )
+    migrate.add_argument("--admin-user", required=True, help="the superuser role to connect as")
+    migrate.add_argument(
+        "--ask-admin-password",
+        action="store_true",
+        help="prompt for the admin password (otherwise trust, ~/.pgpass or PGPASSWORD apply)",
+    )
     commands.add_parser(
         "doctor", help="check the settings and database access; never prints a value"
     )
@@ -159,6 +168,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except envfile.EnvFileError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return SourceConfigError.exit_code
+    if args.command == "migrate":
+        from fairrent import migrate as migrate_module
+
+        return migrate_module.run_migrate(
+            args.env, admin_user=args.admin_user, ask_password=args.ask_admin_password, say=print
+        )
     if args.command == "fetch":
         return _fetch(args)
     if args.command == "import":

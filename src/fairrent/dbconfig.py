@@ -6,8 +6,11 @@ Each process passes only its own role and password variable; passwords are never
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
+
+import psycopg
 
 # Role password rules, shared by the migration step and `fairrent doctor`.
 MIN_PASSWORD_LENGTH = 16
@@ -45,13 +48,15 @@ class DbConfigError(Exception):
     """A setting is missing or invalid. The message names the variable, never its value."""
 
 
-def connection_args(env: Mapping[str, str], *, role: str, credential_var: str) -> dict[str, Any]:
+def _base_args(env: Mapping[str, str], credential_var: str | None) -> dict[str, Any]:
     host = env.get("FAIRRENT_DB_HOST", "").strip()
     if not host:
         raise DbConfigError("FAIRRENT_DB_HOST is not set")
-    password = env.get(credential_var, "")
-    if not password:
-        raise DbConfigError(f"{credential_var} is not set")
+    password = ""
+    if credential_var is not None:
+        password = env.get(credential_var, "")
+        if not password:
+            raise DbConfigError(f"{credential_var} is not set")
     port_text = env.get("FAIRRENT_DB_PORT", "5432").strip()
     if not (port_text.isascii() and port_text.isdigit() and 0 < int(port_text) < 65536):
         raise DbConfigError("FAIRRENT_DB_PORT must be a port number")
@@ -61,10 +66,20 @@ def connection_args(env: Mapping[str, str], *, role: str, credential_var: str) -
         "host": host,
         "port": int(port_text),
         "dbname": env.get("FAIRRENT_DB_NAME", "fairrent").strip() or "fairrent",
-        "user": role,
-        "password": password,
     }
-    local = host.startswith("/") or host in LOCAL_HOSTS
+    if credential_var is not None:
+        args["password"] = password
+    return args
+
+
+def _is_local(host: str) -> bool:
+    return host.startswith("/") or host in LOCAL_HOSTS
+
+
+def _apply_tls(env: Mapping[str, str], args: dict[str, Any]) -> dict[str, Any]:
+    """The one host and TLS rule (SPEC 5.6, ADR-0012). Adds sslmode and hostaddr to `args`."""
+    host = args["host"]
+    local = _is_local(host)
     sslmode = env.get("FAIRRENT_DB_SSLMODE", "").strip()
     if sslmode == "disable":
         if not local:
@@ -95,3 +110,109 @@ def connection_args(env: Mapping[str, str], *, role: str, credential_var: str) -
     if sslmode or not local:
         args["sslmode"] = sslmode or "verify-full"
     return args
+
+
+def connection_args(env: Mapping[str, str], *, role: str, credential_var: str) -> dict[str, Any]:
+    args = _base_args(env, credential_var)
+    args["user"] = role
+    return _apply_tls(env, args)
+
+
+# libpq reads these from the real environment; the admin connection refuses all of them.
+ADMIN_REFUSED_VARIABLES = (*REDIRECT_VARIABLES, "PGOPTIONS")
+MAX_ROLE_NAME_LENGTH = 63
+
+
+def admin_args(env: Mapping[str, str], *, user: str, password: str | None = None) -> dict[str, Any]:
+    """Connection arguments for `fairrent migrate` (DECISION K10, ADR-0013).
+
+    Same host, port, name and TLS rule as every role, but stricter: only literal loopback or a
+    socket path; the redirect variables and PGOPTIONS are refused in every mode; an unset mode is
+    sent as `prefer` so PGSSLMODE cannot leak in; loopback names are pinned to the literal IP.
+    The password is only what the person typed at the prompt. Otherwise libpq's own sources
+    (trust, ~/.pgpass, PGPASSWORD) apply. Nothing admin-related is read from the settings file.
+    """
+    user = user.strip()
+    if not user or len(user) > MAX_ROLE_NAME_LENGTH or "\x00" in user:
+        raise DbConfigError("--admin-user must name the admin role (1 to 63 characters)")
+    args = _base_args(env, None)
+    if not _is_local(args["host"]):
+        raise DbConfigError(
+            "the admin connection is allowed only when FAIRRENT_DB_HOST is exactly 127.0.0.1, "
+            "::1, localhost or a socket path (a loopback host, never a remote one)"
+        )
+    for variable in ADMIN_REFUSED_VARIABLES:
+        if env.get(variable, "").strip():
+            raise DbConfigError(
+                f"{variable} must not be set for the admin connection "
+                "(it can redirect or change the connection)"
+            )
+    args["user"] = user
+    if password:
+        args["password"] = password
+    _apply_tls(env, args)
+    args.setdefault("sslmode", "prefer")
+    # never send the admin password in the clear or as an MD5 hash to a server that asks for it
+    # (libpq 16 or later); trust, scram and peer still work
+    args["require_auth"] = "!password,!md5"
+    if args["host"] in LOOPBACK_IP:
+        args["hostaddr"] = LOOPBACK_IP[args["host"]]
+    return args
+
+
+# psycopg gives no SQLSTATE for failures while connecting, so the driver text is matched against
+# fixed phrases (libpq, English). Quoted parts (role, database, host, socket path) are cut out
+# first so a name like "ssl_admin" cannot change the label. The text itself is never printed.
+_QUOTED = re.compile(r'"[^"]*"')
+_PHRASES: tuple[tuple[str, tuple[str, ...], bool], ...] = (
+    # (label, needles, all_needles_required)
+    ("authentication failed", ("authentication failed",), False),
+    ("database missing", ("database", "does not exist"), True),
+    ("role missing", ("role", "does not exist"), True),
+    ("role missing", ("not permitted to log in",), False),
+    (
+        "TLS mismatch",
+        (
+            "server does not support ssl",
+            "ssl is required",
+            "ssl error",
+            "ssl connection",
+            "sslmode",
+            "no encryption",
+            "ssl encryption",
+            "certificate",
+            "tlsv",
+            " tls ",
+        ),
+        False,
+    ),
+    ("authentication failed", ("no pg_hba.conf entry",), False),
+    (
+        "server unreachable",
+        (
+            "connection refused",
+            "timeout expired",
+            "timed out",
+            "could not translate host name",
+            "name or service not known",
+            "no route to host",
+            "network is unreachable",
+            "is the server running",
+            "could not connect",
+        ),
+        False,
+    ),
+)
+_SQLSTATES = {"28P01": "authentication failed", "3D000": "database missing"}
+
+
+def classify_error(exc: psycopg.Error) -> str:
+    """One label for a connection failure: SQLSTATE first, then fixed phrases; never the text."""
+    state = getattr(exc, "sqlstate", None)
+    if state in _SQLSTATES:
+        return _SQLSTATES[state]
+    text = " ".join(_QUOTED.sub("", str(exc)).lower().split())
+    for label, needles, every in _PHRASES:
+        if (all if every else any)(n in text for n in needles):
+            return label
+    return "reason not recognised"

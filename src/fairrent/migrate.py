@@ -19,17 +19,19 @@ text. Roles are created NOLOGIN and given LOGIN together with the password.
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import psycopg
 from psycopg import sql
 
+from fairrent import dbconfig
 from fairrent.dbconfig import MIN_DISTINCT_CHARACTERS, MIN_PASSWORD_LENGTH
-from fairrent.redact import normalise_secret
+from fairrent.redact import Redactor, install_logging_redaction, normalise_secret
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 LOCK_KEY = 7_461_234  # advisory lock so two concurrent runs cannot apply the same file
@@ -59,6 +61,10 @@ CREATE TABLE IF NOT EXISTS migrations.applied (
 
 class MigrationError(Exception):
     """A migration problem. Messages name files and variables, never secret values."""
+
+
+class AdminRefused(MigrationError):
+    """The admin session is not allowed to run migrations (nothing was changed)."""
 
 
 def _passwords(env: Mapping[str, str]) -> dict[str, str]:
@@ -112,7 +118,11 @@ def apply_migrations(
         raise MigrationError(f"no migration files found in {directory}")
     if not conn.autocommit:
         raise MigrationError("use an autocommit admin connection")
-    conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
+    if conn.execute("SHOW is_superuser").fetchone() != ("on",):
+        raise AdminRefused("the admin session must be a superuser (ADR-0013)")
+    row = conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,)).fetchone()
+    if row != (True,):
+        raise MigrationError("another migrate is running")
     try:
         return _apply(conn, files, passwords)
     finally:
@@ -160,6 +170,9 @@ def _set_passwords(conn: psycopg.Connection[Any], passwords: dict[str, str]) -> 
             if conn.execute("SHOW is_superuser").fetchone() == ("on",):
                 conn.execute("SET LOCAL log_statement = 'none'")
                 conn.execute("SET LOCAL log_min_error_statement = 'panic'")
+                conn.execute("SET LOCAL log_min_duration_statement = -1")
+                conn.execute("SET LOCAL log_statement_sample_rate = 0")
+                conn.execute("SET LOCAL log_min_duration_sample = -1")
             for role, password in passwords.items():
                 role_in_error = role
                 verifier = conn.pgconn.encrypt_password(
@@ -178,3 +191,86 @@ def _set_passwords(conn: psycopg.Connection[Any], passwords: dict[str, str]) -> 
         # Raised outside the except block: no cause or context, so the statement (which carries
         # the verifier) cannot be reached from the exception.
         raise failure
+
+
+def run_migrate(
+    settings: Mapping[str, str],
+    *,
+    admin_user: str,
+    say: Callable[[str], None],
+    ask_password: bool = False,
+    prompt: Callable[[str], str] = getpass.getpass,
+    connect: Callable[..., Any] = psycopg.connect,
+    directory: Path = MIGRATIONS_DIR,
+) -> int:
+    """`fairrent migrate` (SPEC AC-67, ADR-0013). Exit 0 done, 2 refused or misconfigured, 1 failed.
+
+    The role passwords are checked and the connection arguments built before any connection. The
+    admin credential is only what libpq finds itself or what is typed at the prompt (which is
+    added to the redactor). Output names versions and roles, never a value or driver text.
+    """
+    try:
+        redactor = Redactor.from_env(settings)  # the role passwords are never printed either
+    except ValueError as exc:
+        say(f"migrate: refused: {exc}")
+        return 2
+
+    def out(message: str) -> None:
+        say(redactor.scrub(message))
+
+    restore = install_logging_redaction(redactor)
+    try:
+        return _run(settings, admin_user, ask_password, prompt, connect, directory, redactor, out)
+    finally:
+        restore()
+
+
+def _run(
+    settings: Mapping[str, str],
+    admin_user: str,
+    ask_password: bool,
+    prompt: Callable[[str], str],
+    connect: Callable[..., Any],
+    directory: Path,
+    redactor: Redactor,
+    out: Callable[[str], None],
+) -> int:
+
+    try:
+        passwords = _passwords(settings)  # fail before touching the database
+        args = dbconfig.admin_args(settings, user=admin_user)
+        if ask_password:
+            try:
+                typed = prompt("Admin password: ")
+            except EOFError:
+                out("migrate: refused: no admin password was entered")
+                return 2
+            redactor.register(typed)
+            if typed:
+                args["password"] = typed
+    except (MigrationError, dbconfig.DbConfigError) as exc:
+        out(f"migrate: refused: {exc}")
+        return 2
+    try:
+        conn = connect(**args, connect_timeout=5, autocommit=True)
+    except psycopg.Error as exc:  # the text can carry host or user: classify, never print it
+        out(f"migrate: FAILED, {dbconfig.classify_error(exc)}")
+        return 1
+    except (UnicodeError, ValueError):
+        out("migrate: FAILED, a setting has characters the driver cannot send")
+        return 1
+    with conn:
+        try:
+            applied = apply_migrations(conn, settings, directory)
+        except AdminRefused as exc:
+            out(f"migrate: refused: {exc}")
+            return 2
+        except MigrationError as exc:
+            out(f"migrate: FAILED, {exc}")
+            return 1
+        except psycopg.Error as exc:
+            out(f"migrate: FAILED, database error {exc.sqlstate or type(exc).__name__}")
+            return 1
+    out(f"applied: {', '.join(applied)}" if applied else "already up to date")
+    out(f"passwords set: {', '.join(passwords)}")
+    return 0

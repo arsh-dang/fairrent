@@ -117,9 +117,9 @@ def test_an_unsafe_file_fails_even_if_the_keys_look_fine() -> None:
 @pytest.mark.parametrize(
     ("failure", "phrase"),
     [
-        (errors.InvalidPassword(f"password for {HOST_SECRET} rejected"), "rejected the role"),
-        (errors.InvalidCatalogName(f"database at {HOST_SECRET} missing"), "does not exist"),
-        (psycopg.OperationalError(f"could not connect to {HOST_SECRET}"), "cannot reach"),
+        (errors.InvalidPassword(f"password for {HOST_SECRET} rejected"), "authentication failed"),
+        (errors.InvalidCatalogName(f"database at {HOST_SECRET} missing"), "database missing"),
+        (psycopg.OperationalError(f"could not connect to {HOST_SECRET}"), "server unreachable"),
     ],
 )
 def test_database_failures_are_classified_and_their_text_is_never_printed(
@@ -218,7 +218,7 @@ def test_the_cli_command_prints_a_report_and_never_a_value(
     text = out.out + out.err
     assert code == 1  # nothing listens on port 1
     assert "settings file: ok" in text and "MODEL_NAME: ok (from file)" in text
-    assert "GEMINI_API_KEY: absent" in text and "cannot reach the server" in text
+    assert "GEMINI_API_KEY: absent" in text and "server unreachable" in text
     assert SECRET not in text and "file-model" not in text and "MODEL_TIER" not in text
 
 
@@ -253,3 +253,123 @@ def test_doctor_reports_a_redirect_variable_when_tls_is_off() -> None:
     code, text = report(env)
     assert code == 1 and "not configured (PGHOSTADDR" in text and "203.0.113.9" not in text
     assert "TLS off" not in text
+
+
+@pytest.mark.parametrize(
+    ("failure", "label"),
+    [
+        (
+            psycopg.OperationalError(
+                "connection failed: ... failed: Connection refused\n\tIs the server running?"
+            ),
+            "server unreachable",
+        ),
+        (
+            psycopg.OperationalError("connection failed: connection timeout expired"),
+            "server unreachable",
+        ),
+        (
+            psycopg.OperationalError(
+                'could not translate host name "x" to address: Name or service not known'
+            ),
+            "server unreachable",
+        ),
+        (
+            psycopg.OperationalError(
+                'connection failed: FATAL:  password authentication failed for user "x"'
+            ),
+            "authentication failed",
+        ),
+        (errors.InvalidPassword("anything"), "authentication failed"),
+        (
+            psycopg.OperationalError(
+                'connection failed: FATAL:  role "fairrent_loader" does not exist'
+            ),
+            "role missing",
+        ),
+        (
+            psycopg.OperationalError('FATAL:  role "fairrent_api" is not permitted to log in'),
+            "role missing",
+        ),
+        (
+            psycopg.OperationalError(
+                'connection failed: FATAL:  database "fairrent_dev" does not exist'
+            ),
+            "database missing",
+        ),
+        (errors.InvalidCatalogName("anything"), "database missing"),
+        (
+            psycopg.OperationalError(
+                "connection failed: server does not support SSL, but SSL was required"
+            ),
+            "TLS mismatch",
+        ),
+        (
+            psycopg.OperationalError(
+                "FATAL:  no pg_hba.conf entry for host, user, database, no encryption"
+            ),
+            "TLS mismatch",
+        ),
+        (
+            psycopg.OperationalError("connection failed: something entirely new"),
+            "reason not recognised",
+        ),
+    ],
+)
+def test_each_failure_class_gets_its_own_label_and_no_raw_text(
+    failure: Exception, label: str
+) -> None:
+    code, text = report(GOOD, failure)
+    line = next(line for line in text.splitlines() if line.startswith("postgres fairrent_loader"))
+    assert code == 1 and label in line
+    for leak in ("fairrent_dev", 'fairrent_loader"', "Is the server", "pg_hba", "Name or service"):
+        assert leak not in text
+
+
+def test_the_classifier_prefers_the_sqlstate_when_the_driver_gives_one() -> None:
+    assert doctor.classify(errors.InvalidPassword("x")) == "authentication failed"
+    assert (
+        doctor.classify(errors.InvalidAuthorizationSpecification("role x does not exist"))
+        == "role missing"
+    )
+    assert doctor.classify(errors.InvalidCatalogName("x")) == "database missing"
+
+
+def test_doctor_labels_match_what_a_real_server_says_when_one_is_running() -> None:
+    # real driver errors from a closed port, without any server: refused is "server unreachable"
+    try:
+        psycopg.connect(
+            host="127.0.0.1", port=1, dbname="x", user="x", password="x", connect_timeout=2
+        )
+    except psycopg.Error as exc:
+        assert doctor.classify(exc) == "server unreachable"
+
+
+@pytest.mark.parametrize(
+    ("text", "label"),
+    [
+        ('password authentication failed for user "ssl_admin"', "authentication failed"),
+        ('database "tls_dev" does not exist', "database missing"),
+        ('role "ssl_x" does not exist', "role missing"),
+        (
+            'connection to server on socket "/home/u/ssl/.s.PGSQL.5432" failed: No such file',
+            "reason not recognised",
+        ),
+        (
+            'FATAL:  no pg_hba.conf entry for host "1.2.3.4", user "u", database "d", '
+            "no encryption",
+            "TLS mismatch",
+        ),
+        (
+            'FATAL:  no pg_hba.conf entry for host "127.0.0.1", user "u", database "d"',
+            "authentication failed",
+        ),
+    ],
+)
+def test_names_inside_quotes_cannot_change_the_label(text: str, label: str) -> None:
+    assert doctor.classify(psycopg.OperationalError(text)) == label
+
+
+def test_a_host_rule_rejection_is_not_a_missing_role() -> None:
+    exc = errors.InvalidAuthorizationSpecification('no pg_hba.conf entry for host "1.2.3.4"')
+    assert doctor.classify(exc) == "authentication failed"

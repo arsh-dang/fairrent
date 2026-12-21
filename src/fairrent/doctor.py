@@ -27,7 +27,7 @@ ROLES = (
     ("fairrent_api", "FAIRRENT_API_PASSWORD"),
 )
 CONNECT_TIMEOUT_SECONDS = 3
-AUTH_FAILED = {"28P01", "28000"}
+classify = dbconfig.classify_error
 
 
 class KeyInfo(NamedTuple):
@@ -76,14 +76,7 @@ def _database(
             ) as conn:
                 conn.execute("SELECT 1")
         except psycopg.Error as exc:  # the text can carry host or user: classify, never print it
-            code = getattr(exc, "sqlstate", None)
-            if code in AUTH_FAILED:
-                reason = "the server rejected the role or its password"
-            elif code == "3D000":
-                reason = "the database does not exist"
-            else:
-                reason = "cannot reach the server (not running, wrong host or port, or TLS)"
-            say(f"postgres {role}: FAILED, {reason}")
+            say(f"postgres {role}: FAILED, {classify(exc)}")
             all_ok = False
             continue
         except (UnicodeError, ValueError):  # a setting the driver cannot encode; no text printed

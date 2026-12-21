@@ -14,7 +14,7 @@ Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (Fas
 src/fairrent/
   config.py            settings from env; startup guards: provider/tier pairs, strict booleans, loopback Ollama, https Langfuse, debug flags; per-run guards (keys, pricing)
   models.py            pydantic: Request, AreaInfo, Envelope, RentStats, RentComparison, errors
-  dbconfig.py          one place for host/port/name/TLS rules and role+password variable per process (loader and tools use it)
+  dbconfig.py          one place for host/port/name/TLS rules and role+password variable per process (loader, tools, doctor and migrate use it; also holds `admin_args` and the shared connection-failure classifier)
   db.py                runtime connector for the SELECT-only `fairrent_tools` role (built; a pool and the API role come with the API); parameterised queries only
   adapters/
     base.py            RentAdapter protocol, shared compare logic
@@ -25,11 +25,11 @@ src/fairrent/
     data/              static adjacency and suburb->postcode files, to be replaced by PostGIS tables from ABS boundaries (DECISION K2); adjacency ships empty until then
   loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; connection rules come from dbconfig.py), vic_rental_report.py (planned)
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
-  migrate.py           admin migration runner; db.py (runtime pool) comes with the API
+  migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
   ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic (built)
-  cli.py               `fairrent` console script (fetch, import, ask); never imported by mcp/ or agent/ (it prints to stdout)
+  cli.py               `fairrent` console script (fetch, import, ask, doctor, migrate); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
     server.py          FastMCP app (built): tool registration, structured errors, stdio entrypoint `python -m fairrent.mcp.server`; reads only the FAIRRENT_DB_* and FAIRRENT_TOOLS_PASSWORD settings

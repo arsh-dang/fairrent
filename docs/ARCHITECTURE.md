@@ -30,6 +30,8 @@ src/fairrent/
   agent/
     state.py  graph.py  checks.py
     llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py)
+    budget.py          CallBudget: RPM + daily cap per model, file-locked, Pacific reset
+    replay.py          record/replay of LLM responses (hash keys, scrubbed, no prompt text)
     redact.py          single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
     pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     nodes/             understand_request, gather_data, check_results,
@@ -37,6 +39,8 @@ src/fairrent/
   api.py               POST /runs, GET /runs/{id}, POST /runs/{id}/decision
   tracing.py           Langfuse hooks
 config/sources.toml    per-source verified licence entries (loader gate)
+scripts/list_models.py lists Gemini model IDs (no guessing)
+evals/                 tasks.json (30 tasks), run_evals.py (replay default, --live), recordings/
 data/raw/              downloaded source files (gitignored)
 tests/                 synthetic fixtures only; adapter contract suite
 evals/                 30 tasks, runner, pinned data snapshot

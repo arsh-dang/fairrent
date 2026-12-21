@@ -70,8 +70,12 @@ _STANDARD_RECORD_ATTRS = frozenset(
 )
 
 
-def _normalise(value: str) -> str:
+def normalise_secret(value: str) -> str:
+    """Strip whitespace and surrounding quotes, as .env files often add them."""
     return value.strip().strip("'\"").strip()
+
+
+_normalise = normalise_secret
 
 
 class Redactor:
@@ -282,20 +286,33 @@ def install_logging_redaction(
     uvicorn.access), because the record is scrubbed before any handler sees it. Returns a
     function that restores the previous record factory (used by tests).
 
-    Limit: `extra=` attributes are attached after the factory runs, so they are scrubbed only by
-    the RedactingFilter on handlers present at install time. Never pass secrets in `extra`.
+    `Logger.makeRecord` is also wrapped so `extra=` attributes are scrubbed before any handler,
+    including handlers added later, sees them. Records built outside Logger (LogRecord(...)
+    directly) still rely on the factory and handler filters. Still: never pass secrets in `extra`.
     """
     previous = logging.getLogRecordFactory()
+    previous_make_record = logging.Logger.makeRecord
 
     def factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
         record = previous(*args, **kwargs)
         redact_record(redactor, record)
         return record
 
+    def make_record(self: logging.Logger, *args: Any, **kwargs: Any) -> logging.LogRecord:
+        record = previous_make_record(self, *args, **kwargs)  # `extra=` is merged in here
+        redact_record(redactor, record)
+        return record
+
     logging.setLogRecordFactory(factory)
+    logging.Logger.makeRecord = make_record  # type: ignore[method-assign]
     target = root or logging.getLogger()
     for handler in target.handlers:
         handler.addFilter(RedactingFilter(redactor))
     for name in NOISY_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
-    return lambda: logging.setLogRecordFactory(previous)
+
+    def restore() -> None:
+        logging.setLogRecordFactory(previous)
+        logging.Logger.makeRecord = previous_make_record  # type: ignore[method-assign]
+
+    return restore

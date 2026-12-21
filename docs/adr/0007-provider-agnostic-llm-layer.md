@@ -13,6 +13,19 @@ Rate limits: quotas are per project, not per API key. Requests-per-day (RPD) res
 
 decision-advisor (2026-12-20) recommended option A, medium confidence, with conditions; it agreed with the user's choice. Security, architecture and spec reviews (2026-12-20) tightened the guard, redaction and budget rules, now in SPEC §12.
 
+## Model choice and limits (2026-12-21)
+Read by the user from their AI Studio free-tier limits page on 2026-12-21 (not independently checked by the assistant):
+| Role | Model (as named by the user) | Limits |
+|---|---|---|
+| Default | Gemini 3.5 Flash Lite | 15 RPM, 250K TPM, 500 RPD |
+| Fallback | Gemini 3.1 Flash Lite | same |
+| Optional report writer, only if evals show Flash Lite reports are weak | Gemini 3.8 Flash | 5 RPM, 20 RPD |
+Other Gemini text models are 20 RPD on this project, too low for evals.
+- These limits **change** and are **per project** (and per model); treat them as inputs, not constants. RPD resets at midnight Pacific.
+- Exact API model IDs are not guessed. `scripts/list_models.py` lists IDs containing "flash-lite" from `models.list`; the user pastes the result, then `MODEL_NAME` is set. Until then `MODEL_NAME` stays unset.
+- Client defaults leave headroom: 12 RPM (limit 15) and a 480 calls/day cap (limit 500), configurable. 3.8 Flash would need its own lower settings (RPM 4, cap 18 suggested).
+- TPM (250K) is not enforced client-side yet; the per-run token cap (SPEC section 12) is the guard.
+
 ## Options considered
 1. **Gemini free tier by default through a thin wrapper over LangChain chat models** (gemini, anthropic, ollama). $0 to develop, easy provider comparison, `langchain-core` already arrives with LangGraph. Cost: free-tier data exposure, changing quotas and model names, provider differences leaking through the abstraction.
 2. **Claude Sonnet by default, Gemini and Ollama optional.** No training exposure and matches the earlier plan, but every run costs money.
@@ -28,11 +41,13 @@ We will use option 1. The detailed rules and numbers live in SPEC §12; this ADR
 - Redaction: one boundary (`redact.py`) scrubs keys (Gemini, Anthropic, Langfuse) by value and pattern from exceptions, logs, checkpoints, API errors and Langfuse payloads. It is built and tested before the first real LLM call.
 - Deterministic maths: the LLM never computes a number; a mocked-LLM test proves report figures equal computed stats.
 - Cost: a pricing table per model with a check date; free calls cost $0 and tokens are still logged; unknown cloud models are an error.
-- Evals: `run_evals --provider` compares providers on the same synthetic tasks; quota-stopped runs are reported as incomplete.
+- Call budget: `LLMClient` meters every call through a shared, file-locked `CallBudget` (RPM window plus a daily counter per model, Pacific-date reset) and stops with a clear message before the daily cap.
+- Evals: `run_evals --provider` compares providers on the same synthetic tasks; default is `--replay` from recorded responses (zero calls); real calls need `--live`, are throttled by the budget and are recorded; quota-stopped runs are reported as incomplete.
 
 ## Consequences
 - Development is free and providers can be compared on the same tasks.
 - Real downside: on the free tier, prompts may be read by humans and used for training. Only synthetic or test inputs are allowed until a paid key or local model is configured, and the guard is a config tripwire, not proof.
+- Downside: recordings go stale when prompts, schemas or models change; a replay pass proves the pipeline, not the current model. Re-record with `--live` after such changes (hash keys make stale entries a clear "no recording" failure, not a silent pass).
 - Downside: free quotas are small and per project, so one anonymous client could exhaust them for everyone, and full eval runs may hit the daily limit and be incomplete. Results can vary across providers and runs.
 - Downside: the abstraction hides differences in structured-output, usage-reporting and error behaviour across providers; the Anthropic and Ollama behaviour is not yet verified.
 - Downside: a leaked key or SDK error text could expose a secret; redaction needs adversarial tests (SPEC AC-26).

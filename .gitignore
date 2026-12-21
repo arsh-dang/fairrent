@@ -20,3 +20,4 @@ data/raw/
 .DS_Store
 .envrc
 *.env
+.fairrent/

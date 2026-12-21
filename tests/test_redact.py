@@ -112,13 +112,13 @@ def test_regexes_alone_catch_unregistered_odd_keys(text: str) -> None:
 def test_langfuse_basic_auth_base64_forms(redactor: Redactor) -> None:
     pair = base64.b64encode(f"{LF_PUBLIC}:{LF_SECRET}".encode()).decode()
     assert pair not in redactor.scrub(f"Authorization: Basic {pair}")
-    assert pair not in redactor.scrub(f"dump {{'auth': '{pair}'}}")  # not a header: value form
+    assert pair not in redactor.scrub(f"dump {{'auth': '{pair}'}}")
     assert pair not in redactor.scrub(f"x={pair}")
-    shifted = base64.b64encode(b"user:" + f"{LF_PUBLIC}:{LF_SECRET}".encode()).decode()
-    out = redactor.scrub(f"blob {shifted}")  # a different alignment of the same secrets
-    assert LF_SECRET not in base64.b64decode(shifted + "=" * (-len(shifted) % 4)).decode() or (
-        shifted not in out
-    )
+    for prefix in (b"u:", b"us:", b"user:"):  # the pair at other base64 alignments
+        blob = base64.b64encode(prefix + f"{LF_PUBLIC}:{LF_SECRET}".encode()).decode()
+        out = redactor.scrub(f"blob {blob}")
+        for i in range(8, len(blob) - 20):  # ignore the few edge characters at each end
+            assert blob[i : i + 12] not in out, "an inner piece of the base64 secret survived"
 
 
 def test_url_quoted_and_json_escaped_forms() -> None:
@@ -278,11 +278,16 @@ def test_extra_attributes_scrubbed_for_structured_handlers(
 
 
 def test_sdk_loggers_pinned_to_warning(redactor: Redactor, restore_logging: None) -> None:
-    for name in NOISY_LOGGERS:
-        logging.getLogger(name).setLevel(logging.DEBUG)
-    install_logging_redaction(redactor, logging.Logger("stand-in"))
-    for name in NOISY_LOGGERS:
-        assert logging.getLogger(name).level >= logging.WARNING
+    saved = {name: logging.getLogger(name).level for name in NOISY_LOGGERS}
+    try:
+        for name in NOISY_LOGGERS:
+            logging.getLogger(name).setLevel(logging.DEBUG)
+        install_logging_redaction(redactor, logging.Logger("stand-in"))
+        for name in NOISY_LOGGERS:
+            assert logging.getLogger(name).level >= logging.WARNING
+    finally:
+        for name, level in saved.items():
+            logging.getLogger(name).setLevel(level)
     for name in ("langchain_google_genai", "anthropic", "urllib3", "opentelemetry"):
         assert name in NOISY_LOGGERS
 
@@ -335,3 +340,25 @@ def test_planted_keys_never_appear_in_any_sink_end_to_end(restore_logging: None)
     ]
     assert all(sinks)
     assert_clean("\n".join(sinks))
+
+
+def test_extra_attributes_scrubbed_for_handlers_added_after_install(
+    redactor: Redactor, restore_logging: None
+) -> None:
+    install_logging_redaction(redactor, logging.Logger("stand-in-root"))
+    stream = io.StringIO()
+
+    class DictHandler(logging.StreamHandler):  # type: ignore[type-arg]
+        def emit(self, record: logging.LogRecord) -> None:
+            self.stream.write(json.dumps(record.__dict__, default=str))
+
+    logger = logging.getLogger("fairrent.test.late_extra")
+    logger.propagate = False
+    handler = DictHandler(stream)  # added AFTER install, prints every attribute
+    logger.addHandler(handler)
+    try:
+        logger.warning("x", extra={"api_key": GEMINI, "payload": {"k": ODD}})
+    finally:
+        logger.removeHandler(handler)
+    assert stream.getvalue()
+    assert_clean(stream.getvalue())

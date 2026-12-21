@@ -2,6 +2,13 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-21: Model choice, call budget, replay evals
+- User checked AI Studio limits (2026-12-21): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional Gemini 3.8 Flash (5 RPM, 20 RPD); others 20 RPD. Recorded in ADR-0007; limits change and are per project.
+- Built: scripts/list_models.py (no guessed IDs), agent/budget.py (12 RPM, 480/day defaults, Pacific reset, shared file lock), agent/llm.py (call gate, scrubbed unchained errors, lazy LangChain backend UNVERIFIED), agent/replay.py, evals/tasks.json (30 tasks), evals/run_evals.py (--replay default, --live explicit). 55 tests pass offline.
+- security-reviewer re-review (no critical/high). Applied: library retries off (max_retries=0, timeout) so every attempt passes the gate; live eval path refuses debug/tracing env, installs log redaction, and accepts task files only under evals/; eval output scrubbed; Logger.makeRecord wrapped so `extra=` is scrubbed for late handlers; budget file validated and fails closed, model IDs normalised, 0600 lock and atomic temp file; list_models escapes the page token, refuses redirects, drops control-character IDs; construction errors scrubbed; budget is a required argument (explicit UNMETERED for replay); completions vs live_calls split; malformed recordings and unknown providers rejected; weak tests fixed (base64 fragments, late handler extras, HTTPError branch, replay never builds a live backend). 72 tests.
+- Not built: LLMClient retry/backoff on 429 and the tier/provider guard in config.py (the live path has only the debug-setting and tasks-path checks), token accounting, pricing. Recordings are unauthenticated: review their diffs like code.
+- Not built: agent graph (runner says so), real LangChain call path never run, MODEL_NAME still unset until the user pastes list_models output.
+
 ## 2026-12-20: Redaction built (src/fairrent/redact.py, tests/test_redact.py)
 - Built before the first LLM call, as requested. 28 tests; removing the scrubber, or only the query/header regexes, makes tests fail.
 - security-reviewer findings applied: non-Bearer auth schemes and bytes reprs, Langfuse Basic-auth base64 forms, record factory (covers late handlers and non-propagating loggers), extra attributes on existing handlers, normalised env values, loud error for too-short configured keys, 12-char prefix scrubbing, typed-state scrubbing (pydantic, dataclass, datetime, UUID, bytes), cycle and bad-repr safety, wider SDK logger list, forbidden debug/tracing env check.

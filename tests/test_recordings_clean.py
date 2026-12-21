@@ -38,6 +38,8 @@ FORBIDDEN = (
     re.compile(r"[\w.+-]+\s*(@|\[at\]|\(at\))\s*[\w-]+\s*(\.|\[dot\])\s*\w+", re.I),
     re.compile(r"(?:^|[\s\"'])(?:/(?:Users|home|private|var|tmp|etc|root)\b|~/|[A-Za-z]:\\)"),
     re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b"),  # an IPv4 address
+    re.compile(r"\b[\w-]+\.(?:com|net|org|io|au|ly|co|me|info)\b", re.I),  # a bare domain
+    re.compile(r"(?<!\d)(?:\+?\d[\s-]?){9,}(?!\d)"),  # a phone-number-like run of digits
     re.compile(r"\b[\w-]+\.(?:local|internal|lan|home|corp)\b", re.I),
     re.compile(
         r"eyJ[A-Za-z0-9_-]{8,}|(?:ghp|gho|ghs|AKIA|xox[bpa])[-_A-Za-z0-9]{8,}|sk-[A-Za-z0-9]{8,}"
@@ -149,6 +151,12 @@ def test_there_are_recordings_to_replay() -> None:
     assert rows(), "evals/recordings is empty: replay evals need committed recordings"
 
 
+def test_each_recording_key_appears_once_per_file() -> None:
+    for path in FILES:
+        keys = [json.loads(line)["key"] for line in path.read_text().splitlines()]
+        assert len(keys) == len(set(keys)), f"{path.name}: a prompt is recorded twice"
+
+
 def test_only_recording_files_are_present() -> None:
     assert all(p.suffix == ".jsonl" for p in FILES)
 
@@ -215,6 +223,8 @@ def request_with(**over: Any) -> str:
         with_response("## Subject\nC:\\Users\\someone"),
         with_response("## Subject\nhost 192.168.0.12"),
         with_response("## Subject\nhost db.internal"),
+        with_response("## Subject\nsee bit.ly/x or example.com/promo"),
+        with_response("## Subject\ncall 0412 345 678"),
         with_response("## Subject\nAIza" + "x" * 35),
         with_response("## Subject\nghp_" + "a" * 36),
         with_response("## Subject\n" + "QUJD" * 10),

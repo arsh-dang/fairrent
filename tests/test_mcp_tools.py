@@ -603,7 +603,40 @@ def test_a_window_with_missing_months_says_so(clean: Path, server: Any) -> None:
     add(clean, [500] * 4)  # Nov
     add(clean, [500] * 4, month=date(2026, 9, 1))  # Oct is missing
     r = call(server, "rent_stats", area="2300", bedrooms=3, dwelling_type="house", window_months=3)
-    assert r["months_present"] == 2 and any("2 of 3 months" in n for n in r["notes"])
+    assert r["months_present"] == 2
+    assert r["notes"] == ["Based on 8 leases from Sep 2026 to Nov 2026."]
+
+
+def test_one_lease_is_singular_and_a_full_window_has_no_note(clean: Path, server: Any) -> None:
+    base = {"area": "2300", "bedrooms": 3, "dwelling_type": "house"}
+    add(clean, [500], month=date(2026, 9, 1))
+    one = call(server, "rent_stats", **base, window_months=3)
+    assert one["notes"] == ["Based on 1 lease in Sep 2026."]
+    add(clean, [500], month=date(2026, 10, 1))
+    add(clean, [500])
+    full = call(server, "rent_stats", **base, window_months=3)
+    assert full["months_present"] == 3 and "notes" not in full
+
+
+def test_several_leases_in_one_month_say_so(clean: Path, server: Any) -> None:
+    add(clean, [500] * 5)
+    r = call(server, "rent_stats", area="2300", bedrooms=3, dwelling_type="house", window_months=3)
+    assert r["notes"] == ["Based on 5 leases in Nov 2026."]
+
+
+def test_rows_outside_the_window_never_affect_a_result(clean: Path, server: Any) -> None:
+    base = {"area": "2300", "bedrooms": 3, "dwelling_type": "house"}
+    add(clean, [500] * 25)  # Nov 2026
+    before = call(server, "compare_rent", asking=450, **base, window_months=24)
+    for month in (date(2024, 11, 1), date(2023, 12, 1), date(2022, 10, 1)):  # all before the window
+        add(clean, [100, 900, 5000] * 10, month=month)
+    after = call(server, "compare_rent", asking=450, **base, window_months=24)
+    assert after == before
+    assert after["n"] == 25 and after["months_present"] == 1
+    assert after["period"]["from"] == "2024-12-01"
+    with connect(clean, "fairrent_loader") as conn:  # the old rows really are loaded
+        row = conn.execute("SELECT count(*) FROM rent.nsw_bond_lodgements").fetchone()
+    assert row is not None and row[0] == 25 + 90
 
 
 def test_the_data_as_of_month_is_global_and_a_stale_postcode_is_empty_not_stale(

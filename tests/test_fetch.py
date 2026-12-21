@@ -363,6 +363,48 @@ def test_nsw_period_comes_from_the_file_name(name: str, period: str) -> None:
     assert period_from_name(make_source(), name) == period
 
 
+REAL_PATTERN = load_sources(ROOT / "config" / "sources.toml")["nsw_bonds"].link_pattern
+
+
+@pytest.mark.parametrize(
+    ("name", "period"),
+    [
+        ("rentalbond_lodgements_november_2026.xlsx", "2026-11"),
+        ("rentalbond_lodgements_september25.xlsx", "2025-09"),
+        ("rentalbond_lodgements_may_25.xlsx", "2025-05"),
+        ("rentalbond_lodgements_may_2025_0.xlsx", "2025-05"),
+        ("rental-bond-lodgement-data-july-2025.xlsx", "2025-07"),
+        ("rentalbond_lodgements_june_2025_0.xlsx", "2025-06"),
+        ("rental-bond-lodgements-data-january-2025.xlsx", "2025-01"),
+        ("rental-bond-lodgements-december-2024.xlsx", "2024-12"),
+        ("rental-bond_lodgements_may_2024.xlsx", "2024-05"),
+        ("RentalBond_Lodgements_February_2023-2.xlsx", "2023-02"),
+        ("Rental-bond-lodgements-January-2022.xlsx", "2022-01"),
+    ],
+)
+def test_every_real_monthly_file_name_gives_its_period(name: str, period: str) -> None:
+    assert period_from_name(make_source(link_pattern=REAL_PATTERN), name) == period
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "rental-bond-lodgements-year-2024_1.xlsx",  # annual
+        "RentalBond_Lodgements_Year_2023.xlsx",
+        "Rental-bond-lodgements-year-2021.xlsx",
+        "rentalbond_refunds_3rd_quarter_2026.xlsx",  # refunds
+        "rental-bonds-held-data-2024.xlsx",  # bonds held
+        "rentalbond_lodgements_november_2026.xlsx.exe",
+        "xrentalbond_lodgements_november_2026.xlsx",
+        "rentalbond_lodgements_smarch_2026.xlsx",  # not a month
+        "rentalbond_lodgements_november_20\u0662\u0666.xlsx",  # Arabic-Indic digits
+        "rentalbond_lodgements_november_\uff12\uff10\uff12\uff16.xlsx",  # fullwidth digits
+    ],
+)
+def test_other_nsw_files_are_not_monthly_lodgements(name: str) -> None:
+    assert period_from_name(make_source(link_pattern=REAL_PATTERN), name) is None
+
+
 @pytest.mark.parametrize(
     ("name", "period"),
     [

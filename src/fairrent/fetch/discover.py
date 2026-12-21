@@ -45,13 +45,15 @@ def period_from_name(source: Source, name: str, today: date | None = None) -> st
             return None
         period = f"{match.group(2)}-Q{QUARTER_MONTHS[match.group(1).lower()]}"
     else:
-        match = re.search(source.link_pattern, name, re.I)
+        match = re.search(source.link_pattern, name, re.I | re.A)  # ASCII digits and letters only
         if match is None:
             return None
         month = MONTHS.get(match.groupdict().get("month", "").lower())
         year = match.groupdict().get("year", "")
-        if month is None or not year.isdigit():
+        if month is None or not (year.isascii() and year.isdigit()):
             return None
+        if len(year) == 2:  # the page has one file named like "september25"
+            year = f"20{year}"
         period = f"{year}-{month:02d}"
     if not periods.is_valid(period):
         return None

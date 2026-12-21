@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from datetime import date
 
-PERIOD_RE = re.compile(r"^(?P<year>20\d{2})-(?:(?P<month>0[1-9]|1[0-2])|Q(?P<quarter>[1-4]))$")
+PERIOD_RE = re.compile(
+    r"^(?P<year>20\d{2})-(?:(?P<month>0[1-9]|1[0-2])|Q(?P<quarter>[1-4]))$", re.ASCII
+)
 
 
 def is_valid(period: str) -> bool:

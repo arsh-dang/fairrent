@@ -8,7 +8,11 @@ enabled = true
 title = "NSW Fair Trading rental bond lodgements"
 page_url = "https://www.nsw.gov.au/housing-and-construction/rental-forms-surveys-and-data/rental-bond-data"
 discovery = "html_links"
-link_pattern = 'rentalbond_lodgements_(?P<month>[a-z]+)_(?P<year>\d{4})\.xlsx$'
+# The page names its monthly files in many ways over the years (2026-12-22): rentalbond_lodgements_
+# november_2026, rental-bond-lodgements-december-2024, rental-bond-lodgement-data-july-2025,
+# rentalbond_lodgements_june_2025_0, rentalbond_lodgements_september25. The annual files
+# ("...year-2024") do not match because "year" is not a month.
+link_pattern = '^rental[-_]?bond[-_]lodgements?[-_](?:data[-_])?(?P<month>[a-z]+)[-_]?(?P<year>\d{4}|\d{2})(?:[-_]\d)?\.xlsx$'
 allowed_hosts = ["www.nsw.gov.au", "nsw.gov.au"]
 file_type = "xlsx"
 content_types = [

@@ -47,7 +47,7 @@ SELECT count(*),
        min(weekly_rent_aud), max(weekly_rent_aud),
        count(*) FILTER (WHERE weekly_rent_aud < %(asking)s::numeric),
        count(*) FILTER (WHERE weekly_rent_aud = %(asking)s::numeric),
-       count(DISTINCT lodgement_month)
+       count(DISTINCT lodgement_month), min(lodgement_month), max(lodgement_month)
 FROM rent.nsw_bond_lodgements
 WHERE postcode = %(postcode)s AND dwelling_type = %(dwelling)s AND bedrooms = %(bedrooms)s
   AND lodgement_month >= %(start)s AND lodgement_month <= %(end)s
@@ -63,6 +63,10 @@ def month_start(end: date, months: int) -> date:
     """First day of the oldest of `months` calendar months ending with end's month."""
     index = end.year * 12 + (end.month - 1) - (months - 1)
     return date(index // 12, index % 12 + 1, 1)
+
+
+def _month_name(day: date) -> str:
+    return f"{day:%b %Y}"
 
 
 def month_end(day: date) -> date:
@@ -266,7 +270,7 @@ def _shape(
     window: int,
     pool_adjacent: bool,
 ) -> dict[str, Any]:
-    n, med, p25, p75, low, high, below, equal, months = row
+    n, med, p25, p75, low, high, below, equal, months, first_month, last_month = row
     n = int(n)
     quartiles = n >= MIN_N_QUARTILES
     median = whole(med) if n >= 1 else None
@@ -286,7 +290,13 @@ def _shape(
     }
     notes: list[str] = []
     if n and int(months) < window:
-        notes.append(f"only {int(months)} of {window} months in the window have matching records")
+        leases = "1 lease" if n == 1 else f"{n} leases"
+        span = (
+            f"in {_month_name(first_month)}"
+            if first_month == last_month
+            else f"from {_month_name(first_month)} to {_month_name(last_month)}"
+        )
+        notes.append(f"Based on {leases} {span}.")
     if n == 0:
         stats["reason"] = "no_rows"
     if pool_adjacent:

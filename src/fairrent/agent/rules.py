@@ -8,9 +8,10 @@ import html
 import json
 import re
 import unicodedata
-from datetime import date
+from datetime import UTC, date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fairrent.agent.state import MAX_RETRIES
 
@@ -188,6 +189,59 @@ def _stale(as_of: date, data_as_of: str | None) -> bool:
     return (as_of - date.fromisoformat(data_as_of)).days > STALE_AFTER_DAYS
 
 
+def _month_label(cmp: dict[str, Any]) -> str:
+    """`Nov 2026` from the ISO `data_as_of`; the raw value if it is not a date."""
+    raw = cmp.get("data_as_of")
+    try:
+        return f"{date.fromisoformat(str(raw)):%b %Y}"
+    except ValueError:
+        return str(raw)
+
+
+def not_enough_leases(n: int) -> str:
+    return (
+        f"Not enough recent leases to give a verdict ({n} found; at least {MIN_N_VERDICT} needed)."
+    )
+
+
+def no_verdict_reason(cmp: dict[str, Any]) -> str | None:
+    """Why there is no verdict, in plain English and built in code (never from a rule code)."""
+    if cmp.get("band") is not None:
+        return None
+    n = cmp.get("n")
+    if cmp.get("basis") == "record" and isinstance(n, int) and n < MIN_N_VERDICT:
+        return not_enough_leases(n)
+    return "A verdict is not possible from the data available for this area."
+
+
+def local_stamp(at: str, timezone: str | None) -> str:
+    """`2026-12-22 02:07 AEDT` from a stored ISO 8601 time, in the configured zone."""
+    moment = datetime.fromisoformat(at)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    zone: tzinfo | None = None
+    try:
+        zone = ZoneInfo(timezone) if timezone else None
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        zone = UTC  # a bad name must not lose an approval
+    return moment.astimezone(zone).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def facts_line(state: dict[str, Any]) -> str:
+    """One line for the person approving: what the report was checked against."""
+    cmp, req = state.get("comparison") or {}, state.get("request") or {}
+    parts = []
+    if isinstance(cmp.get("n"), int):
+        parts.append(f"{cmp['n']} leases")
+    if cmp.get("median_weekly_aud") is not None:
+        parts.append(f"median {money(cmp['median_weekly_aud'])}")
+    if req.get("asking_weekly_rent_aud") is not None:
+        parts.append(f"asking {money(req['asking_weekly_rent_aud'])}")
+    if cmp.get("window_months"):
+        parts.append(f"{cmp['window_months']} months to {_month_label(cmp)}")
+    return "Checked against the data: " + ", ".join(parts) + "." if parts else ""
+
+
 def caveats(state: dict[str, Any]) -> list[str]:
     """Caveats come from the data by rule, never from the writer (SPEC 7 item 7)."""
     cmp, req = state.get("comparison") or {}, state.get("request") or {}
@@ -199,20 +253,20 @@ def caveats(state: dict[str, Any]) -> list[str]:
             f"({area.get('state')}), not advertised asking rents; the two can differ."
         )
     window = cmp.get("window_months")
-    if window:
-        out.append(f"The window is the {window} months ending {cmp.get('data_as_of')}.")
-    n = cmp.get("n")
-    if cmp.get("basis") == "record" and isinstance(n, int) and n < MIN_N_VERDICT:
-        out.append(
-            f"Thin data: only {n} matching records, so no percentile, range or verdict is given."
-        )
+    months_present = cmp.get("months_present")
+    partial = (
+        isinstance(months_present, int) and isinstance(window, int) and months_present < window
+    )
+    if window and not partial:  # a partly filled window gets the tool's own "Based on ..." note
+        out.append(f"Covers leases lodged in the {window} months to {_month_label(cmp)}.")
+    # the "not enough leases" reason is stated once, in the Verdict section (see no_verdict_reason)
     matched = cmp.get("matched") or {}
     if matched.get("pooled"):
         out.append("Figures describe a group of adjacent areas, not the home area alone.")
     if (state.get("nearby_summary") or {}).get("comparable") is False:
         out.append(
-            "Nearby areas are not compared: this figure covers a widened or pooled window, and "
-            "the neighbours' medians cover the first-pass window."
+            "Nearby areas are not compared because this figure uses a wider time window "
+            "than theirs."
         )
     if req.get("dwelling_type") == "house" and area.get("state") == "NSW":
         out.append("In this data, house includes terraces, townhouses and semi-detached homes.")
@@ -302,7 +356,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
             else None
         ),
         "indicative_range": None,
-        "reason_no_verdict": cmp.get("null_reason") if cmp.get("band") is None else None,
+        "reason_no_verdict": no_verdict_reason(cmp),
         "nearby_cheaper": [
             {
                 "area": row["area"],
@@ -402,7 +456,14 @@ def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
                 break
     if not facts.get("negotiation_allowed") and re.search(r"(?im)^\W*(?:#+\s*)?negotiation", draft):
         problems.append("it has negotiation points but the verdict is not 'above'")
-    problems.extend(_verdict_problems(draft, facts.get("verdict"), facts.get("asking_vs_median")))
+    problems.extend(
+        _verdict_problems(
+            draft,
+            facts.get("verdict"),
+            facts.get("asking_vs_median"),
+            facts.get("reason_no_verdict"),
+        )
+    )
     return problems
 
 
@@ -437,7 +498,9 @@ def _section(draft: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _verdict_problems(draft: str, verdict: dict[str, Any] | None, gap: str | None) -> list[str]:
+def _verdict_problems(
+    draft: str, verdict: dict[str, Any] | None, gap: str | None, reason: str | None = None
+) -> list[str]:
     """The Verdict section must match the code-computed verdict (DECISION K6): one Verdict
     section whose heading says only that, the sentence copied word for word, and no other
     direction word anywhere in the draft. With no verdict it must claim none."""
@@ -460,11 +523,15 @@ def _verdict_problems(draft: str, verdict: dict[str, Any] | None, gap: str | Non
     problems: list[str] = []
     if _SYNONYMS.search(stripped):
         problems.append("it passes a price judgement that the verdict does not make")
+    if gap and _squash(draft).count(_squash(gap)) > 1:
+        problems.append("the asking-vs-median figure is stated more than once")
     if verdict is None:
         if said_anywhere:
             problems.append(
                 f"it states a verdict ({sorted(said_anywhere)[0]}) but none is possible"
             )
+        if reason and _squash(reason) not in _squash(text):
+            problems.append("the Verdict section does not give the reason word for word")
         return problems
     figure = str(verdict["figure"])
     section = _squash(text)
@@ -479,6 +546,8 @@ def _verdict_problems(draft: str, verdict: dict[str, Any] | None, gap: str | Non
         )
     elif _squash(str(verdict["sentence"])) not in section:
         problems.append("the verdict sentence was not copied word for word")
+    elif section != _squash(str(verdict["sentence"])):
+        problems.append("the Verdict section must be the verdict sentence only, nothing added")
     return problems
 
 

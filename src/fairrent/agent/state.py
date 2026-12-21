@@ -58,6 +58,7 @@ class AgentState(TypedDict, total=False):
     caveats: list[str]
     draft: str | None
     final_report: str | None
+    approval_stamp: str | None
     approval: dict[str, Any] | None
     approval_error: str | None
     revise_notes: str | None

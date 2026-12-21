@@ -84,6 +84,7 @@ def build_graph(
     *,
     checkpointer: BaseCheckpointSaver[Any],
     clock: Clock = _now,
+    timezone: str | None = None,
 ) -> Agent:
     inbox: dict[str, str] = {}
     approvers: dict[str, str] = {}
@@ -318,9 +319,11 @@ def build_graph(
         if approval.get("decision") != "approve" or not approval.get("approver"):
             # Belt and braces: routing already guarantees this; a future edit must not skip it.
             return _end("error", "no approval on record")
-        stamp = f"*Approved by {approval['approver']} on {str(approval['at'])[:10]}.*"
+        when = rules.local_stamp(str(approval["at"]), timezone)
+        stamp = f"*Approved by {approval['approver']} on {when}.*"
         return {
             "final_report": rules.sanitise(str(state["draft"]) + "\n\n" + stamp),
+            "approval_stamp": rules.sanitise(stamp),
             "status": "approved",
         }
 
@@ -420,7 +423,15 @@ def resume_run(
 def _result(graph: Any, out: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     snapshot = graph.get_state(config)
     result = dict(snapshot.values)
-    for key in ("draft", "final_report", "approval", "approval_error", "reason", "check"):
+    for key in (
+        "draft",
+        "final_report",
+        "approval_stamp",
+        "approval",
+        "approval_error",
+        "reason",
+        "check",
+    ):
         result.setdefault(key, None)
     result.setdefault("missing", [])
     result["awaiting"] = bool(snapshot.next)

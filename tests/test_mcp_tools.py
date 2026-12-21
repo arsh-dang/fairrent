@@ -202,7 +202,7 @@ def test_pool_adjacent_changes_nothing_and_says_so(clean: Path, server: Any) -> 
     r = call(
         server, "rent_stats", area="2300", bedrooms=3, dwelling_type="house", pool_adjacent=True
     )
-    assert r["matched"]["pooled"] is False and any("ignored" in n for n in r["notes"])
+    assert r["matched"]["pooled"] is False and any("could not be pooled" in n for n in r["notes"])
 
 
 # --- compare ----------------------------------------------------------------------------------

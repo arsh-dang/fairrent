@@ -52,9 +52,9 @@ def good_writer(prompt: str) -> str:
     if f["verdict"]:
         lines.append(f"## Verdict\n{f['verdict']['sentence']}")
     else:
-        lines.append(f"## Verdict\nNo verdict is possible. {f.get('asking_vs_median') or ''}")
+        lines.append(f"## Verdict\n{f['reason_no_verdict']} {f.get('asking_vs_median') or ''}")
     lines.append(
-        f"## Where this rent sits\nMedian {f['median']}; asking is {f['asking_vs_median']}. "
+        f"## Where this rent sits\nMedian {f['median']}. "
         f"Basis: {f['basis_label']}. " + (f"Percentile {f['percentile']}." if f["percentile"] else
         "A percentile is not available.")
     )  # fmt: skip
@@ -66,7 +66,7 @@ def good_writer(prompt: str) -> str:
            if cheaper else "None found.")
     )  # fmt: skip
     if f["negotiation_allowed"]:
-        lines.append(f"## Negotiation points\n1. The asking rent is {f['asking_vs_median']}.")
+        lines.append("## Negotiation points\n1. Ask whether the landlord will move on the rent.")
     return "\n\n".join(lines)
 
 
@@ -165,9 +165,8 @@ def test_end_to_end_with_real_tools_pauses_then_finishes_on_approval(real: Any) 
     assert out["llm_calls"] == 2
     done = approve(graph, "r1")
     assert done["status"] == "approved" and done["awaiting"] is False
-    assert done["final_report"].endswith(
-        "*Approved by Sam Reviewer on " + done["approval"]["at"][:10] + ".*"
-    )
+    stamp = rules.local_stamp(done["approval"]["at"], None)
+    assert done["final_report"].endswith(f"*Approved by Sam Reviewer on {stamp}.*")
 
 
 def test_the_report_numbers_are_the_tool_numbers(real: Any) -> None:
@@ -357,7 +356,7 @@ def test_the_ladder_widens_only_the_window_and_pooling_and_ends_thin() -> None:
     written = (
         out["draft"].split("## Caveats")[0].lower().replace("a percentile is not available", "")
     )
-    assert "Thin data" in out["draft"] and "percentile" not in written
+    assert "Not enough recent leases" in out["draft"] and "percentile" not in written
 
 
 def test_too_few_records_after_the_ladder_is_insufficient_data() -> None:
@@ -530,7 +529,9 @@ def test_draft_problems_catches(draft: str, fragment: str) -> None:
 
 def test_a_clean_draft_passes_and_list_numbers_and_headings_are_ignored() -> None:
     draft = (
-        "## Subject\n2-bedroom unit, postcode 2300, NSW, asking $520.\n" + VS + "Percentile 50.\n"
+        "## Subject\n2-bedroom unit, postcode 2300, NSW, asking $520.\n"
+        + VS
+        + "\n## Where this rent sits\nPercentile 50.\n"
         "1. First point\n2. Second point\n"
     )
     assert rules.draft_problems(draft, FACTS) == []
@@ -632,7 +633,7 @@ def test_no_band_means_no_verdict_and_no_negotiation() -> None:
     graph, _tools = fake_graph(cmp=comparison(10, median_weekly_aud=500, asking_vs_median_aud=20,
                                               asking_vs_median_pct=4.0))  # fmt: skip
     out = agent_graph.start_run(graph, ASK, as_of=AS_OF)
-    assert "No verdict is possible" in out["draft"] and "Negotiation" not in out["draft"]
+    assert "Not enough recent leases" in out["draft"] and "Negotiation" not in out["draft"]
 
 
 # ---- limits and failures -----------------------------------------------------------------
@@ -737,7 +738,7 @@ def test_number_words_fractions_and_zero_width_digits_are_caught() -> None:
         "percentile": None,
         "fair_range": None,
     }
-    head = "## Verdict\n" + ABOVE["sentence"] + "\n"
+    head = "## Verdict\n" + ABOVE["sentence"] + "\n\n## Where this rent sits\n"
     for extra in ("Up by two thirds.", "About a quarter more.", "That is 5\u200b20."):
         assert rules.draft_problems(head + extra, facts), extra
     assert not rules.draft_problems(head + "The rent is high.", facts)
@@ -752,7 +753,7 @@ def test_honest_negations_and_trailing_zero_money_are_accepted() -> None:
         "asking": "$700",
     }
     draft = (
-        "## Verdict\n" + ABOVE["sentence"] + "\n"
+        "## Verdict\n" + ABOVE["sentence"] + "\n\n## Where this rent sits\n"
         "Asking $700.00 is a lot. A percentile isn't available; there is no fair range."
     )
     assert not rules.draft_problems(draft, facts)

@@ -91,6 +91,9 @@ def _decide(
 ) -> tuple[dict[str, Any], str]:
     """The person's answer and, separately, who they are (the trusted channel, not the answer)."""
     say("\n" + rules.sanitise(str(result["draft"])) + "\n")
+    facts = rules.facts_line(result)
+    if facts:
+        say(facts + "\n")
     if result.get("approval_error"):
         say(f"(last answer refused: {result['approval_error']})")
     choice = ask("Decision [approve / revise / reject]: ").strip().lower()
@@ -134,7 +137,10 @@ def run_ask(
         cfg, env, redactor, live=live, recordings=recordings, budget_file=budget_file
     )
     graph = agent_graph.build_graph(
-        client, tools if tools is not None else stdio_tools(env), checkpointer=InMemorySaver()
+        client,
+        tools if tools is not None else stdio_tools(env),
+        checkpointer=InMemorySaver(),
+        timezone=cfg.timezone,
     )
     started = time.monotonic()
     try:
@@ -153,7 +159,8 @@ def run_ask(
             return EXIT_ERROR
         status = result["status"]
         if status == "approved":
-            say("\n" + rules.sanitise(str(result["final_report"])))
+            # the report was shown once, before the decision; print only what approval added
+            say("\n" + rules.sanitise(str(result["approval_stamp"])))
             return EXIT_OK
         err(redactor.scrub(f"{status}: {result.get('reason') or ''} {result.get('missing') or ''}"))
         if status == "rejected_by_human":

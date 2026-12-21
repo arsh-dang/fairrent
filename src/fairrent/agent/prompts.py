@@ -36,12 +36,12 @@ Rules:
   "fair_range" when it is given.
 - Write these sections, in order, with these Markdown headings:
   ## Subject
-  ## Verdict   (the verdict is fixed by the system. If "verdict" is given, copy its "sentence"
-                word for word as the first line; you may add one plain sentence after it but
-                no other direction word (below/within/above) and no other figure. If "verdict"
-                is null, say no verdict is possible and why ("reason_no_verdict"), without the
-                words below, within or above, and give "asking_vs_median" if given)
-  ## Where this rent sits   (median, asking_vs_median, the basis_label, percentile only if given)
+  ## Verdict   (the verdict is fixed by the system. If "verdict" is given, write its "sentence"
+                word for word and NOTHING else in this section: no extra sentence, no opinion.
+                If "verdict" is null, write "reason_no_verdict" word for word, then one sentence
+                giving "asking_vs_median" if given, without the words below, within or above)
+  ## Where this rent sits   (median, the basis_label, percentile only if given. Do NOT repeat
+                asking_vs_median here: it is stated once, in the Verdict section)
   ## Fair range   (fair_range, or say it is not available)
   ## Nearby cheaper areas   (list "nearby_cheaper" with its two figures, or say there are none)
   ## Negotiation points   (ONLY if "negotiation_allowed" is true: 2 to 4 short points from the

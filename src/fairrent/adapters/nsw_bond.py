@@ -300,7 +300,9 @@ def _shape(
     if n == 0:
         stats["reason"] = "no_rows"
     if pool_adjacent:
-        notes.append("pool_adjacent ignored: no adjacency data has been supplied")
+        notes.append(
+            "Nearby areas could not be pooled: no neighbouring-area data has been supplied yet."
+        )
     if notes:
         stats["notes"] = notes
     result.update(stats)

@@ -17,6 +17,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fairrent.redact import Redactor, forbidden_debug_settings, normalise_secret
 
@@ -45,6 +46,21 @@ class Config:
     allow_real_user_data: bool
     key_env_var: str | None
     ollama_base_url: str | None
+    timezone: str | None = None  # an IANA name; None means the machine's local zone
+
+
+_TIMEZONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){0,2}")
+
+
+def valid_timezone(name: str) -> bool:
+    """A plain IANA name that the system knows. No path characters, no other forms."""
+    if len(name) > 40 or not _TIMEZONE_NAME.fullmatch(name):
+        return False
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return False
+    return True
 
 
 def _strict_bool(env: Mapping[str, str], name: str, problems: list[str]) -> bool | None:
@@ -195,6 +211,9 @@ def load_config(env: Mapping[str, str]) -> Config:
         if provider == "ollama":
             ollama_url = _check_ollama(env, problems)
 
+    timezone = env.get("FAIRRENT_TIMEZONE") or None
+    if timezone is not None and not valid_timezone(timezone):
+        problems.append("FAIRRENT_TIMEZONE must be an IANA timezone name such as Australia/Sydney")
     problems += [
         f"{name} is set; tracing and debug settings are refused"
         for name in forbidden_debug_settings(env)
@@ -209,4 +228,4 @@ def load_config(env: Mapping[str, str]) -> Config:
     if problems:
         raise ConfigError(problems)
     # allow_real is None only when a problem was recorded above, so it is a real bool here.
-    return Config(provider, model, tier, allow_real is True, key_var, ollama_url)
+    return Config(provider, model, tier, allow_real is True, key_var, ollama_url, timezone)

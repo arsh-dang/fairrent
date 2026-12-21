@@ -9,50 +9,58 @@ Same command. Data: NSW bond lodgements for every month 2024-12 to 2026-11 (24 m
 | | Before | After |
 |---|---|---|
 | Months loaded in the window | 1 of 24 | 24 of 24 |
-| Records used | 16, over a widened 24-month window | 6-month first-pass window (2026-06 to 2026-11), n >= 20, no widening |
+| Records used | 16, over a widened 24-month window | 179, in the 6-month first-pass window (2026-06 to 2026-11), no widening |
 | Median | $710 | $740 |
 | Asking vs median | $190 (26.8%) below | $220 (29.7%) below |
 | Percentile | none (n<20) | 5 |
 | Fair range | none | $625 to $850 |
 | Verdict | none ("no verdict is possible") | below the middle half of recent matching records |
-| LLM calls / tokens | 2 live, 1064 | 2 live, in 957, out 213, total 1170 |
+| LLM calls / tokens | 2 live, 1064 | 2 live, in 957, out 213, total 1170 (before step B) |
 | Time | 13.5 s | 6.9 s |
 
 What the new numbers rest on: SQL-computed record statistics; the model only wrote the prose, and the verdict sentence and every figure are fixed by code and checked against the facts. The caveat list is shorter because the data gap and the widening are gone.
 
-Still wrong in the After output (steps B and C, not yet done): the approval stamp still says 2026-12-21 (UTC date, run was the 22nd local); the draft still prints twice; the Verdict section ends with a model sentence ("a substantial saving compared to typical local rates") that goes beyond the data and should be cut or checked; "Where this rent sits" is a list here and prose before (the model varies its layout); the window caveat shows a raw date range; "Nearby cheaper areas: there are none" still means "not compared".
+Step B (same day) then fixed the wording problems seen above; the report below is a third live run after those changes (2 live calls, in 955, out 195, total 1150, 4.1 s; the data and the numbers are the same):
 
-Final report (After, as printed):
+- the approval stamp is shown in the configured timezone (`2026-12-22 02:13 IST` here, the machine's local zone; UTC is still what is stored) instead of the UTC date;
+- the caveats are plain English ("Covers leases lodged in the 6 months to Nov 2026."; no `n<20`, no `pool_adjacent`, no double space), and the no-verdict reason is a sentence built in code ("Not enough recent leases to give a verdict (16 found; at least 20 needed)." in the Before case);
+- the Verdict section is the fixed sentence only: the model's extra sentence ("a substantial saving compared to typical local rates") is no longer allowed, and the gap to the median is stated once;
+- the CLI prints the report once, then one line of what it was checked against, and after approval only the stamp.
+
+Still open: "Nearby cheaper areas: There are none" still means "not compared" (no adjacency data until K2); the model varies its layout of "Where this rent sits".
+
+Final report (After, step B, as printed):
 
 ```
 ## Subject
 2-bedroom unit, postcode 2300, NSW
 
 ## Verdict
-The asking rent of $520 is below the middle half of recent matching records; it is $220 (29.7%) below the median. This represents a substantial saving compared to typical local rates.
+The asking rent of $520 is below the middle half of recent matching records; it is $220 (29.7%) below the median.
 
 ## Where this rent sits
-- Median: $740
-- Asking vs median: $220 (29.7%) below the median
-- Basis: NSW rental bond lodgements (individual records)
-- Percentile: 5
+Median: $740
+Basis: NSW rental bond lodgements (individual records)
+Percentile: 5
 
 ## Fair range
 $625 to $850 (the middle half of recent matching records)
 
 ## Nearby cheaper areas
-There are none.
+There are none
 
 ## Caveats
 - Based on rental bond lodgements for postcode 2300 (NSW), not advertised asking rents; the two can differ.
-- The window is the 6 months ending 2026-11-01.
+- Covers leases lodged in the 6 months to Nov 2026.
 - General information, not advice.
 
 ## Data sources
 - Source: nsw_bonds; licence: CC BY 4.0.
 - Period: 2026-06-01 to 2026-11-30; latest data month: 2026-11-01.
 
-*Approved by arsh on 2026-12-21.*
+Checked against the data: 179 leases, median $740, asking $520, 6 months to Nov 2026.
+
+*Approved by arsh on 2026-12-22 02:13 IST.*
 ```
 
 ---

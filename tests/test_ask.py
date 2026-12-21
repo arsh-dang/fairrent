@@ -204,3 +204,14 @@ def test_the_summary_shows_reported_tokens_and_partial_reports() -> None:
     client.complete("b")
     line = ask_module.run_summary(client, 1.25)
     assert "(1 of 2 calls reported)" in line and "took 1.2s" in line or "took 1.3s" in line
+
+
+def test_the_report_prints_once_with_a_facts_line_and_approval_adds_only_the_stamp(
+    recorded: Path,
+) -> None:
+    term = Terminal("approve")
+    assert term.run(recorded, approver="Sam Reviewer") == 0
+    text = "\n".join(term.said)
+    assert text.count("## Subject") == 1 and text.count("## Caveats") == 1
+    assert "Checked against the data:" in text
+    assert text.rstrip().splitlines()[-1].startswith("*Approved by Sam Reviewer on 20")

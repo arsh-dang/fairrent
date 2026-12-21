@@ -9,6 +9,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+# Role password rules, shared by the migration step and `fairrent doctor`.
+MIN_PASSWORD_LENGTH = 16
+MIN_DISTINCT_CHARACTERS = 6
+
+
+def password_problem(length: int, distinct: int) -> str | None:
+    """What is wrong with a role password of this length and variety, or None. Never the value."""
+    if length < MIN_PASSWORD_LENGTH:
+        return f"too short (needs at least {MIN_PASSWORD_LENGTH} characters)"
+    if distinct < MIN_DISTINCT_CHARACTERS:
+        return f"too few distinct characters (needs at least {MIN_DISTINCT_CHARACTERS})"
+    return None
+
+
 # The settings the MCP data server (and only it) is given; the agent passes just these to the child.
 TOOLS_ENV = (
     "FAIRRENT_DB_HOST",

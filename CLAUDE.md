@@ -45,6 +45,7 @@ Not for style, naming or routine refactors.
 - Stop hook fails on any pytest failure, including exit 5 (no tests collected).
 - The Bash guard blocks any command whose text contains the dot-env string, even in a heredoc or commit message. Write "the env file" or use the Edit tool.
 - Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents; do not read it another way.
+- Never read the env file by any path, including importing envfile or its helpers in ad-hoc scripts: that bypasses the guard. Run `fairrent doctor` (user runs it, pastes output) to diagnose settings.
 - Never run the built-in /ship: it pushes and opens a PR, bypassing the git push ask rule.
 - Hooks live in .claude/settings.json; put must-always rules there, not here.
 - Rental data is public but messy and licences verified 2026-12-21 (see ADR-0006); any new source loads only after I confirm its licence.

@@ -49,6 +49,9 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("--synthetic", action="store_true", help="confirm the request is synthetic")
     ask.add_argument("--approver", help="name stamped on an approved report")
     ask.add_argument("--recordings", type=Path, default=Path("evals/recordings"))
+    commands.add_parser(
+        "doctor", help="check the settings and database access; never prints a value"
+    )
     return parser
 
 
@@ -135,9 +138,22 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
     return run.exit_code(results)
 
 
+def _doctor() -> int:
+    """Settings report from one read of the file. An unsafe file is reported, not fatal."""
+    from fairrent import doctor
+
+    seen = envfile.inspect(os.environ)
+    keys = {k: doctor.KeyInfo(*v) for k, v in seen.keys.items()}
+    return doctor.run_doctor(
+        file_ok=seen.file_ok, file_state=seen.file_state, keys=keys, env=seen.merged, say=print
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    if args.command == "doctor":
+        return _doctor()
     try:
         args.env = envfile.load(os.environ)
     except envfile.EnvFileError as exc:

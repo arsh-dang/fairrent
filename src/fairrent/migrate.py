@@ -28,11 +28,10 @@ from typing import Any
 import psycopg
 from psycopg import sql
 
+from fairrent.dbconfig import MIN_DISTINCT_CHARACTERS, MIN_PASSWORD_LENGTH
 from fairrent.redact import normalise_secret
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
-MIN_PASSWORD_LENGTH = 16
-MIN_DISTINCT_CHARACTERS = 6
 LOCK_KEY = 7_461_234  # advisory lock so two concurrent runs cannot apply the same file
 ROLE_PASSWORD_VARS = {
     "fairrent_loader": "FAIRRENT_LOADER_PASSWORD",

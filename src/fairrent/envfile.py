@@ -23,6 +23,7 @@ import stat
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 FILE_NAME = ".env"
 MAX_BYTES = 64 * 1024
@@ -112,14 +113,58 @@ def parse(text: str) -> dict[str, str]:
         if not _KEY.fullmatch(key):
             raise EnvFileError(f"{FILE_NAME} line {number}: the key name is not valid")
         if key in found:
-            raise EnvFileError(f"{FILE_NAME} line {number}: duplicate key {key}")
+            raise EnvFileError(f"{FILE_NAME} line {number}: duplicate key")
         value = value.strip()
         if value[:1] in {'"', "'"}:
             if len(value) < 2 or value[-1] != value[0]:
-                raise EnvFileError(f"{FILE_NAME} line {number}: unterminated quote for {key}")
+                raise EnvFileError(f"{FILE_NAME} line {number}: unterminated quote")
             value = value[1:-1]
         found[key] = value
     return found
+
+
+class Inspection(NamedTuple):
+    """One read of the file, for `fairrent doctor`: nothing here is a value."""
+
+    file_ok: bool
+    file_state: str  # a safe sentence: never file text or a value
+    merged: dict[str, str]  # what the real commands would see (real environment if file unusable)
+    keys: dict[str, tuple[str, int | None, int]]  # key -> (origin, length, distinct characters)
+
+
+def inspect(environ: Mapping[str, str], directory: Path | None = None) -> Inspection:
+    """Read the file once and describe it without revealing a value (ADR-0011, K8)."""
+    try:
+        text = _read(directory or _default_directory())
+        from_file = parse(text) if text is not None else {}
+    except EnvFileError as exc:
+        return Inspection(False, f"problem: {exc}", dict(environ), _keys(environ, {}))
+    state = (
+        "missing (settings come from the real environment only)"
+        if text is None
+        else "ok (regular file, owned by you, no group or other access, parses cleanly)"
+    )
+    merged = dict(environ)
+    for key, value in from_file.items():
+        if key in ALLOWED_KEYS and key not in environ:
+            merged[key] = value
+    return Inspection(True, state, merged, _keys(environ, from_file))
+
+
+def _keys(
+    environ: Mapping[str, str], from_file: Mapping[str, str]
+) -> dict[str, tuple[str, int | None, int]]:
+    out: dict[str, tuple[str, int | None, int]] = {}
+    for key in sorted(ALLOWED_KEYS):
+        if key in environ:
+            origin, value = "environment", environ[key]
+        elif key in from_file:
+            origin, value = "file", from_file[key]
+        else:
+            out[key] = ("-", None, 0)
+            continue
+        out[key] = (origin, len(value), len(set(value)))
+    return out
 
 
 def load(

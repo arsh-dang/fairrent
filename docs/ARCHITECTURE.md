@@ -27,6 +27,7 @@ src/fairrent/
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   migrate.py           admin migration runner; db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
+  doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
   ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic (built)
   cli.py               `fairrent` console script (fetch, import, ask); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run

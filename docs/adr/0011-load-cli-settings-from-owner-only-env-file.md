@@ -24,4 +24,5 @@ CLAUDE.md says secrets live only in the env file at the repo root, but nothing i
 - Real downside: a file with mode 0644 stops every command, including `fetch` and `import` that need no secrets, until `chmod 600` is run (intended; fail closed). The check is "no group or other permission bits", so 0400 also passes.
 - Tests never read the real file: an autouse fixture points the loader at an empty directory; the loader's own tests use fake files.
 - Real downside: the loader is about 120 lines we own and must keep correct.
+- DECISION K8: nobody reads the file any other way (no ad-hoc scripts importing the loader). `fairrent doctor` diagnoses settings instead: per key absent / empty / ok / too short, the file check, and per-role database reachability, never a value.
 - Reversible: yes. Only `cli.py` calls it.

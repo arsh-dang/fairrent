@@ -40,10 +40,10 @@ src/fairrent/
   tracing.py           Langfuse hooks
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
-evals/                 tasks.json (30 tasks), run_evals.py (replay default, --live), recordings/
+evals/                 tasks.json (31 tasks), run_evals.py (replay default, --live), recordings/
 data/raw/              downloaded source files (gitignored)
 tests/                 synthetic fixtures only; adapter contract suite
-evals/                 30 tasks, runner, pinned data snapshot
+evals/                 31 tasks, runner, pinned data snapshot
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
 ```
 The repository directory is still named `compsight`; the Python package is `fairrent`.

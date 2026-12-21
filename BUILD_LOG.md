@@ -2,6 +2,13 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-21: User decisions recorded (licences, API auth, Langfuse, spend, median range, hardening)
+- Written to docs/PROJECT_MEMORY.md "Decisions made" first, because they had been decided twice before and lost. User asked for a retro on why: `retro` is user-invoked, so the user runs `/retro` after this session.
+- ADR-0006 amended: both licences verified by the user (NSW CC BY 4.0 via nsw.gov.au notice; Victoria only from the DataVic dataset, never dffh.vic.gov.au). Exact dataset page URLs not yet given; not guessed.
+- SPEC: median basis gets `indicative_range` (median ±5%, labelled), never a percentile (5.3, section 7, AC-33, eval E31, now 31 evals). The ±5% width is my assumption (reuses the band width); user to confirm.
+- Hardening applied: the secrets-file Bash guard fails closed and covers the rc variant; force-push and destructive psql denied; ruff hook no longer ends in "; true"; Stop hook fails on pytest exit 5. Tests in tests/test_hooks_and_settings.py (97 tests total). Limits: text-matching guard cannot see obfuscation or scripts; psql deny patterns do not catch `psql -f file` or interactive sessions.
+- Approval-API auth, Langfuse retention and spend caps are decided but need SPEC/ADR text when the API is built (auth: run decision-advisor first, as the user said).
+
 ## 2026-12-21: Model IDs confirmed
 - User ran scripts/list_models.py: gemini-2.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-flash-lite-image, gemini-3.1-flash-lite-preview, gemini-3.5-flash-lite, gemini-3.8-flash-lite-tts, gemini-flash-lite-latest. Chosen: gemini-3.5-flash-lite (default), gemini-3.1-flash-lite (fallback). Recorded in ADR-0007. .env.example was not edited (a sed on it was blocked by the permission check).
 

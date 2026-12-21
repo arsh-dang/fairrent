@@ -5,10 +5,19 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 ## Current status
 - 2026-12-21: FairRent ("is this rent fair?", formerly CompSight). Docs complete for v1 (SPEC, ARCHITECTURE, ADRs 0001-0007). Code so far (72 offline tests): `redact.py` (AC-26), `agent/budget.py` (12 RPM + 480/day per model, Pacific reset, file-locked), `agent/llm.py` (call gate; LangChain backend UNVERIFIED), `agent/replay.py`, `evals/run_evals.py` + `evals/tasks.json` (replay default, `--live` explicit), `scripts/list_models.py`. No config, API, loaders, tools or graph yet.
 - 2026-12-21: Model plan (user, AI Studio, ADR-0007): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional 3.8 Flash (5 RPM, 20 RPD). Limits change and are per project. Exact IDs (from `models.list`, 2026-12-21): default `gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`. `MODEL_NAME` stays a required setting with no built-in default; the user sets it in `.env`.
-- 2026-12-20: All data-source facts (licences, fields, granularity, bedroom splits) are user-stated and unverified. No data loaded.
-- 2026-12-20: Harness (hooks, skills, agents) in place. `.claude/settings.json` Bash deny patterns for .env were requested but the edit was blocked; not applied.
+- 2026-12-21: Licences verified by the user (see Decisions). Fields, bedroom/dwelling-type categories and Victoria granularity still unknown until files are in data/raw/ (user downloads one per source). No data loaded.
+- 2026-12-21: Harness hardened: `.env`/`.envrc` Bash guard fails closed (tests in tests/test_hooks_and_settings.py), force-push and destructive psql denied, ruff hook no longer swallows failures, Stop hook fails on pytest exit 5. 97 tests.
 
 ## Decisions made
+FINAL, decided by the user 2026-12-21 (they were decided twice before and got lost). Do not re-ask; do not move back to Open questions.
+- 2026-12-21 LICENCES (user verified on official pages): NSW bond data = CC BY 4.0 via the nsw.gov.au site copyright notice; attribution text: "© State of New South Wales. For current information go to www.nsw.gov.au." Victoria = DataVic dataset "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria, CC BY 4.0, quarterly). Do NOT source from dffh.vic.gov.au (restrictive site copyright). Latest file Jun 2026, updated 10/11/2026, so expect ~4-5 month lag. Values are moving annual medians; say so in report labels. ADR-0006 source table: "yes".
+- 2026-12-21 APPROVAL API AUTH: bearer token from .env, constant-time compare, approver name from config, no auto-approve flag, bind 127.0.0.1, no CORS except our frontend origin, refuse to start without a token. Run decision-advisor and write the ADR when building the API.
+- 2026-12-21 LANGFUSE: cloud free tier. Only parsed fields in traces and checkpoints; raw_input redacted after parsing. Checkpoint retention 30 days, then purged.
+- 2026-12-21 SPEND: global daily cap (default $2, configurable); 10 runs/hour on POST /runs; per-run caps on dollars, tokens and calls.
+- 2026-12-21 MEDIAN-ONLY DATA: show a labelled indicative range ("based on suburb moving annual median, not individual leases"), never a percentile. Add an eval for the label.
+- 2026-12-21 MODEL: MODEL_NAME = gemini-3.5-flash-lite (user sets it in .env). Skip the 3.8 Flash writer for now.
+- 2026-12-21 HARDENING: deny git push --force and destructive psql; .env hook fails closed and covers .envrc; remove "; true" from ruff hook; pytest exit 5 counts as failure once tests exist.
+- 2026-12-21 DATA FILES: user downloads one file per source into data/raw/ (gitignored); then inspect and report columns, bedroom and dwelling-type categories, Victoria granularity.
 - 2026-12-20: [ADR-0007](adr/0007-provider-agnostic-llm-layer.md): LLMClient over LangChain chat models; Gemini free tier default (anthropic, ollama supported); `MODEL_NAME` required, no default; free tier synthetic-only via config tripwire. Free-tier data note verified by user from Google's pricing page. Advisor A (medium); user chose it; not overridden. ADR-0004 stays Accepted (refined).
 - 2026-12-20: [ADR-0006](adr/0006-rental-data-sources-per-state-adapters.md): per-state adapters behind rent_stats, compare_rent, nearby_areas; every result has `basis` (record|median); NSW bond records first, Victoria medians second. Advisor A (medium); user chose it; not overridden. Supersedes ADR-0003 (sales dropped).
 - 2026-12-20: Name FairRent (package `fairrent`; repo dir still `compsight`).
@@ -18,16 +27,14 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 - 2026-12-20: [ADR-0002](adr/0002-memory-and-decision-workflow.md), [ADR-0001](adr/0001-record-architecture-decisions.md): workflow and ADR format.
 
 ## Open questions
-- Gemini 3.8 Flash API ID not yet listed (run `list_models.py --contains 3.8` if the optional writer is needed). Never guess IDs.
-- User to verify on official pages: licences, fields, bedroom/dwelling-type categories, Victorian granularity, cadence for NSW bonds and Homes Victoria.
-- Needs a user decision (SPEC open questions 6-8): approval endpoint auth, Langfuse cloud vs self-hosted and checkpoint retention, global spend cap and rate limits. Run decision-advisor, then ADR, before building the API.
-- Settings hardening not applied: Bash deny patterns for .env, `git push --force`, destructive psql; Stop hook treats pytest rc 5 as pass; ruff hook ends `; true`.
-- Fair range for median-only data: omit or labelled indicative band? Thresholds 20 and 8 are provisional.
+- Exact dataset page URLs for ADR-0006 (user to paste); fields, bedroom/dwelling-type categories, Victorian granularity, NSW cadence: inspect the files in data/raw/ once downloaded.
+- Build tasks from the 2026-12-21 decisions: decision-advisor + ADR when building the API (auth); SPEC/ADR for Langfuse retention and spend caps; indicative-range eval for median-only data.
+- Thresholds 20 and 8 are provisional. SPEC now has `indicative_range` = median ±5% (AC-33, eval E31); the ±5% width is my assumption, user to confirm.
 - Bond lodgements vs asking rents gap; sources for suburb-to-postcode map and adjacency tables.
 - Unverified: Langfuse `mask` signature; Anthropic/Ollama 429 formats and usage reporting.
 
 ## Next steps
-1. User: add the Bash deny patterns (or approve a retry), set `MODEL_NAME` in `.env`, verify licences.
+1. User: set `MODEL_NAME=gemini-3.5-flash-lite` in `.env`; download one file per source into data/raw/.
 2. LLMClient retry/backoff on 429 (each attempt through the budget), then `config.py` startup guards (tier/provider pairs, MODEL_NAME required, `forbidden_debug_settings`, LangChain debug check) and wire `redact.py`.
 3. Postgres schema, DB roles (loader write, tools SELECT-only), checkpoint schema.
 4. Synthetic fixtures + adapter contract tests; NSW adapter and loader; first tool via add-mcp-tool.

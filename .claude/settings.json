@@ -1,6 +1,21 @@
 {
   "permissions": {
-    "deny": ["Read(./.env)", "Read(./.env.*)"],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(dropdb*)",
+      "Bash(dropuser*)",
+      "Bash(psql *DROP *)",
+      "Bash(psql *drop *)",
+      "Bash(psql *TRUNCATE*)",
+      "Bash(psql *truncate*)",
+      "Bash(psql *DELETE FROM*)",
+      "Bash(psql *delete from*)"
+    ],
     "ask": ["Bash(git push *)"]
   },
   "hooks": {
@@ -36,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet ruff format . >/dev/null; uv run --quiet ruff check --fix . ; true"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet ruff format . >/dev/null && uv run --quiet ruff check --fix . >&2; rc=$?; if [ $rc -ne 0 ]; then exit 2; fi; exit 0"
           }
         ]
       }
@@ -46,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet pytest -q >&2; rc=$?; if [ $rc -ne 0 ] && [ $rc -ne 5 ]; then exit 2; fi; exit 0"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet pytest -q >&2; rc=$?; if [ $rc -ne 0 ]; then exit 2; fi; exit 0"
           }
         ]
       }

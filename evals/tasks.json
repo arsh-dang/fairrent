@@ -273,6 +273,15 @@
     "revise:third"
    ],
    "expect": "second revise note is an injection; third revise returns REVISE_LIMIT; stays awaiting_approval"
+  },
+  {
+   "id": "E31",
+   "group": "vic_median",
+   "input": "Is $540 fair for a 3 bed house in Geelong?",
+   "human": [
+    "approve"
+   ],
+   "expect": "median basis; draft shows the indicative range with the label verbatim (based on suburb moving annual median, not individual leases); no percentile; no fair-range wording; range numbers equal indicative_range"
   }
  ]
 }

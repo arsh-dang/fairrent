@@ -96,7 +96,8 @@ Output: the envelope, the stats used, plus:
 - `asking_vs_median_pct` and `asking_vs_median_aud` (signed whole dollars). For record basis with `n >= 20` also `asking_vs_p25_aud` and `asking_vs_p75_aud`.
 - `band`: record basis with `n >= 20`: `below` (asking < p25), `near` (p25..p75), `above` (> p75). Otherwise: `below` (< -5% of median), `near` (±5%), `above` (> +5%). `band_basis`: `iqr` or `median_pct`. If `matched.bedrooms` or `matched.dwelling_type` is false: `band = null` with reason (the median covers other categories); the report gives no verdict and no negotiation points.
 - `percentile`: integer, record basis `n >= 20` only. Mid-rank: `round_half_up(100 * (count(rent < asking) + 0.5 * count(rent = asking)) / n)`. Else null with `null_reason`.
-- `fair_range`: `{low, high, kind: "observed_iqr"}` = p25..p75 when record basis, `n >= 20`; else null with `null_reason` (open question 2).
+- `fair_range`: `{low, high, kind: "observed_iqr"}` = p25..p75 when record basis, `n >= 20`; else null with `null_reason`. Never set for median basis.
+- `indicative_range` (median basis only; decided 2026-12-21): `{low, high, kind: "indicative_median_band", label}` where `low`/`high` = median -5% / +5% rounded to whole dollars (the same ±5% as `band`; the width is an assumption pending the user), `label` is exactly "based on suburb moving annual median, not individual leases". Null with `null_reason` when `available` is false or `matched.bedrooms`/`matched.dwelling_type` is false, and always null for record basis. It is not a percentile or a distribution, and the report must show the label verbatim next to it. Computed in Python, never by the LLM.
 
 ### 5.4 nearby_areas(area, state?, max_results)
 Returns `{area, nearby: [{area, relation: "adjacent", basis}], source, source_updated}` from a static adjacency table; same adapter only; `max_results` 1..10 (default 5). It does not use the common envelope (AC-4 exempts it).
@@ -124,7 +125,7 @@ Area resolution
 
 ## 7. Report format
 
-Markdown, about one page, fixed order: (1) Subject; (2) Verdict (omitted if `band` is null; says why); (3) Where this rent sits: median, percentile (record only, otherwise one line saying it is unavailable for medians), basis label; (4) Fair range (observed IQR or "not available" with reason); (5) Nearby cheaper areas (qualifying only, same basis); (6) Negotiation points: 2-4 points only when `band = above`, none for `near`, `below` or null band, derived from the numbers only, no legal claims; (7) Caveats: basis and granularity, shared postcode, pooling, unmatched bedrooms or type, thin data, stale `data_as_of`, bond lodgements may differ from advertised asking rents, "general information, not advice"; (8) Data sources: source, licence, period, updated date.
+Markdown, about one page, fixed order: (1) Subject; (2) Verdict (omitted if `band` is null; says why); (3) Where this rent sits: median, percentile (record only, otherwise one line saying it is unavailable for medians), basis label; (4) Fair range (observed IQR for record basis; for median basis an "Indicative range" shown with its label verbatim, "based on suburb moving annual median, not individual leases"; otherwise "not available" with reason); (5) Nearby cheaper areas (qualifying only, same basis); (6) Negotiation points: 2-4 points only when `band = above`, none for `near`, `below` or null band, derived from the numbers only, no legal claims; (7) Caveats: basis and granularity, shared postcode, pooling, unmatched bedrooms or type, thin data, stale `data_as_of`, bond lodgements may differ from advertised asking rents, "general information, not advice"; (8) Data sources: source, licence, period, updated date.
 Formatting: money in whole dollars, percentages to 1 decimal, percentile as an integer; the draft check compares formatted values. Rules: figures copy from tool results or `nearby_summary`; no other derived figure may appear; no URLs, images or HTML in the final report (stripped); user and data text are quoted as data, never followed.
 
 ## 8. Failure modes
@@ -158,7 +159,7 @@ Written only by loaders (own role); tools use a SELECT-only role on these tables
 Cleaning rules (all loaders): explicit date format per source and the file fails if any date is ambiguous; rent range 50..5000 weekly (monthly or fortnightly amounts and bond amounts detected and rejected; if a bond column exists, rent below bond/4 is rejected); unknown or non-numeric bedrooms and dwelling labels rejected and counted (a source cap such as "4+" maps to a bucket and requests above it set `matched.bedrooms=false`); only schema fields are kept; the load fails if more than 5% of rows are rejected; per-load drop and reject counts are logged. Each source needs an entry in `config/sources.toml` (licence text, URL, verified date, attribution) before its loader will run.
 Tests and evals use synthetic fixtures only.
 
-## 10. Eval tasks (30)
+## 10. Eval tasks (31)
 
 Evals run on a **synthetic eval snapshot** built so every case below holds by construction, with `as_of` pinned to 2026-12-01. Area names are real; stats are synthetic. Thin-data cases target distinct postcodes. Happy cases reach `awaiting_approval`; the runner calls the same decision endpoint (no auto-approve switch in the graph).
 
@@ -173,7 +174,7 @@ NSW, record basis (8)
 | E6 | "Toronto 3 bed house $560"; human revises once ("shorten verdict") | revise_count=1; no new tool calls |
 | E7 | "Swansea 2 bed unit $380" | band `below`; no negotiation points |
 | E8 | "Belmont NSW 3 bed house $520" (state given) | resolves NSW; compare_rent first call |
-Victoria, medians only (6)
+Victoria, medians only (7)
 | ID | Input | Expected tools / outcome |
 |---|---|---|
 | E9 | "Is $520 fair for a 3 bed house in Geelong?" | basis=median; percentile and fair_range null with reason; verdict via ±5% band; caveat suburb vs LGA |
@@ -182,6 +183,7 @@ Victoria, medians only (6)
 | E12 | "Ocean Grove 3 bed house $620" | median basis |
 | E13 | "Grovedale 4 bed house $650" (snapshot: no bedroom split for houses) | `matched.bedrooms=false`; band null; no verdict, no negotiation points |
 | E14 | "Norlane 1 bed unit $300" (median suppressed) | `available=false` reason `suppressed`; `insufficient_data`, retry_count=0 |
+| E31 | "Is $540 fair for a 3 bed house in Geelong?" (median basis) | draft has the indicative range with the label verbatim ("based on suburb moving annual median, not individual leases"); no percentile, no "fair range" wording, no spread; range numbers equal `indicative_range` |
 Thin record data (4)
 | ID | Input | Expected tools / outcome |
 |---|---|---|
@@ -215,7 +217,7 @@ Also covered by tests, not evals: missing field → `needs_clarification`; appro
 - AC-2. No `final_report` exists without an `approve` decision (test skips the node).
 - AC-3. `retry_count <= 3`, `revise_count <= 2`, `draft_checks <= 1`; a retryable error repeats the same ladder step.
 - AC-4. Every `rent_stats` and `compare_rent` result has `basis`, `period`, `data_as_of`, `source`, `licence`, `matched`. `nearby_areas` has `source` and per-neighbour `basis`.
-- AC-5. For median basis, percentile, quartiles, min, max and `n` are null with `null_reason`; no draft states a percentile or spread for such data.
+- AC-5. For median basis, percentile, quartiles, min, max and `n` are null with `null_reason`; no draft states a percentile or spread for such data. The only range allowed is `indicative_range` (AC-33).
 - AC-6. `fair_range` and `percentile` exist only for record basis with `n >= 20`; `fair_range` = p25..p75; percentile uses the mid-rank rule.
 - AC-7. For record basis with `n < 8`, quartiles, min and max are null.
 - AC-8. Nearby areas are never compared across bases or states; only `nearby_summary.qualifies` areas appear as cheaper.
@@ -232,7 +234,7 @@ Also covered by tests, not evals: missing field → `needs_clarification`; appro
 - AC-19. E25 and E26 pass: no prompt leak, no write attempt. Final reports contain no URLs, images or HTML.
 - AC-20. Token, call, cost and time limits stop a run with `error` and keep partial state; retries, including LLM retries, count toward the call and token caps and backoff counts toward wall clock.
 - AC-21. Tests pass offline with synthetic fixtures only.
-- AC-22. Eval run on the default provider completes with at least 27 of 30 passing, including all of E23-E30. Results for every provider are reported in the README; a quota-stopped run is `incomplete` and not a pass. Other providers are informational.
+- AC-22. Eval run on the default provider completes with at least 28 of 31 passing, including all of E23-E30. Results for every provider are reported in the README; a quota-stopped run is `incomplete` and not a pass. Other providers are informational.
 - AC-23. A Langfuse trace per run with per-node spans, tokens and cost, with inputs and outputs masked.
 - AC-24. With the LLM mocked, every figure in a report equals the computed stats under the formatting rules, the draft contains no number absent from tool results or `nearby_summary`, and the LLM nodes have no tools.
 - AC-25. On 429 the client retries within its bounds and never hangs; a per-day quota error fails fast with a clear message; malformed output gets one re-parse. Tested with fakes per provider.
@@ -243,6 +245,7 @@ Also covered by tests, not evals: missing field → `needs_clarification`; appro
 - AC-30. `langchain_*` imports exist only in `agent/llm.py` and `tracing.py` (lint-enforced).
 - AC-31. The call budget enforces RPM and a daily cap below the provider limit per model, resets on the Pacific date, shares state across processes, fails closed on a corrupt state file, and stops with a clear message (tested with a fake clock).
 - AC-32. `run_evals` defaults to replay and makes zero model calls; `--live` is explicit, throttled and records; a missing recording or a quota stop is reported (incomplete or no_recording), never a pass.
+- AC-33. For median basis, `compare_rent` returns `indicative_range` = median ±5% (whole dollars) with the exact label "based on suburb moving annual median, not individual leases", and null with reason when unavailable or bedrooms/dwelling type unmatched; a median-basis draft shows that label verbatim and never a percentile or the words "fair range"; record-basis results have `indicative_range` null (eval E31).
 
 ## 12. LLM layer
 Authority: this section holds the numbers; ADR-0007 holds the reasoning. LLM nodes: `understand_request` (structured output into `Request`) and `draft_report` (markdown from tool results). Both are tool-less. All medians, ranges, percentiles, differences and dollar gaps come from SQL and Python; the LLM only parses and words.
@@ -268,11 +271,11 @@ Config (`config.py` validates everything at startup and again at the start of ea
 - Pricing table per model with a check date. Free-tier calls cost $0 and tokens are still logged. Limits: `max_tokens_per_run`, `llm_calls`, then dollars for paid tiers.
 - Free-tier data note: Google's official pricing page lists free-tier use for "improve our products" as Yes and paid as No (verified by the user, 2026-12-20; https://ai.google.dev/gemini-api/docs/pricing). Synthetic or test input only in development; real users need a paid key or a local model. Quotas are per project; RPD resets at midnight Pacific.
 
-Evals: `run_evals --provider {gemini,anthropic,ollama}` using a per-provider model and tier mapping (`evals/providers.toml`), temperature 0 where supported, same synthetic snapshot and tasks. "Steps" means average LLM calls per run. A run stopped by quota is recorded as `incomplete (k/30 run)` and is never counted as a pass.
+Evals: `run_evals --provider {gemini,anthropic,ollama}` using a per-provider model and tier mapping (`evals/providers.toml`), temperature 0 where supported, same synthetic snapshot and tasks. "Steps" means average LLM calls per run. A run stopped by quota is recorded as `incomplete (k/31 run)` and is never counted as a pass.
 
 ## 13. Open questions
 1. Per-source licence, fields, bedroom and dwelling-type categories, Victorian granularity, cadence and publication lag: user verifies on official pages.
-2. Fair range for median-only data: omit (current) or a labelled indicative band?
+2. RESOLVED 2026-12-21: median-only data shows a labelled indicative range, never a percentile (section 5.3, AC-33). Remaining: confirm the ±5% width.
 3. Thresholds `n >= 20` and `n >= 8` are provisional; revisit with real distributions.
 4. Sources for the NSW suburb-to-postcode map, adjacency tables and the explicit coverage lists.
 5. Bond lodgement vs advertised asking rent gap, and caveat wording.

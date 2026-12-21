@@ -15,12 +15,14 @@ from fairrent.fetch.errors import SourceConfigError
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-DISCOVERY = ("html_links", "ckan")
-FILE_TYPES = ("xlsx",)
+DISCOVERY = ("html_links", "ckan", "fixed_url")
+FILE_TYPES = ("xlsx", "shapefile_zip")
+MAX_SOURCE_BYTES = 1024**3  # hard ceiling in code: no config can raise a cap above 1 GiB
+SIZE_MARGIN_PERCENT = 150  # cap = 1.5 x the real size, for sources that declare it
 MODES = ("auto", "manual")
 LAYOUTS = ("rows", "wide_medians")
-FILE_SIGNATURES = {"xlsx": b"PK\x03\x04"}  # an xlsx is a zip
-FILE_EXTENSIONS = {"xlsx": ".xlsx"}
+FILE_SIGNATURES = {"xlsx": b"PK\x03\x04", "shapefile_zip": b"PK\x03\x04"}  # both are zips
+FILE_EXTENSIONS = {"xlsx": ".xlsx", "shapefile_zip": ".zip"}
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,14 @@ class Source:
     expected_sheets: tuple[str, ...] = ()
     count_label: str = "Count"
     value_label: str = "Median"
+    # fixed_url sources (ADR-0014): one exact file, pinned and size-capped
+    file_url: str = ""
+    url_prefix: str = ""
+    expected_sha256: str = ""
+    expected_bytes: int = 0
+    max_bytes: int = 0  # 0 = the default 50 MB cap; else 1.5 x expected_bytes, never above 1 GiB
+    zip_stem: str = ""
+    edition: str = ""  # the period recorded for a fixed file, e.g. 2021-07
 
 
 def _text(table: dict[str, Any], key: str, name: str, *, required: bool = True) -> str:
@@ -131,6 +141,16 @@ def _build(name: str, table: dict[str, Any]) -> Source:
         raise SourceConfigError(f"source {name}: subheader_row must be a whole number")
     if layout == "wide_medians" and subheader_row <= header_row:
         raise SourceConfigError(f"source {name}: subheader_row must be below header_row")
+    expected_bytes = table.get("expected_bytes", 0)
+    if (
+        not isinstance(expected_bytes, int)
+        or isinstance(expected_bytes, bool)
+        or not 0 <= expected_bytes
+        or expected_bytes * SIZE_MARGIN_PERCENT // 100 > MAX_SOURCE_BYTES
+    ):
+        raise SourceConfigError(
+            f"source {name}: expected_bytes must be a whole number whose 1.5x cap is under 1 GiB"
+        )
     enabled = table.get("enabled", True)
     if not isinstance(enabled, bool):
         raise SourceConfigError(f"source {name}: enabled must be true or false")
@@ -167,12 +187,60 @@ def _build(name: str, table: dict[str, Any]) -> Source:
         expected_sheets=_list(table, "expected_sheets", name, required=False),
         count_label=_text(table, "count_label", name, required=False) or "Count",
         value_label=_text(table, "value_label", name, required=False) or "Median",
+        file_url=_text(table, "file_url", name, required=False),
+        url_prefix=_text(table, "url_prefix", name, required=False),
+        expected_sha256=_text(table, "expected_sha256", name, required=False),
+        expected_bytes=expected_bytes,
+        max_bytes=expected_bytes * SIZE_MARGIN_PERCENT // 100,
+        zip_stem=_text(table, "zip_stem", name, required=False),
+        edition=_text(table, "edition", name, required=False),
     )
     _check_discovery_fields(source)
     return source
 
 
+def _check_fixed_url(source: Source) -> None:
+    name = source.name
+    if source.file_type != "shapefile_zip":
+        raise SourceConfigError(f"source {name}: fixed_url sources are shapefile_zip files")
+    if not (source.file_url and source.url_prefix and source.edition):
+        raise SourceConfigError(f"source {name}: fixed_url needs file_url, url_prefix, edition")
+    parts = urlsplit(source.file_url)
+    if _https_host(source.file_url, name, "file_url") not in source.allowed_hosts:
+        raise SourceConfigError(f"source {name}: file_url host is not in allowed_hosts")
+    prefix = urlsplit(source.url_prefix)
+    if not prefix.path.endswith("/"):
+        raise SourceConfigError(f"source {name}: url_prefix must end with /")
+    if (
+        prefix.hostname != parts.hostname
+        or parts.query
+        or parts.fragment
+        or "%" in parts.path
+        or ".." in parts.path
+        or not parts.path.startswith(prefix.path)
+        or not parts.path.endswith(".zip")
+    ):
+        raise SourceConfigError(f"source {name}: file_url must be a plain .zip under url_prefix")
+    if source.expected_bytes <= 0:
+        raise SourceConfigError(f"source {name}: expected_bytes is required (the real size)")
+    if source.expected_sha256 and not re.fullmatch(r"[0-9a-f]{64}", source.expected_sha256):
+        raise SourceConfigError(f"source {name}: expected_sha256 must be 64 lowercase hex digits")
+    if not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", source.edition):
+        raise SourceConfigError(f"source {name}: edition must look like 2021-07")
+    if not (source.licence_url and source.licence_marker):
+        raise SourceConfigError(f"source {name}: fixed_url needs licence_url and licence_marker")
+    if _https_host(source.licence_url, name, "licence_url") not in source.allowed_hosts:
+        raise SourceConfigError(f"source {name}: licence_url host is not allowed")
+
+
 def _check_discovery_fields(source: Source) -> None:
+    if source.discovery == "fixed_url":
+        _check_fixed_url(source)
+        return
+    if source.file_type == "shapefile_zip" or source.max_bytes:
+        raise SourceConfigError(
+            f"source {source.name}: only fixed_url sources take a zip or a size"
+        )
     if source.resource_hosts and source.discovery != "ckan":
         raise SourceConfigError(f"source {source.name}: resource_hosts only apply to ckan sources")
     wide = source.layout == "wide_medians"

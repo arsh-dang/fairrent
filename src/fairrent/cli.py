@@ -15,7 +15,7 @@ from fairrent.fetch import run
 from fairrent.fetch.errors import FetchError, SourceConfigError
 from fairrent.fetch.sources import load_sources
 from fairrent.fetch.store import Store
-from fairrent.loaders import nsw_bond
+from fairrent.loaders import geo, nsw_bond
 from fairrent.loaders.nsw_bond import LoadError
 from fairrent.redact import Redactor, install_logging_redaction
 
@@ -89,7 +89,14 @@ def _with_redaction(
 
 def _loaders(args: argparse.Namespace) -> dict[str, run.Loader]:
     """Loaders by source name; only built (and only need DB settings) when --load is given."""
-    return {"nsw_bonds": nsw_bond.loader_from_env(args.env)} if args.load else {}
+    if not args.load:
+        return {}
+    geography = geo.loader_from_env(args.env)
+    return {
+        "nsw_bonds": nsw_bond.loader_from_env(args.env),
+        "abs_poa_2021": geography,
+        "abs_sal_2021": geography,
+    }
 
 
 def _import_with(args: argparse.Namespace, redactor: Redactor) -> int:

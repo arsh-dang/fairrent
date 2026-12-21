@@ -29,7 +29,10 @@ from fairrent.mcp import validate
 
 log = logging.getLogger(__name__)
 
-AREA = Annotated[Any, Field(description="NSW postcode, four digits (for example 2300)")]
+AREA = Annotated[
+    Any,
+    Field(description="NSW postcode (4 digits, e.g. 2300) or NSW suburb name (e.g. Newcastle)"),
+]
 BEDROOMS = Annotated[Any, Field(description="integer 0 to 6, matched exactly")]
 DWELLING = Annotated[Any, Field(description="one of: house, unit, other")]
 STATE = Annotated[Any, Field(description="optional: NSW (VIC is not covered yet)")]
@@ -93,7 +96,7 @@ def build_server(connect: Callable[[], psycopg.Connection[Any]]) -> FastMCP:
         window_months: WINDOW = 6,
         pool_adjacent: POOL = False,
     ) -> dict[str, Any]:
-        """Rent statistics from NSW bond lodgements (basis: record) for one postcode.
+        """Rent statistics from NSW bond lodgements (basis: record) for one postcode or suburb.
 
         Counts, median, and (for 8 or more records) quartiles, min and max, in AUD per week.
         The window ends at the latest loaded month, not today.
@@ -125,7 +128,7 @@ def build_server(connect: Callable[[], psycopg.Connection[Any]]) -> FastMCP:
         window_months: WINDOW = 6,
         pool_adjacent: POOL = False,
     ) -> dict[str, Any]:
-        """Compare an asking weekly rent with NSW bond records (basis: record) for one postcode.
+        """Compare an asking weekly rent with NSW bond records (basis: record) for an area.
 
         Gives the difference from the median, and with 20 or more records the percentile, the
         observed middle-half range and a below/within/above band. Never a fixed percentage.
@@ -150,7 +153,7 @@ def build_server(connect: Callable[[], psycopg.Connection[Any]]) -> FastMCP:
 
     @server.tool
     def nearby_areas(area: AREA, state: STATE = None, max_results: MAX = 5) -> dict[str, Any]:
-        """Areas next to a NSW postcode from the adjacency table (empty until one is supplied)."""
+        """NSW postcodes next to a postcode or suburb that have bond data."""
 
         def work() -> dict[str, Any]:
             try:

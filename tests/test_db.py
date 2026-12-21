@@ -69,6 +69,7 @@ def test_migrations_apply_once_and_are_idempotent(socket_dir: Path, migrated: Pa
         "001_roles_and_schemas",
         "002_rent_tables",
         "003_nsw_dwelling_code_raw",
+        "004_geography_tables",
     ]
 
 
@@ -91,13 +92,13 @@ def test_a_changed_applied_migration_is_refused_and_new_ones_apply(
 def test_failed_migration_rolls_back_and_is_not_recorded(migrated: Path, tmp_path: Path) -> None:
     copy = tmp_path / "migrations"
     shutil.copytree(MIGRATIONS_DIR, copy)
-    (copy / "004_bad.sql").write_text("CREATE TABLE rent.half (a int); SELECT 1/0;\n")
+    (copy / "005_bad.sql").write_text("CREATE TABLE rent.half (a int); SELECT 1/0;\n")
     with connect(migrated, "admin") as admin:
         with pytest.raises(errors.DivisionByZero):
             apply_migrations(admin, ENV, copy)
         assert admin.execute("SELECT to_regclass('rent.half')").fetchone() == (None,)
         assert admin.execute(
-            "SELECT count(*) FROM migrations.applied WHERE version = '004_bad'"
+            "SELECT count(*) FROM migrations.applied WHERE version = '005_bad'"
         ).fetchone() == (0,)
 
 
@@ -580,6 +581,10 @@ def test_tools_role_has_time_and_connection_limits(migrated: Path) -> None:
     assert limits == {"fairrent_tools": 10, "fairrent_loader": 5, "fairrent_api": 20}
 
 
+# derived geography tables are only ever deleted and re-inserted (ADR-0014): no UPDATE for anyone
+REPLACE_ONLY = {"suburb_postcode", "postcode_adjacency"}
+
+
 def test_every_rent_table_has_exactly_the_designed_table_privileges(migrated: Path) -> None:
     with connect(migrated, "admin") as admin:
         tables = [
@@ -591,7 +596,7 @@ def test_every_rent_table_has_exactly_the_designed_table_privileges(migrated: Pa
             for privilege, loader, tools, api in (
                 ("SELECT", True, True, False),
                 ("INSERT", True, False, False),
-                ("UPDATE", True, False, False),
+                ("UPDATE", table not in REPLACE_ONLY, False, False),
                 ("DELETE", True, False, False),
                 ("TRUNCATE", False, False, False),
             ):
@@ -638,6 +643,7 @@ def test_migration_003_refuses_a_table_that_already_has_rows(
         upto = tmp_path / "migrations"
         shutil.copytree(MIGRATIONS_DIR, upto)
         (upto / "003_nsw_dwelling_code_raw.sql").rename(tmp_path / "held.sql")
+        (upto / "004_geography_tables.sql").rename(tmp_path / "held4.sql")
         with connect(socket_dir, "admin", name) as admin:
             apply_migrations(admin, ENV, upto)
             admin.execute(

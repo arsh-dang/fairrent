@@ -15,6 +15,7 @@ dependencies = [
     "langchain-ollama",
     "httpx>=0.29.0",
     "openpyxl>=3.1.5",
+    "pyshp>=3.2.0",
 ]
 
 [dependency-groups]
@@ -57,3 +58,7 @@ select = ["E", "F", "I", "UP", "B", "S"]
 python_version = "3.12"
 strict = true
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["shapefile"]
+ignore_missing_imports = true  # pyshp ships no type stubs

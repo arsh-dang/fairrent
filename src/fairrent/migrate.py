@@ -124,13 +124,16 @@ def apply_migrations(
     if row != (True,):
         raise MigrationError("another migrate is running")
     try:
-        return _apply(conn, files, passwords)
+        return _apply(conn, files, passwords, directory)
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
 
 
 def _apply(
-    conn: psycopg.Connection[Any], files: list[tuple[Path, bytes]], passwords: dict[str, str]
+    conn: psycopg.Connection[Any],
+    files: list[tuple[Path, bytes]],
+    passwords: dict[str, str],
+    directory: Path,
 ) -> list[str]:
     with conn.transaction():
         conn.execute(_BOOTSTRAP)
@@ -158,8 +161,47 @@ def _apply(
                 (path.stem, checksum),
             )
         applied_now.append(path.stem)
+    if _postgis_setup(conn, directory):
+        applied_now.append("geo/postgis_setup")
     _set_passwords(conn, passwords)
     return applied_now
+
+
+def _has_postgis(conn: Any) -> bool:
+    try:
+        row = conn.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'postgis'")
+        return bool(row.fetchone())
+    except Exception:  # noqa: BLE001 - a note only; never fail a finished migrate over it
+        return True
+
+
+def _postgis_setup(conn: psycopg.Connection[Any], directory: Path) -> bool:
+    """Run migrations/geo/postgis_setup.sql (idempotent) when the server has PostGIS (ADR-0014).
+
+    It sits beside the numbered migrations, not in them: only a PostGIS server can run it, and the
+    numbered ones must work anywhere. A server without PostGIS skips it; the geography load then
+    fails with a clear message and nothing else is affected.
+    """
+    path = directory / "geo" / "postgis_setup.sql"
+    if not path.is_file() or path.is_symlink() or path.parent.is_symlink():
+        return False
+    available = conn.execute(
+        "SELECT 1 FROM pg_available_extensions WHERE name = 'postgis'"
+    ).fetchone()
+    if available is None:
+        return False
+    placed = conn.execute(
+        "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace "
+        "WHERE e.extname = 'postgis'"
+    ).fetchone()
+    if placed is not None and placed[0] != "geo":
+        raise MigrationError(
+            f"PostGIS is installed in schema {placed[0]}; ADR-0014 needs it in schema geo only. "
+            "Drop that extension (and any that depend on it) from this database and run again"
+        )
+    with conn.transaction():
+        conn.execute(path.read_bytes().decode("utf-8"))  # repo file text
+    return True
 
 
 def _set_passwords(conn: psycopg.Connection[Any], passwords: dict[str, str]) -> None:
@@ -271,6 +313,8 @@ def _run(
         except psycopg.Error as exc:
             out(f"migrate: FAILED, database error {exc.sqlstate or type(exc).__name__}")
             return 1
+        if (directory / "geo" / "postgis_setup.sql").is_file() and not _has_postgis(conn):
+            out("note: PostGIS is not available on this server; the geography load is disabled")
     out(f"applied: {', '.join(applied)}" if applied else "already up to date")
     out(f"passwords set: {', '.join(passwords)}")
     return 0

@@ -77,3 +77,51 @@ expected_sheets = [
   "All properties",
 ]
 rent_unknown_values = ["-"]
+
+# ABS ASGS Edition 3 (July 2021 to June 2026) digital boundary files (DECISION K2/K16, ADR-0014).
+# Licence verified by the user 2026-12-21 (CC BY 4.0; ABS copyright page). One exact file each.
+# Sizes read by the fetcher 2026-12-22 (HEAD / one-byte range read): the cap is 1.5 x that size.
+# expected_sha256 empty = learning mode: the first download is held with its hash and entries.
+# Pinned 2026-12-22 (K16) from the first download, after reviewing its entries (.shp .shx .dbf .prj
+# .CPG .sbn .sbx .shp.xml .xml); a different file is held for review.
+[abs_poa_2021]
+enabled = true
+title = "ABS ASGS 2021 Postal Areas (POA), GDA2020 shapefile"
+page_url = "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files"
+discovery = "fixed_url"
+file_url = "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files/POA_2021_AUST_GDA2020_SHP.zip"
+url_prefix = "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files/"
+allowed_hosts = ["www.abs.gov.au"]
+file_type = "shapefile_zip"
+content_types = ["application/zip", "application/x-zip-compressed", "application/octet-stream"]
+update_frequency = "five-yearly"
+licence = "CC BY 4.0"
+licence_url = "https://www.abs.gov.au/website-privacy-copyright-and-disclaimer"
+licence_marker = "provided under a Creative Commons Attribution 4.0 International licence"
+attribution = "Source: Australian Bureau of Statistics"
+verified_by_user = "2026-12-21"
+edition = "2021-07"
+expected_bytes = 55939167
+expected_sha256 = "92182d5e491a2dc0d49bd282283722701eef8a347ae072c04c344b4aeac2c49a"
+zip_stem = "POA_2021_AUST_GDA2020"
+
+[abs_sal_2021]
+enabled = true
+title = "ABS ASGS 2021 Suburbs and Localities (SAL), GDA2020 shapefile"
+page_url = "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files"
+discovery = "fixed_url"
+file_url = "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files/SAL_2021_AUST_GDA2020_SHP.zip"
+url_prefix = "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files/"
+allowed_hosts = ["www.abs.gov.au"]
+file_type = "shapefile_zip"
+content_types = ["application/zip", "application/x-zip-compressed", "application/octet-stream"]
+update_frequency = "five-yearly"
+licence = "CC BY 4.0"
+licence_url = "https://www.abs.gov.au/website-privacy-copyright-and-disclaimer"
+licence_marker = "provided under a Creative Commons Attribution 4.0 International licence"
+attribution = "Source: Australian Bureau of Statistics"
+verified_by_user = "2026-12-21"
+edition = "2021-07"
+expected_bytes = 104064114
+expected_sha256 = "1284f6aa4a5eedbe6d0b8c71099494f634d59f1500532c1944b8227b4d1474ca"
+zip_stem = "SAL_2021_AUST_GDA2020"

@@ -157,8 +157,19 @@ def _ckan_candidates(client: SafeClient, source: Source, today: date) -> list[Ca
     return _finish(found, conflicts)
 
 
+def _fixed_candidates(client: SafeClient, source: Source) -> list[Candidate]:
+    """One exact file named in the config (ADR-0014); the licence page is still checked."""
+    licence_page = client.get_text(source.licence_url, content_types=("text/html",))
+    if source.licence_marker.casefold() not in _plain_text(licence_page).casefold():
+        raise LicenceError("licence marker phrase not found on the licence page; refusing source")
+    name = urlsplit(source.file_url).path.rsplit("/", 1)[-1]
+    return [Candidate(url=source.file_url, period=source.edition, name=name[:MAX_NAME])]
+
+
 def discover(client: SafeClient, source: Source, today: date | None = None) -> list[Candidate]:
     day = today or date.today()
+    if source.discovery == "fixed_url":
+        return _fixed_candidates(client, source)
     if source.discovery == "ckan":
         return _ckan_candidates(client, source, day)
     return _html_candidates(client, source, day)

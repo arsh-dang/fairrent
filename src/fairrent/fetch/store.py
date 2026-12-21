@@ -28,8 +28,10 @@ REQUIRED = ("source", "url", "period", "sha256", "bytes", "rows", "fetched_at", 
 
 
 class Store:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, suffixes: dict[str, str] | None = None) -> None:
         self.root = root
+        # file suffix per source name; `.xlsx` unless a source says otherwise (e.g. `.zip`)
+        self.suffixes: dict[str, str] = suffixes if suffixes is not None else {}
 
     # -- paths ---------------------------------------------------------------------------------
 
@@ -54,10 +56,10 @@ class Store:
         return self._dir("quarantine", name, period)
 
     def raw_file(self, name: str, period: str) -> Path:
-        return self.raw_dir(name, period) / f"{name}.xlsx"
+        return self.raw_dir(name, period) / f"{name}{self.suffixes.get(name, '.xlsx')}"
 
     def quarantine_file(self, name: str, period: str) -> Path:
-        return self.quarantine_dir(name, period) / f"{name}.xlsx"
+        return self.quarantine_dir(name, period) / f"{name}{self.suffixes.get(name, '.xlsx')}"
 
     def drift_path(self, name: str, day: date, period: str | None = None) -> Path:
         """`period` is given only by backfill, so one run keeps a report per held period."""

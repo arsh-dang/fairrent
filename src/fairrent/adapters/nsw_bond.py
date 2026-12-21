@@ -7,19 +7,19 @@ text: driver messages and row values never reach a result or a log.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path
 from typing import Any
 
 import psycopg
 from psycopg import errors as pg_errors
 
 from fairrent.adapters.errors import AdapterError
+from fairrent.areanames import display_name, name_key
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +29,8 @@ MIN_N_QUARTILES = 8
 MIN_N_VERDICT = 20
 MAX_CONCURRENT = 4  # the tools role allows 10 connections; leave room for others
 BUSY_WAIT_SECONDS = 2.0
-ADJACENCY_FILE = Path(__file__).parent / "data" / "nsw_postcode_adjacency.json"
+MAX_POOLED_NEIGHBOURS = 3
+MAX_AREA_CHARS = 100
 
 # Metadata comes from the newest file only (the loader makes lodgement_month = its period), and the
 # source_period index serves it, so this does not scan the table as months accumulate.
@@ -47,9 +48,10 @@ SELECT count(*),
        min(weekly_rent_aud), max(weekly_rent_aud),
        count(*) FILTER (WHERE weekly_rent_aud < %(asking)s::numeric),
        count(*) FILTER (WHERE weekly_rent_aud = %(asking)s::numeric),
-       count(DISTINCT lodgement_month), min(lodgement_month), max(lodgement_month)
+       count(DISTINCT lodgement_month), min(lodgement_month), max(lodgement_month),
+       count(*) FILTER (WHERE postcode = %(home)s)
 FROM rent.nsw_bond_lodgements
-WHERE postcode = %(postcode)s AND dwelling_type = %(dwelling)s AND bedrooms = %(bedrooms)s
+WHERE postcode = ANY(%(postcodes)s) AND dwelling_type = %(dwelling)s AND bedrooms = %(bedrooms)s
   AND lodgement_month >= %(start)s AND lodgement_month <= %(end)s
 """
 
@@ -89,40 +91,118 @@ def percentile_mid_rank(*, below: int, equal: int, n: int) -> int:
     return (200 * below + 100 * equal + n) // (2 * n)
 
 
-def resolve_postcode(area: str, state: str | None) -> str:
-    """The postcode for an `area` input, or an `OUT_OF_COVERAGE` error. Nothing is guessed."""
+_SUBURB_SQL = (
+    "SELECT state, suburb_code, suburb_name, postcode, share, is_primary "
+    "FROM rent.suburb_postcode WHERE name_key = %s "
+    "ORDER BY state, suburb_code, is_primary DESC, share DESC, postcode"
+)
+# Adjacent postcodes, longest shared border first. The "with data" form is for nearby areas (any
+# lease); the "for this kind" form is for pooling (the same type, bedrooms and window).
+_NEIGHBOURS_ANY_SQL = """
+SELECT a.neighbour FROM rent.postcode_adjacency a
+WHERE a.postcode = %(postcode)s AND a.state = 'NSW'
+  AND EXISTS (SELECT 1 FROM rent.nsw_bond_lodgements l WHERE l.postcode = a.neighbour)
+ORDER BY a.shared_border_m DESC, a.neighbour
+LIMIT %(limit)s
+"""
+_NEIGHBOURS_KIND_SQL = """
+SELECT a.neighbour FROM rent.postcode_adjacency a
+WHERE a.postcode = %(postcode)s AND a.state = 'NSW'
+  AND EXISTS (
+    SELECT 1 FROM rent.nsw_bond_lodgements l
+    WHERE l.postcode = a.neighbour AND l.dwelling_type = %(dwelling)s
+      AND l.bedrooms = %(bedrooms)s AND l.lodgement_month >= %(start)s
+      AND l.lodgement_month <= %(end)s)
+ORDER BY a.shared_border_m DESC, a.neighbour
+LIMIT %(limit)s
+"""
+
+
+@dataclass(frozen=True)
+class Target:
+    """What an `area` input resolved to. `notes` are plain-English caveats about the resolution."""
+
+    postcode: str
+    name: str
+    kind: str  # "postcode" or "suburb"
+    notes: tuple[str, ...] = ()
+
+
+def _percent(share: float) -> str:
+    return "under 1%" if share < 0.005 else f"{int(share * 100 + 0.5)}%"
+
+
+def _list(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _suburb_target(rows: list[tuple[Any, ...]]) -> Target:
+    """One NSW suburb's rows (largest overlap first) -> its primary postcode and notes."""
+    name = display_name(str(rows[0][2]))
+    primary = str(rows[0][3])
+    others = [f"{r[3]} ({_percent(float(r[4]))})" for r in rows[1:]]
+    notes: tuple[str, ...] = ()
+    if others:
+        notes = (
+            f"{name} spans more than one postcode: {primary} ({_percent(float(rows[0][4]))}), "
+            f"{_list(others)}. The figures are for {primary}, the postcode that holds most of it.",
+        )
+    return Target(primary, name, "suburb", notes)
+
+
+def resolve_target(conn: psycopg.Connection[Any], area: str, state: str | None) -> Target:
+    """The postcode for an `area` input (a postcode or a suburb name). Nothing is guessed."""
     if state is not None and state != STATE:
         raise AdapterError(
             "OUT_OF_COVERAGE",
             f"state {state} is not covered yet; only NSW record data is loaded",
         )
     text = area.strip()
-    if not (text.isascii() and text.isdigit() and len(text) == 4):
-        raise AdapterError(
-            "OUT_OF_COVERAGE",
-            "only a four-digit NSW postcode is supported; the suburb-to-postcode table "
-            "has not been supplied",
+    if not text or len(text) > MAX_AREA_CHARS or any(ord(c) < 32 or ord(c) == 127 for c in text):
+        raise AdapterError("INVALID_INPUT", "area must be a postcode or a suburb name")
+    if text.isascii() and text.isdigit():
+        if len(text) != 4 or not POSTCODE_RANGE[0] <= int(text) <= POSTCODE_RANGE[1]:
+            raise AdapterError("OUT_OF_COVERAGE", "that postcode is not an NSW postcode")
+        return Target(text, text, "postcode")
+    key = name_key(text)
+    rows = conn.execute(_SUBURB_SQL, (key,)).fetchall() if key else []
+    by_suburb: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
+    for row in rows:
+        by_suburb.setdefault((str(row[0]), str(row[1])), []).append(row)
+    nsw = [group for (st, _), group in by_suburb.items() if st == STATE]
+    elsewhere = [group for (st, _), group in by_suburb.items() if st != STATE]
+    if not nsw:
+        message = (
+            "that name is a Victorian suburb, and Victoria is not covered yet"
+            if elsewhere
+            else "no NSW suburb of that name is known; try a four-digit postcode"
         )
-    if not POSTCODE_RANGE[0] <= int(text) <= POSTCODE_RANGE[1]:
-        raise AdapterError("OUT_OF_COVERAGE", "that postcode is not an NSW postcode")
-    return text
-
-
-def _load_adjacency() -> dict[str, list[str]]:
-    raw = json.loads(ADJACENCY_FILE.read_text(encoding="utf-8"))
-    adjacent = raw.get("adjacent", {}) if isinstance(raw, dict) else {}
-    return {str(k): [str(v) for v in vs] for k, vs in adjacent.items()}
+        raise AdapterError("OUT_OF_COVERAGE", message)
+    if len(nsw) > 1:
+        raise AdapterError(
+            "AMBIGUOUS_AREA",
+            "that name matches more than one NSW suburb; use a postcode or one of the candidates",
+            candidates=sorted(str(g[0][2]) for g in nsw)[:10],
+        )
+    target = _suburb_target(nsw[0])
+    if elsewhere:
+        target = Target(
+            target.postcode,
+            target.name,
+            target.kind,
+            (
+                *target.notes,
+                "A suburb with the same name exists in Victoria, which is not covered yet; "
+                "this answer is for the NSW one.",
+            ),
+        )
+    return target
 
 
 class NswBondAdapter:
-    def __init__(
-        self,
-        connect: Callable[[], psycopg.Connection[Any]],
-        adjacency: dict[str, list[str]] | None = None,
-    ) -> None:
+    def __init__(self, connect: Callable[[], psycopg.Connection[Any]]) -> None:
         self._connect = connect
         self._slots = threading.BoundedSemaphore(MAX_CONCURRENT)
-        self._adjacency = _load_adjacency() if adjacency is None else adjacency
 
     def _run(self, work: Callable[[psycopg.Connection[Any]], dict[str, Any]]) -> dict[str, Any]:
         if not self._slots.acquire(timeout=BUSY_WAIT_SECONDS):
@@ -152,14 +232,14 @@ class NswBondAdapter:
             raise AdapterError("OUT_OF_COVERAGE", "no NSW bond data for that postcode")
         return {"as_of": row[0], "source": row[1], "licence": row[2], "updated": row[3]}
 
-    def _envelope(self, postcode: str, meta: dict[str, Any], window: int) -> dict[str, Any]:
+    def _envelope(self, target: Target, meta: dict[str, Any], window: int) -> dict[str, Any]:
         start, end = month_start(meta["as_of"], window), month_end(meta["as_of"])
         return {
             "area": {
-                "name": postcode,
-                "kind": "postcode",
+                "name": target.name,
+                "kind": target.kind,
                 "state": STATE,
-                "postcode": postcode,
+                "postcode": target.postcode,
                 "granularity": "postcode",
             },
             "basis": "record",
@@ -223,35 +303,55 @@ class NswBondAdapter:
         pool_adjacent: bool,
         asking: int | None,
     ) -> dict[str, Any]:
-        postcode = resolve_postcode(area, state)
 
         def work(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-            meta = self._meta(conn, postcode)
-            result = self._envelope(postcode, meta, window_months)
+            target = resolve_target(conn, area, state)
+            meta = self._meta(conn, target.postcode)
+            result = self._envelope(target, meta, window_months)
+            window = {"start": result["period"]["from"], "end": result["period"]["to"]}
+            members = [target.postcode]
+            if pool_adjacent:
+                members += [
+                    str(r[0])
+                    for r in conn.execute(
+                        _NEIGHBOURS_KIND_SQL,
+                        {
+                            "postcode": target.postcode,
+                            "dwelling": dwelling_type,
+                            "bedrooms": bedrooms,
+                            "limit": MAX_POOLED_NEIGHBOURS,
+                            **window,
+                        },
+                    ).fetchall()
+                ]
             row = conn.execute(
                 _STATS_SQL,
                 {
                     "asking": asking,
-                    "postcode": postcode,
+                    "home": target.postcode,
+                    "postcodes": members,
                     "dwelling": dwelling_type,
                     "bedrooms": bedrooms,
-                    "start": result["period"]["from"],
-                    "end": result["period"]["to"],
+                    **window,
                 },
             ).fetchone()
             assert row is not None  # noqa: S101 - an aggregate query always returns one row
-            return _shape(result, row, asking, window_months, pool_adjacent)
+            return _shape(result, row, asking, window_months, pool_adjacent, members, target.notes)
 
         return self._run(work)
 
     def nearby(self, *, area: str, state: str | None, max_results: int) -> dict[str, Any]:
-        postcode = resolve_postcode(area, state)
-
         def work(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-            meta = self._meta(conn, postcode)
-            names = self._adjacency.get(postcode, [])[:max_results]
+            target = resolve_target(conn, area, state)
+            meta = self._meta(conn, target.postcode)
+            names = [
+                str(r[0])
+                for r in conn.execute(
+                    _NEIGHBOURS_ANY_SQL, {"postcode": target.postcode, "limit": max_results}
+                ).fetchall()
+            ]
             return {
-                "area": {"name": postcode, "kind": "postcode", "state": STATE},
+                "area": {"name": target.name, "kind": target.kind, "state": STATE},
                 "nearby": [
                     {"area": name, "relation": "adjacent", "basis": "record"} for name in names
                 ],
@@ -269,8 +369,10 @@ def _shape(
     asking: int | None,
     window: int,
     pool_adjacent: bool,
+    members: list[str],
+    resolution_notes: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    n, med, p25, p75, low, high, below, equal, months, first_month, last_month = row
+    n, med, p25, p75, low, high, below, equal, months, first_month, last_month, home_n = row
     n = int(n)
     quartiles = n >= MIN_N_QUARTILES
     median = whole(med) if n >= 1 else None
@@ -288,7 +390,7 @@ def _shape(
         "null_reason": "n<8" if not quartiles else None,
         "months_present": int(months),
     }
-    notes: list[str] = []
+    notes: list[str] = list(resolution_notes)
     if n and int(months) < window:
         leases = "1 lease" if n == 1 else f"{n} leases"
         span = (
@@ -299,9 +401,18 @@ def _shape(
         notes.append(f"Based on {leases} {span}.")
     if n == 0:
         stats["reason"] = "no_rows"
-    if pool_adjacent:
+    if pool_adjacent and len(members) > 1:
+        result["matched"].update(
+            {
+                "pooled": True,
+                "pooled_members": members[1:],
+                "home_share_pct": (200 * int(home_n) + n) // (2 * n) if n else None,
+            }
+        )
+        result["area"].update({"granularity": "suburb_group", "members": members})
+    elif pool_adjacent:
         notes.append(
-            "Nearby areas could not be pooled: no neighbouring-area data has been supplied yet."
+            "Nearby areas could not be pooled: no neighbouring postcode has matching leases."
         )
     if notes:
         stats["notes"] = notes

@@ -22,7 +22,7 @@ src/fairrent/
     errors.py          AdapterError (SPEC 5 codes, fixed text)
     nsw_bond.py        record basis, by postcode (built: stats/compare/nearby for a postcode; coverage is data-derived)
     vic_rental_report.py   median basis, by suburb
-    data/              static adjacency and suburb->postcode files, to be replaced by PostGIS tables from ABS boundaries (DECISION K2); adjacency ships empty until then
+    data/              (removed) the adjacency and suburb->postcode data now live in `rent.suburb_postcode` and `rent.postcode_adjacency`, built from ABS boundaries (ADR-0014)
   loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; connection rules come from dbconfig.py), vic_rental_report.py (planned)
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) comes with the API

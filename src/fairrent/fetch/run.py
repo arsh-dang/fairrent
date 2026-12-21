@@ -11,11 +11,11 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from fairrent.fetch import checks, periods
+from fairrent.fetch import checks, geozip, periods
 from fairrent.fetch.checks import Finding, Summary
 from fairrent.fetch.discover import Candidate, discover, latest, period_from_name
 from fairrent.fetch.errors import FetchError, LockHeld, SourceConfigError
-from fairrent.fetch.http import SafeClient
+from fairrent.fetch.http import DEFAULT_MAX_BYTES, SafeClient
 from fairrent.fetch.sources import FILE_EXTENSIONS, FILE_SIGNATURES, Source
 from fairrent.fetch.store import ACCEPTED, Store, file_sha256
 
@@ -227,6 +227,7 @@ def _fetch_one(
     loaders: Mapping[str, Loader],
     backfill: int = 0,
 ) -> list[Result]:
+    store.suffixes[source.name] = FILE_EXTENSIONS[source.file_type]
     client = SafeClient(source.allowed_hosts)
     found = discover(client, source, day)
     if not found:
@@ -242,7 +243,10 @@ def _fetch_one(
     else:
         chosen = [latest(found)]
     # Resource hosts may serve a download of a file the CKAN listing named; nothing else.
-    downloader = SafeClient((*source.allowed_hosts, *source.resource_hosts))
+    downloader = SafeClient(
+        (*source.allowed_hosts, *source.resource_hosts),
+        max_bytes=source.max_bytes or DEFAULT_MAX_BYTES,
+    )
     results: list[Result] = []
     for candidate in chosen:
         try:
@@ -344,24 +348,28 @@ def _process(
 
     summary: Summary | None
     try:
-        summary = checks.summarise(quarantined, source)
-        reference = (
-            store.nearest_accepted(source.name, period)
-            if backfill
-            else store.last_accepted(source.name)
-        )
-        findings = checks.evaluate(summary, source, reference, period, ordered=not backfill)
-        if backfill and any(
-            e.get("sha256") == sha and e.get("period") != period
-            for e in store.read_manifest()
-            if e.get("source") == source.name and e.get("status") in ACCEPTED
-        ):
-            findings.append(
-                Finding(
-                    "duplicate_content",
-                    "identical file already accepted under another period; refusing to label it",
-                )
+        if source.file_type == "shapefile_zip":
+            summary = geozip.summarise(quarantined)
+            findings = geozip.findings(quarantined, source, sha)
+        else:
+            summary = checks.summarise(quarantined, source)
+            reference = (
+                store.nearest_accepted(source.name, period)
+                if backfill
+                else store.last_accepted(source.name)
             )
+            findings = checks.evaluate(summary, source, reference, period, ordered=not backfill)
+            if backfill and any(
+                e.get("sha256") == sha and e.get("period") != period
+                for e in store.read_manifest()
+                if e.get("source") == source.name and e.get("status") in ACCEPTED
+            ):
+                findings.append(
+                    Finding(
+                        "duplicate_content",
+                        "identical file already accepted under another period; not labelling it",
+                    )
+                )
     except FetchError as exc:
         summary, findings = None, [Finding("unreadable", str(exc))]
 

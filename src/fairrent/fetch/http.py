@@ -34,6 +34,12 @@ def _media_type(value: str | None) -> str:
     return (value or "").split(";", 1)[0].strip().lower()
 
 
+def _plain_int(value: str) -> int | None:
+    """A plain non-negative whole number of at most 12 digits, else None."""
+    text = value.strip()
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 12 else None
+
+
 class SafeClient:
     def __init__(
         self,
@@ -76,11 +82,18 @@ class SafeClient:
             raise FetchBlocked(f"host {label} is not on the allowlist")
         return url
 
-    def _open(self, client: httpx.Client, url: str) -> tuple[httpx.Response, str]:
+    def _open(
+        self,
+        client: httpx.Client,
+        url: str,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        ok: tuple[int, ...] = (200,),
+    ) -> tuple[httpx.Response, str]:
         """Follow redirects by hand, re-checking every hop. Returns an open streamed response."""
         current = self.check_url(url)
         for _ in range(MAX_REDIRECTS + 1):
-            request = client.build_request("GET", current)
+            request = client.build_request(method, current, headers=headers)
             response = client.send(request, stream=True)
             if response.status_code in REDIRECT_STATUSES:
                 location = response.headers.get("location")
@@ -90,7 +103,7 @@ class SafeClient:
                 current = self.check_url(urljoin(current, location))
                 continue
             host = urlsplit(current).hostname or ""
-            if response.status_code != 200:
+            if response.status_code not in ok:
                 response.close()
                 label = host if _SAFE_HOST.fullmatch(host) else "(invalid host)"
                 raise FetchBlocked(f"HTTP {response.status_code} from {label}; not retrying")
@@ -135,6 +148,38 @@ class SafeClient:
             follow_redirects=False,
             headers={"User-Agent": self.user_agent, "Accept": "*/*"},
         )
+
+    def head_size(self, url: str) -> int | None:
+        """The size of a file without downloading it.
+
+        A HEAD request's Content-Length; if the server sends none, a one-byte range request
+        and the total in its Content-Range. Same host rules, manual redirects and status
+        handling as a download. None when neither gives a plain number (the streaming cap
+        still applies to any later download).
+        """
+        try:
+            with self._client() as client:
+                response, final = self._open(client, url, "HEAD")
+                declared = response.headers.get("content-length", "")
+                ranges = response.headers.get("accept-ranges", "").lower() == "bytes"
+                response.close()
+                size = _plain_int(declared)
+                if size is None and ranges:
+                    part, _ = self._open(
+                        client, final, "GET", {"Range": "bytes=0-0"}, ok=(200, 206)
+                    )
+                    try:
+                        if part.status_code == 206:
+                            size = _plain_int(
+                                part.headers.get("content-range", "").rpartition("/")[2]
+                            )
+                    finally:
+                        part.close()
+                return size
+        except httpx.TimeoutException:
+            raise FetchNetworkError("the request timed out") from None
+        except httpx.HTTPError:
+            raise FetchNetworkError("network error") from None
 
     def get_text(self, url: str, *, content_types: Iterable[str] | None) -> str:
         failure = False

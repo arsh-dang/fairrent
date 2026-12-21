@@ -21,3 +21,6 @@ Migrations and the three role passwords were applied only by tests. Nothing in t
 - Local dev and a single-host deployment work; a managed remote database (no true superuser) needs its own decision and a non-superuser migration path.
 - Roles are cluster-wide: fine for a dedicated container. Applied migrations are recorded for good; a change is a new migration.
 - Trust authentication in the dev container means doctor proves nothing about passwords until its host rules use scram-sha-256.
+
+## Amendment (K16, 2026-12-22): PostGIS setup file
+After the numbered migrations, `fairrent migrate` also runs `migrations/geo/postgis_setup.sql` when the server has the PostGIS extension available (ADR-0014). The file is idempotent and additive and re-runs every time; it is not checksummed, so a change to what it creates other than adding to it must be a new numbered migration. PostGIS already installed in a schema other than `geo` is refused. A server without PostGIS skips it and migrate prints a note.

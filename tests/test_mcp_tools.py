@@ -197,7 +197,9 @@ def test_a_postcode_sent_as_a_number_works(clean: Path, server: Any) -> None:
     assert r["n"] == 5
 
 
-def test_pool_adjacent_changes_nothing_and_says_so(clean: Path, server: Any) -> None:
+def test_pool_adjacent_without_adjacency_data_changes_nothing_and_says_so(
+    clean: Path, server: Any
+) -> None:
     add(clean, [500] * 5)
     r = call(
         server, "rent_stats", area="2300", bedrooms=3, dwelling_type="house", pool_adjacent=True
@@ -291,24 +293,11 @@ def test_float_asking_with_no_fraction_is_accepted(clean: Path, server: Any) -> 
 # --- nearby -----------------------------------------------------------------------------------
 
 
-def test_nearby_is_empty_until_adjacency_is_supplied(clean: Path, server: Any) -> None:
+def test_nearby_is_empty_until_adjacency_is_loaded(clean: Path, server: Any) -> None:
     add(clean, [500] * 5)
     r = call(server, "nearby_areas", area="2300")
     assert r["nearby"] == [] and r["reason"] == "no_adjacency_data"
     assert r["source"] == "nsw_bonds" and "basis" not in r  # not the common envelope
-
-
-def test_nearby_uses_a_supplied_table_and_max_results(clean: Path) -> None:
-    add(clean, [500] * 5)
-    custom = adapter.NswBondAdapter(
-        db.tools_connector(env_for(clean)), {"2300": ["2304", "2290", "2303"]}
-    )
-    r = custom.nearby(area="2300", state=None, max_results=2)
-    assert [n["area"] for n in r["nearby"]] == ["2304", "2290"] and "reason" not in r
-
-
-def test_the_shipped_adjacency_file_is_empty_and_says_why() -> None:
-    assert adapter._load_adjacency() == {}
 
 
 # --- validation, errors, safety ---------------------------------------------------------------

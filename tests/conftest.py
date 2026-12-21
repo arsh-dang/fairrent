@@ -61,7 +61,10 @@ def migrated(socket_dir: Path) -> Path:
 @pytest.fixture
 def clean(migrated: Path) -> Path:
     with connect(migrated, "admin") as admin:
-        admin.execute("TRUNCATE rent.nsw_bond_lodgements, rent.vic_rent_medians")
+        admin.execute(
+            "TRUNCATE rent.nsw_bond_lodgements, rent.vic_rent_medians, "
+            "rent.suburb_postcode, rent.postcode_adjacency"
+        )
         admin.execute("DROP TABLE IF EXISTS checkpoints.probe")
     return migrated
 

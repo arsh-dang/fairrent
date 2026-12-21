@@ -14,7 +14,7 @@ Adding a source touches data schema and licence: run decision-advisor first, the
 5. Implement:
    - src/fairrent/adapters/<state_source>.py implementing RentAdapter; register in adapters/registry.py.
    - src/fairrent/loaders/<state_source>.py (write role, parameterised SQL, stores source + licence).
-   - Static area data (adjacency, suburb to postcode) in adapters/data/ with its origin noted.
+   - Area data (adjacency, suburb to postcode) comes from the ABS-built tables (ADR-0014); a new state needs its own boundary source and a decision.
    - Migration for the new table; tools role gets SELECT only.
 6. Do not edit the three MCP tool contracts. If the new basis or granularity needs a contract change, stop and run decision-advisor.
 7. Write the ADR (write-adr): licence status, basis, granularity, downsides. Update the source table in ADR-0006 or supersede it.

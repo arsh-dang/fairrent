@@ -143,7 +143,7 @@ verified_by_user = "2026-12-21"
 
 def test_the_real_config_file_loads() -> None:
     sources = load_sources(ROOT / "config" / "sources.toml")
-    assert set(sources) == {"nsw_bonds", "vic_moving_annual"}
+    assert set(sources) == {"nsw_bonds", "vic_moving_annual", "abs_poa_2021", "abs_sal_2021"}
     for source in sources.values():
         assert source.verified_by_user and source.page_url.startswith("https://")
         assert all("*" not in h and "/" not in h for h in source.allowed_hosts)

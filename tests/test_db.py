@@ -6,14 +6,9 @@ no TCP, so nothing touches any Postgres already on the machine. Skipped if initd
 
 from __future__ import annotations
 
-import glob
 import hashlib
-import os
 import shutil
-import subprocess
-import tempfile
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -29,77 +24,9 @@ from fairrent.migrate import (
     apply_migrations,
 )
 from fairrent.redact import SECRET_ENV_VARS
+from pgsupport import DBNAME, ENV, connect
 
-DBNAME = "fairrent_test"
-ENV = {
-    "FAIRRENT_LOADER_PASSWORD": "loader-pass-0123456789",
-    "FAIRRENT_TOOLS_PASSWORD": "tools-pass-0123456789x",
-    "FAIRRENT_API_PASSWORD": "api-pass-0123456789xyz",
-}
 ROLES = ("fairrent_loader", "fairrent_tools", "fairrent_api")
-
-
-def find_binary(name: str) -> str | None:
-    found = shutil.which(name)
-    if found:
-        return found
-    candidates = sorted(glob.glob(f"/opt/homebrew/opt/postgresql@*/bin/{name}"), reverse=True)
-    return candidates[0] if candidates else None
-
-
-@pytest.fixture(scope="module")
-def socket_dir() -> Iterator[Path]:
-    initdb, pg_ctl = find_binary("initdb"), find_binary("pg_ctl")
-    if not initdb or not pg_ctl:
-        message = "PostgreSQL server binaries (initdb, pg_ctl) are not installed"
-        if os.environ.get("REQUIRE_PG") == "1":  # CI: the privilege tests must not skip silently
-            pytest.fail(message)
-        pytest.skip(message)
-    base = Path(tempfile.mkdtemp(prefix="frpg", dir="/tmp"))  # short: unix socket path limit
-    data = base / "data"
-    run = lambda *cmd: subprocess.run(  # noqa: E731, S603
-        cmd, check=True, capture_output=True, text=True, timeout=120
-    )
-    try:
-        run(initdb, "-D", str(data), "-U", "admin", "-A", "trust", "-E", "UTF8", "--no-sync")
-        options = f"-c listen_addresses='' -c unix_socket_directories={base} -c fsync=off"
-        run(pg_ctl, "-D", str(data), "-o", options, "-l", str(base / "log"), "-w", "start")
-        try:
-            with psycopg.connect(
-                host=str(base), dbname="postgres", user="admin", autocommit=True
-            ) as c:
-                c.execute(f"CREATE DATABASE {DBNAME}")
-            yield base
-        finally:
-            subprocess.run(  # noqa: S603
-                [pg_ctl, "-D", str(data), "-m", "immediate", "-w", "stop"],
-                check=False, capture_output=True, timeout=60,
-            )  # fmt: skip
-    finally:
-        shutil.rmtree(base, ignore_errors=True)
-
-
-def connect(
-    socket_dir: Path, user: str, dbname: str = DBNAME, **kw: Any
-) -> psycopg.Connection[Any]:
-    return psycopg.connect(host=str(socket_dir), dbname=dbname, user=user, autocommit=True, **kw)
-
-
-@pytest.fixture(scope="module")
-def migrated(socket_dir: Path) -> Path:
-    with connect(socket_dir, "admin") as admin:
-        apply_migrations(admin, ENV)
-        admin.execute("DROP ROLE IF EXISTS outsider")
-        admin.execute("CREATE ROLE outsider LOGIN")  # a role nobody granted anything
-    return socket_dir
-
-
-@pytest.fixture
-def clean(migrated: Path) -> Path:
-    with connect(migrated, "admin") as admin:
-        admin.execute("TRUNCATE rent.nsw_bond_lodgements, rent.vic_rent_medians")
-        admin.execute("DROP TABLE IF EXISTS checkpoints.probe")
-    return migrated
 
 
 def digest(text: str) -> str:

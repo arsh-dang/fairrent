@@ -14,6 +14,8 @@ from fairrent.fetch import run
 from fairrent.fetch.errors import FetchError, SourceConfigError
 from fairrent.fetch.sources import load_sources
 from fairrent.fetch.store import Store
+from fairrent.loaders import nsw_bond
+from fairrent.loaders.nsw_bond import LoadError
 from fairrent.redact import Redactor, install_logging_redaction
 
 DEFAULT_CONFIG = Path("config/sources.toml")
@@ -58,6 +60,11 @@ def _with_redaction(
         restore()
 
 
+def _loaders(args: argparse.Namespace) -> dict[str, run.Loader]:
+    """Loaders by source name; only built (and only need DB settings) when --load is given."""
+    return {"nsw_bonds": nsw_bond.loader_from_env(os.environ)} if args.load else {}
+
+
 def _import_with(args: argparse.Namespace, redactor: Redactor) -> int:
     try:
         sources = load_sources(args.config)
@@ -65,8 +72,16 @@ def _import_with(args: argparse.Namespace, redactor: Redactor) -> int:
             print(f"unknown source: {args.source!r}; known: {', '.join(sources)}", file=sys.stderr)
             return SourceConfigError.exit_code
         result = run.import_file(
-            sources[args.source], Store(args.data_dir), args.file, date.today(), load=args.load
+            sources[args.source],
+            Store(args.data_dir),
+            args.file,
+            date.today(),
+            load=args.load,
+            loaders=_loaders(args),
         )
+    except LoadError as exc:
+        print(f"config error: {redactor.scrub(str(exc))}", file=sys.stderr)
+        return SourceConfigError.exit_code
     except SourceConfigError as exc:
         print(f"config error: {redactor.scrub(str(exc))}", file=sys.stderr)
         return exc.exit_code
@@ -96,7 +111,14 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
             print(f"unknown source: {args.source!r}; known: {', '.join(sources)}", file=sys.stderr)
             return SourceConfigError.exit_code
         sources = {args.source: sources[args.source]}
-    results = run.fetch_sources(sources, Store(args.data_dir), today=date.today(), load=args.load)
+    try:
+        loaders = _loaders(args)
+    except LoadError as exc:
+        print(f"config error: {redactor.scrub(str(exc))}", file=sys.stderr)
+        return SourceConfigError.exit_code
+    results = run.fetch_sources(
+        sources, Store(args.data_dir), today=date.today(), load=args.load, loaders=loaders
+    )
     for result in results:
         print(
             redactor.scrub(

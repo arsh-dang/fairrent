@@ -1594,9 +1594,9 @@ def test_header_match_is_exact_not_after_cleaning(tmp_path: Path) -> None:
 
 
 def test_numbers_use_ascii_digits_and_no_leading_zero_groups() -> None:
-    assert checks._rent_class("\u0664\u0665\u0660", frozenset()) == "non_numeric"
-    assert checks._rent_class("0,450", frozenset()) == "non_numeric"
-    assert checks._rent_class("1,250", frozenset()) == "ok"
+    assert checks.rent_class("\u0664\u0665\u0660", frozenset()) == "non_numeric"
+    assert checks.rent_class("0,450", frozenset()) == "non_numeric"
+    assert checks.rent_class("1,250", frozenset()) == "ok"
 
 
 def test_file_link_pattern_is_case_insensitive() -> None:

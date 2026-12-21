@@ -21,7 +21,7 @@ from fairrent.fetch.store import ACCEPTED, Store, file_sha256
 
 log = logging.getLogger("fairrent.fetch")
 
-Loader = Callable[[Source, Path], None]
+Loader = Callable[[Source, Path], Mapping[str, int] | None]
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -183,8 +183,9 @@ def _load_step(
             period,
         )
     failed = False
+    report: Mapping[str, int] | None = None
     try:
-        loader(source, raw)
+        report = loader(source, raw)
     except Exception as exc:  # noqa: BLE001 - details withheld, they may contain secrets
         log.error("loader failed for %s: %s", source.name, type(exc).__name__)
         failed = True
@@ -194,6 +195,7 @@ def _load_step(
         )
     loaded = {
         **entry,
+        **({"load": dict(report)} if report else {}),
         "status": "loaded",
         "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }

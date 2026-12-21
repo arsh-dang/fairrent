@@ -86,7 +86,7 @@ class Finding:
     detail: str
 
 
-def _rent_class(value: Any, unknown: frozenset[str]) -> str:
+def rent_class(value: Any, unknown: frozenset[str]) -> str:
     """One of: empty, unknown, ok, below_min, above_max, non_numeric."""
     if isinstance(value, str) and value.strip() in unknown:
         return "unknown"
@@ -108,7 +108,7 @@ def _rent_class(value: Any, unknown: frozenset[str]) -> str:
     return "above_max" if number > RENT_MAX else "ok"
 
 
-def _check_zip(path: Path) -> None:
+def check_zip(path: Path) -> None:
     if not zipfile.is_zipfile(path):
         raise FetchError("file is not a valid xlsx")
     with zipfile.ZipFile(path) as archive:
@@ -147,7 +147,7 @@ def _read(
                 summary.preview.append([_cell(v) for v in row[: len(columns) or 20]])
             if rent_index >= 0:
                 value = row[rent_index] if rent_index < len(row) else None  # short row = blank
-                kind = _rent_class(value, unknown)
+                kind = rent_class(value, unknown)
                 if kind in REASONS:
                     summary.rejected[kind] += 1
                 elif kind == "unknown":
@@ -221,7 +221,7 @@ def _read_wide_row(
     padded = cells + [None] * max(0, 2 + width - len(cells))
     for k in range(0, width - width % 2, 2):
         count, median = padded[2 + k], padded[3 + k]
-        kind = _rent_class(median, unknown)
+        kind = rent_class(median, unknown)
         summary.median_cells += 1
         count_unknown = isinstance(count, str) and count.strip() in unknown
         if count_unknown != (kind == "unknown"):
@@ -275,7 +275,7 @@ def summarise(path: Path, source: Source) -> Summary:
         )
     failed = False
     try:
-        _check_zip(path)
+        check_zip(path)
         return _read_wide(path, source)
     except FetchError:
         raise
@@ -295,7 +295,7 @@ def summarise_xlsx(
 ) -> Summary:
     failed = False
     try:
-        _check_zip(path)
+        check_zip(path)
         return _read(path, header_row, sheet, rent_column, frozenset(rent_unknown))
     except FetchError:
         raise

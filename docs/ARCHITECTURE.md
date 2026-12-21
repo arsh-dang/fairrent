@@ -8,7 +8,7 @@ A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGr
 
 Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
 
-## Codemap (built so far: redact, config, cli, fetch/, migrate, budget, replay, llm client, evals; the rest is planned)
+## Codemap (built so far: redact, config, cli, fetch/, loaders/nsw_bond, migrate, budget, replay, llm client, evals; the rest is planned)
 
 ```
 src/fairrent/
@@ -21,7 +21,7 @@ src/fairrent/
     nsw_bond.py        record basis, by postcode
     vic_rental_report.py   median basis, by suburb
     data/              static adjacency and suburb->postcode tables
-  loaders/             one per source, own DB role; nsw_bond.py, vic_rental_report.py
+  loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; owns its connection settings until a shared db config exists), vic_rental_report.py (planned)
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   migrate.py           admin migration runner; db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
@@ -45,7 +45,7 @@ config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
 evals/                 tasks.json (36 tasks), run_evals.py (replay default, --live), recordings/
 data/                  local state, gitignored: raw/ (accepted files), quarantine/, drift/ (reports), manifest.json, .fetch.lock
-tests/                 synthetic fixtures only; adapter contract suite
+tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests; adapter contract suite
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
 ```
 The repository directory is still named `compsight`; the Python package is `fairrent`.

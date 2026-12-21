@@ -53,6 +53,7 @@ def _database(
     say: Callable[[str], None],
 ) -> bool:
     all_ok = True
+    tls_note_printed = False
     for role, credential in ROLES:
         try:
             args = dbconfig.connection_args(env, role=role, credential_var=credential)
@@ -60,6 +61,13 @@ def _database(
             say(f"postgres {role}: not configured ({exc})")
             all_ok = False
             continue
+        if args.get("sslmode") == "disable" and not tls_note_printed:
+            say("TLS off: allowed for loopback only")
+            say(
+                "  (an SSH tunnel is encrypted; a plain port forward to a remote server "
+                "is not loopback)"
+            )
+            tls_note_printed = True
         try:
             with connect(
                 **args,

@@ -167,7 +167,9 @@ def build_server(connect: Callable[[], psycopg.Connection[Any]]) -> FastMCP:
 def main() -> int:
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)  # stdout is the protocol
     # only this process's own settings are read; no other secret is looked at
-    env = {k: v for k, v in os.environ.items() if k in db.TOOLS_ENV}
+    # (the host-redirect variables are passed to the check only, so it can refuse them: ADR-0012)
+    keep = (*db.TOOLS_ENV, *dbconfig.REDIRECT_VARIABLES)
+    env = {k: v for k, v in os.environ.items() if k in keep}
     try:
         connect = db.tools_connector(env)
     except dbconfig.DbConfigError as exc:

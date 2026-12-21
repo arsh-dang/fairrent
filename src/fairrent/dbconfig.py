@@ -33,6 +33,12 @@ TOOLS_ENV = (
 )
 ALLOWED_SSLMODES = ("require", "verify-ca", "verify-full")
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# TLS may be switched off (sslmode=disable) only for these exact strings or a socket path
+# (DECISION K9, ADR-0012). No DNS: a name that resolves to loopback is not loopback. With TLS off
+# the connection is pinned to the literal IP, so `localhost` is never looked up.
+LOOPBACK_IP = {"localhost": "127.0.0.1", "127.0.0.1": "127.0.0.1", "::1": "::1"}
+# libpq reads these from the real environment and can send a "local" connection elsewhere.
+REDIRECT_VARIABLES = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
 
 
 class DbConfigError(Exception):
@@ -60,8 +66,27 @@ def connection_args(env: Mapping[str, str], *, role: str, credential_var: str) -
     }
     local = host.startswith("/") or host in LOCAL_HOSTS
     sslmode = env.get("FAIRRENT_DB_SSLMODE", "").strip()
+    if sslmode == "disable":
+        if not local:
+            raise DbConfigError(
+                "FAIRRENT_DB_SSLMODE=disable is allowed only when FAIRRENT_DB_HOST is exactly "
+                "127.0.0.1, ::1, localhost or a socket path"
+            )
+        for variable in REDIRECT_VARIABLES:
+            if env.get(variable, "").strip():
+                raise DbConfigError(
+                    f"{variable} must not be set when FAIRRENT_DB_SSLMODE=disable "
+                    "(it can redirect the connection to another server)"
+                )
+        if host in LOOPBACK_IP:
+            args["hostaddr"] = LOOPBACK_IP[host]
+        args["sslmode"] = "disable"
+        return args
     if sslmode and sslmode not in ALLOWED_SSLMODES:
-        raise DbConfigError(f"FAIRRENT_DB_SSLMODE must be one of {', '.join(ALLOWED_SSLMODES)}")
+        raise DbConfigError(
+            f"FAIRRENT_DB_SSLMODE must be one of {', '.join(ALLOWED_SSLMODES)} "
+            "(or disable, for a loopback host only)"
+        )
     if not local and sslmode not in ("", "verify-full"):
         # require/verify-ca do not check the host name: a forged server could feed us rent rows
         raise DbConfigError(

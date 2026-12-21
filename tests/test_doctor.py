@@ -232,3 +232,24 @@ def test_the_cli_command_reports_an_unsafe_file_instead_of_crashing(
     code = cli.main(["doctor"])
     text = "".join(capsys.readouterr())
     assert code == 1 and "settings file: problem" in text and SECRET not in text
+
+
+def test_doctor_says_when_tls_is_off_and_only_then() -> None:
+    off = {**GOOD, "FAIRRENT_DB_SSLMODE": "disable"}
+    _code, text = report(off)
+    assert text.count("TLS off: allowed for loopback only") == 1
+    _code, text = report(GOOD)
+    assert "TLS off" not in text
+
+
+def test_doctor_does_not_claim_tls_off_for_a_refused_remote_host() -> None:
+    remote = {**GOOD, "FAIRRENT_DB_SSLMODE": "disable", "FAIRRENT_DB_HOST": "db.example.com"}
+    code, text = report(remote)
+    assert code == 1 and "TLS off" not in text and "not configured" in text
+
+
+def test_doctor_reports_a_redirect_variable_when_tls_is_off() -> None:
+    env = {**GOOD, "FAIRRENT_DB_SSLMODE": "disable", "PGHOSTADDR": "203.0.113.9"}
+    code, text = report(env)
+    assert code == 1 and "not configured (PGHOSTADDR" in text and "203.0.113.9" not in text
+    assert "TLS off" not in text

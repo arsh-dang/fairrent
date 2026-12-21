@@ -683,3 +683,124 @@ def test_the_tools_connector_applies_the_same_host_and_tls_rules() -> None:
     ):
         with pytest.raises(dbconfig.DbConfigError):
             db.tools_connector({**base, **bad})
+
+
+# ---- DECISION K9: TLS off only on a literal loopback host (ADR-0012) -------------------------
+
+_TLS_BASE = {"FAIRRENT_TOOLS_PASSWORD": "p" * 20, "FAIRRENT_DB_SSLMODE": "disable"}
+
+
+def _args(host: str, **extra: str) -> dict[str, Any]:
+    return dbconfig.connection_args(
+        {**_TLS_BASE, "FAIRRENT_DB_HOST": host, **extra},
+        role="fairrent_tools",
+        credential_var="FAIRRENT_TOOLS_PASSWORD",
+    )
+
+
+@pytest.mark.parametrize(
+    ("host", "pinned"),
+    [("127.0.0.1", "127.0.0.1"), ("::1", "::1"), ("localhost", "127.0.0.1")],
+)
+def test_tls_off_is_allowed_on_literal_loopback_and_pinned_to_the_ip(
+    host: str, pinned: str
+) -> None:
+    args = _args(host)
+    assert args["sslmode"] == "disable" and args["hostaddr"] == pinned and args["host"] == host
+
+
+def test_tls_off_is_allowed_on_a_socket_path_without_a_pin() -> None:
+    args = _args("/var/run/postgresql")
+    assert args["sslmode"] == "disable" and "hostaddr" not in args
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "db.example.com",  # remote
+        "10.0.0.5",
+        "[::1]",  # spelling variants of loopback are not loopback
+        "0:0:0:0:0:0:0:1",
+        "127.0.0.2",
+        "127.1",
+        "localhost.",
+        "LOCALHOST",
+        "Localhost",
+        " 127.0.0.1x",
+        "localhost,db.example.com",
+        "localtest.me",  # a public name that resolves to 127.0.0.1: no DNS-based exceptions
+        "127.0.0.1.nip.io",
+    ],
+)
+def test_tls_off_is_refused_for_everything_that_is_not_literal_loopback(host: str) -> None:
+    with pytest.raises(dbconfig.DbConfigError):
+        _args(host)
+
+
+@pytest.mark.parametrize("variable", ["PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"])
+def test_tls_off_is_refused_when_libpq_could_redirect_the_connection(variable: str) -> None:
+    with pytest.raises(dbconfig.DbConfigError, match=variable):
+        _args("localhost", **{variable: "203.0.113.9"})
+
+
+@pytest.mark.parametrize("mode", ["prefer", "allow", "nonsense"])
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "/sock", "db.example.com"])
+def test_prefer_and_allow_are_refused_everywhere(host: str, mode: str) -> None:
+    with pytest.raises(dbconfig.DbConfigError):
+        _args(host, FAIRRENT_DB_SSLMODE=mode)
+
+
+def test_the_error_names_the_setting_and_never_the_value() -> None:
+    with pytest.raises(dbconfig.DbConfigError) as info:
+        _args("db.secret-host.example")
+    assert "FAIRRENT_DB_SSLMODE" in str(info.value) and "secret-host" not in str(info.value)
+
+
+def test_other_modes_are_unchanged_by_the_loopback_rule() -> None:
+    remote = {"FAIRRENT_TOOLS_PASSWORD": "p" * 20, "FAIRRENT_DB_HOST": "db.example.com"}
+    assert (
+        dbconfig.connection_args(
+            remote, role="fairrent_tools", credential_var="FAIRRENT_TOOLS_PASSWORD"
+        )["sslmode"]
+        == "verify-full"
+    )
+    local = {**remote, "FAIRRENT_DB_HOST": "localhost"}
+    assert "hostaddr" not in dbconfig.connection_args(
+        local, role="fairrent_tools", credential_var="FAIRRENT_TOOLS_PASSWORD"
+    )
+
+
+def test_the_server_process_refuses_tls_off_when_a_redirect_variable_is_set(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for key, value in {
+        "FAIRRENT_DB_HOST": "localhost",
+        "FAIRRENT_DB_SSLMODE": "disable",
+        "FAIRRENT_TOOLS_PASSWORD": "p" * 20,
+        "PGHOSTADDR": "203.0.113.9",
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert mcp_server.main() == 2
+    err = capsys.readouterr().err
+    assert "PGHOSTADDR" in err and "203.0.113.9" not in err
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.0.0.1\x00",
+        "::1%lo",
+        "127.0.0.1\x00.evil",
+        "\u0661\u0662\u0667.0.0.1",
+        "::ffff:127.0.0.1",
+    ],
+)
+def test_tls_off_refuses_nul_zone_id_and_lookalike_hosts(host: str) -> None:
+    with pytest.raises(dbconfig.DbConfigError):
+        _args(host)
+
+
+@pytest.mark.parametrize("padded", [" 127.0.0.1", "127.0.0.1 ", "\tlocalhost\n", " ::1 "])
+def test_tls_off_pins_the_stripped_loopback_host(padded: str) -> None:
+    args = _args(padded)
+    assert args["host"] == padded.strip() and args["hostaddr"] in {"127.0.0.1", "::1"}

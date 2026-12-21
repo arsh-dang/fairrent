@@ -659,3 +659,15 @@ def test_the_loader_mapping_matches_the_database_constraint(clean: Path) -> None
         pair = f"(dwelling_code_raw = '{code}'::text) AND (dwelling_type = '{kind}'::text)"
         assert pair in row[0]
     assert row[0].count("dwelling_code_raw = ") == len(nsw_bond.DWELLING)
+
+
+def test_the_loader_gets_the_same_tls_off_rule_for_loopback_only() -> None:
+    env = {
+        "FAIRRENT_LOADER_PASSWORD": "p" * 20,
+        "FAIRRENT_DB_SSLMODE": "disable",
+        "FAIRRENT_DB_HOST": "localhost",
+    }
+    args = nsw_bond.connection_args(env)
+    assert args["sslmode"] == "disable" and args["hostaddr"] == "127.0.0.1"
+    with pytest.raises(LoadError, match="SSLMODE"):
+        nsw_bond.connection_args({**env, "FAIRRENT_DB_HOST": "localtest.me"})

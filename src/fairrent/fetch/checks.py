@@ -307,11 +307,21 @@ def summarise_xlsx(
 
 
 def evaluate(
-    summary: Summary, source: Source, last: dict[str, Any] | None, period: str
+    summary: Summary,
+    source: Source,
+    last: dict[str, Any] | None,
+    period: str,
+    *,
+    ordered: bool = True,
 ) -> list[Finding]:
-    """Findings that quarantine the file. `last` is the last accepted manifest entry."""
+    """Findings that quarantine the file. `last` is the accepted manifest entry to compare with.
+
+    `ordered=False` (backfill only) skips "newer than the last accepted period".
+    """
     if source.layout == "wide_medians":
-        return _wide_findings(summary, source, period) + _against_last(summary, last, period)
+        return _wide_findings(summary, source, period) + _against_last(
+            summary, last, period, ordered
+        )
     findings: list[Finding] = []
     expected = list(source.expected_columns)
     if not expected:
@@ -354,7 +364,7 @@ def evaluate(
                 f"limit is {REJECT_PERCENT}% of rows, ${RENT_MIN:.0f}..${RENT_MAX:,.0f} a week",
             )
         )
-    return findings + _against_last(summary, last, period)
+    return findings + _against_last(summary, last, period, ordered)
 
 
 def _wide_findings(summary: Summary, source: Source, period: str) -> list[Finding]:
@@ -438,7 +448,9 @@ def _wide_findings(summary: Summary, source: Source, period: str) -> list[Findin
     return findings
 
 
-def _against_last(summary: Summary, last: dict[str, Any] | None, period: str) -> list[Finding]:
+def _against_last(
+    summary: Summary, last: dict[str, Any] | None, period: str, ordered: bool = True
+) -> list[Finding]:
     findings: list[Finding] = []
     if last is not None:
         last_rows = last.get("rows")
@@ -452,7 +464,7 @@ def _against_last(summary: Summary, last: dict[str, Any] | None, period: str) ->
                     )
                 )
         last_period = last.get("period")
-        if isinstance(last_period, str) and periods.is_valid(last_period):
+        if ordered and isinstance(last_period, str) and periods.is_valid(last_period):
             if periods.key(period) <= periods.key(last_period):
                 findings.append(
                     Finding(

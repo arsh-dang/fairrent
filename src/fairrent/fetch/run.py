@@ -11,9 +11,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from fairrent.fetch import checks
+from fairrent.fetch import checks, periods
 from fairrent.fetch.checks import Finding, Summary
-from fairrent.fetch.discover import discover, latest, period_from_name
+from fairrent.fetch.discover import Candidate, discover, latest, period_from_name
 from fairrent.fetch.errors import FetchError, LockHeld, SourceConfigError
 from fairrent.fetch.http import SafeClient
 from fairrent.fetch.sources import FILE_EXTENSIONS, FILE_SIGNATURES, Source
@@ -25,6 +25,8 @@ Loader = Callable[[Source, Path], Mapping[str, int] | None]
 
 EXIT_OK = 0
 EXIT_ERROR = 1
+MAX_BACKFILL = 24
+EXIT_USAGE = 2
 EXIT_QUARANTINED = 3
 MAX_IMPORT_BYTES = 50 * 1024 * 1024
 EXIT_NO_ADAPTER = 8
@@ -164,6 +166,20 @@ def _entry(
     }
 
 
+def _load_fetched(
+    source: Source,
+    store: Store,
+    loaders: Mapping[str, Loader],
+    entry: dict[str, Any],
+    message: str,
+) -> Result:
+    """Load a file that was accepted earlier and is waiting in raw/."""
+    raw = store.raw_file(source.name, str(entry["period"]))
+    if not raw.exists():
+        raise FetchError("file recorded as fetched is missing from raw/; cannot load it")
+    return _load_step(source, store, loaders, raw, entry, message)
+
+
 def _load_step(
     source: Source,
     store: Store,
@@ -204,13 +220,61 @@ def _load_step(
 
 
 def _fetch_one(
-    source: Source, store: Store, day: date, load: bool, loaders: Mapping[str, Loader]
-) -> Result:
+    source: Source,
+    store: Store,
+    day: date,
+    load: bool,
+    loaders: Mapping[str, Loader],
+    backfill: int = 0,
+) -> list[Result]:
     client = SafeClient(source.allowed_hosts)
-    candidate = latest(discover(client, source, day))
-    period = candidate.period
+    found = discover(client, source, day)
+    if not found:
+        raise FetchError("no files found on the source page")
+    if backfill:
+        chosen = sorted(found, key=lambda c: periods.key(c.period))[-backfill:]  # oldest first
+    else:
+        chosen = [latest(found)]
     # Resource hosts may serve a download of a file the CKAN listing named; nothing else.
     downloader = SafeClient((*source.allowed_hosts, *source.resource_hosts))
+    results: list[Result] = []
+    for candidate in chosen:
+        try:
+            results.append(
+                _acquire(source, store, day, load, loaders, downloader, candidate, backfill > 0)
+            )
+        except (FetchError, ValueError) as exc:
+            if not backfill:
+                raise
+            code = exc.exit_code if isinstance(exc, FetchError) else EXIT_ERROR
+            log.warning("backfill stopped at %s for %s: %s", candidate.period, source.name, exc)
+            results.append(Result(source.name, "error", code, str(exc), candidate.period))
+            break  # a download problem is not a held file: do not keep asking the host
+    return results
+
+
+def _acquire(
+    source: Source,
+    store: Store,
+    day: date,
+    load: bool,
+    loaders: Mapping[str, Loader],
+    downloader: SafeClient,
+    candidate: Candidate,
+    backfill: bool,
+) -> Result:
+    period = candidate.period
+    if backfill:
+        done = store.accepted_for_period(source.name, period)
+        if done is not None:  # never download or overwrite an accepted period
+            if load and done["status"] == "fetched":
+                raw = store.raw_file(source.name, period)
+                if not raw.exists():
+                    raise FetchError(
+                        "file recorded as fetched is missing from raw/; cannot load it"
+                    )
+                return _load_step(source, store, loaders, raw, done, f"{period} already fetched")
+            return Result(source.name, "skipped", EXIT_OK, f"{period} already accepted", period)
     quarantined = store.quarantine_file(source.name, period)
     store.make_dir(quarantined.parent)
     try:
@@ -235,6 +299,7 @@ def _fetch_one(
         quarantined=quarantined,
         size=size,
         acquired="fetch",
+        backfill=backfill,
     )
 
 
@@ -250,32 +315,57 @@ def _process(
     quarantined: Path,
     size: int,
     acquired: str,
+    backfill: bool = False,
 ) -> Result:
     """The pipeline shared by fetch and import: sha, skip, check, report or promote."""
     sha = file_sha256(quarantined)
-    previous = store.last_entry(source.name)
+    if backfill:  # compare with what this period had before, not with the newest period
+        mine = [
+            e
+            for e in store.read_manifest()
+            if e.get("source") == source.name and e.get("period") == period
+        ]
+        previous = mine[-1] if mine else None
+    else:
+        previous = store.last_entry(source.name)
     same = previous is not None and previous["sha256"] == sha
     if previous is not None and same and previous["status"] in ACCEPTED:
         store.discard_quarantine(source.name, period)
         if load and previous["status"] == "fetched":  # accepted earlier, never loaded (or retry)
-            raw = store.raw_file(source.name, str(previous["period"]))
-            if not raw.exists():
-                raise FetchError("file recorded as fetched is missing from raw/; cannot load it")
             note = f"{previous['period']} already fetched"
-            return _load_step(source, store, loaders, raw, previous, note)
+            return _load_fetched(source, store, loaders, previous, note)
         return Result(source.name, "skipped", EXIT_OK, f"{period} unchanged (same sha256)", period)
 
     summary: Summary | None
     try:
         summary = checks.summarise(quarantined, source)
-        findings = checks.evaluate(summary, source, store.last_accepted(source.name), period)
+        reference = (
+            store.nearest_accepted(source.name, period)
+            if backfill
+            else store.last_accepted(source.name)
+        )
+        findings = checks.evaluate(summary, source, reference, period, ordered=not backfill)
+        if backfill and any(
+            e.get("sha256") == sha and e.get("period") != period
+            for e in store.read_manifest()
+            if e.get("source") == source.name and e.get("status") in ACCEPTED
+        ):
+            findings.append(
+                Finding(
+                    "duplicate_content",
+                    "identical file already accepted under another period; refusing to label it",
+                )
+            )
     except FetchError as exc:
         summary, findings = None, [Finding("unreadable", str(exc))]
 
     if findings:
         status = "learning" if {f.kind for f in findings} == {"learning"} else "quarantined"
         store.write_report(
-            source.name, day, _report(source, period, sha, day, summary, findings, acquired)
+            source.name,
+            day,
+            _report(source, period, sha, day, summary, findings, acquired),
+            period if backfill else None,
         )
         if not (same and previous is not None and previous["status"] == status):
             entry = _entry(source, url, period, sha, size, summary, status, acquired)
@@ -300,25 +390,45 @@ def _process(
 
 
 def _guarded(
-    source: Source, store: Store, day: date, load: bool, loaders: Mapping[str, Loader]
-) -> Result:
+    source: Source,
+    store: Store,
+    day: date,
+    load: bool,
+    loaders: Mapping[str, Loader],
+    backfill: int = 0,
+) -> list[Result]:
     if not source.enabled:
-        return Result(source.name, "skipped", EXIT_OK, "source is disabled")
+        return [Result(source.name, "skipped", EXIT_OK, "source is disabled")]
     if source.mode == "manual":
-        return Result(
-            source.name,
-            "skipped",
-            EXIT_OK,
-            "manual source: use `fairrent import --source NAME --file PATH`",
-        )
+        return [
+            Result(
+                source.name,
+                "skipped",
+                EXIT_OK,
+                "manual source: use `fairrent import --source NAME --file PATH`",
+            )
+        ]
+    if backfill and (
+        source.discovery != "html_links"
+        or source.update_frequency != "monthly"
+        or not 1 <= backfill <= MAX_BACKFILL
+    ):
+        return [
+            Result(
+                source.name,
+                "error",
+                EXIT_USAGE,
+                f"--backfill takes 1 to {MAX_BACKFILL}; monthly sources found by page links only",
+            )
+        ]
     try:
-        return _fetch_one(source, store, day, load, loaders)
+        return _fetch_one(source, store, day, load, loaders, backfill)
     except FetchError as exc:
         log.warning("fetch failed for %s: %s", source.name, exc)
-        return Result(source.name, "error", exc.exit_code, str(exc))
+        return [Result(source.name, "error", exc.exit_code, str(exc))]
     except ValueError as exc:
         log.warning("invalid value for %s: %s", source.name, exc)
-        return Result(source.name, "error", EXIT_ERROR, str(exc))
+        return [Result(source.name, "error", EXIT_ERROR, str(exc))]
 
 
 def fetch_sources(
@@ -328,15 +438,16 @@ def fetch_sources(
     today: date,
     load: bool = False,
     loaders: Mapping[str, Loader] | None = None,
+    backfill: int = 0,
 ) -> list[Result]:
     registry = loaders or {}
     results: list[Result] = []
     try:
         with store.lock():
             for source in sources.values():
-                result = _guarded(source, store, today, load, registry)
-                log.info("%s: %s (exit %d)", result.source, result.status, result.exit_code)
-                results.append(result)
+                for result in _guarded(source, store, today, load, registry, backfill):
+                    log.info("%s: %s (exit %d)", result.source, result.status, result.exit_code)
+                    results.append(result)
     except LockHeld as exc:
         return [Result(s.name, "error", exc.exit_code, str(exc)) for s in sources.values()]
     return results

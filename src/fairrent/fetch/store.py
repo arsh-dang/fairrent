@@ -59,10 +59,15 @@ class Store:
     def quarantine_file(self, name: str, period: str) -> Path:
         return self.quarantine_dir(name, period) / f"{name}.xlsx"
 
-    def drift_path(self, name: str, day: date) -> Path:
+    def drift_path(self, name: str, day: date, period: str | None = None) -> Path:
+        """`period` is given only by backfill, so one run keeps a report per held period."""
         if not NAME_RE.fullmatch(name):
             raise ValueError("invalid source name")
-        return self.root / "drift" / f"{name}-{day.isoformat()}.md"
+        if period is None:
+            return self.root / "drift" / f"{name}-{day.isoformat()}.md"
+        if not periods.is_valid(period):
+            raise ValueError("invalid period")
+        return self.root / "drift" / f"{name}-{period}-{day.isoformat()}.md"
 
     def make_dir(self, path: Path) -> None:
         if not path.resolve().is_relative_to(self.root.resolve()):
@@ -96,8 +101,8 @@ class Store:
         self.discard_quarantine(name, period)
         return target
 
-    def write_report(self, name: str, day: date, text: str) -> Path:
-        path = self.drift_path(name, day)
+    def write_report(self, name: str, day: date, text: str, period: str | None = None) -> Path:
+        path = self.drift_path(name, day, period)
         self.make_dir(path.parent)
         fd = os.open(
             path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600
@@ -153,13 +158,55 @@ class Store:
         mine = [e for e in self.read_manifest() if e.get("source") == name]
         return mine[-1] if mine else None
 
+    def accepted_for_period(self, name: str, period: str) -> dict[str, Any] | None:
+        """The latest accepted entry of this exact period, if any."""
+        mine = [
+            e
+            for e in self.read_manifest()
+            if e.get("source") == name and e.get("status") in ACCEPTED and e.get("period") == period
+        ]
+        return mine[-1] if mine else None
+
+    def nearest_accepted(
+        self, name: str, period: str, within_months: int = 2
+    ) -> dict[str, Any] | None:
+        """The accepted entry closest in time (ties: the older one), at most `within_months` away.
+
+        Further away there is no honest baseline (two years of change is not drift).
+        """
+
+        def months(p: str) -> int:
+            year, month = periods.key(p)
+            return year * 12 + month
+
+        near = [
+            e
+            for e in self.read_manifest()
+            if e.get("source") == name
+            and e.get("status") in ACCEPTED
+            and isinstance(e.get("period"), str)
+            and periods.is_valid(e["period"])
+        ]
+        close = [e for e in near if abs(months(e["period"]) - months(period)) <= within_months]
+        if not close:
+            return None
+        return min(
+            close, key=lambda e: (abs(months(e["period"]) - months(period)), months(e["period"]))
+        )
+
     def last_accepted(self, name: str) -> dict[str, Any] | None:
         mine = [
             e
             for e in self.read_manifest()
             if e.get("source") == name and e.get("status") in ACCEPTED
         ]
-        return mine[-1] if mine else None
+        valid = [
+            e for e in mine if isinstance(e.get("period"), str) and periods.is_valid(e["period"])
+        ]
+        # the newest PERIOD (a later backfill of an older gap must not become the reference)
+        return max(
+            valid, key=lambda e: periods.key(e["period"]), default=mine[-1] if mine else None
+        )
 
     # -- lock ----------------------------------------------------------------------------------
 

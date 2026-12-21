@@ -31,6 +31,14 @@ def _parser() -> argparse.ArgumentParser:
     fetch.add_argument(
         "--load", action="store_true", help="load after a clean fetch (needs an adapter)"
     )
+    fetch.add_argument(
+        "--backfill",
+        type=int,
+        choices=range(1, run.MAX_BACKFILL + 1),
+        metavar="N",
+        default=0,
+        help="fetch the newest N monthly files (1-24), oldest first, instead of only the latest",
+    )
     fetch.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     fetch.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     manual = commands.add_parser(
@@ -136,7 +144,12 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
         print(f"config error: {redactor.scrub(str(exc))}", file=sys.stderr)
         return SourceConfigError.exit_code
     results = run.fetch_sources(
-        sources, Store(args.data_dir), today=date.today(), load=args.load, loaders=loaders
+        sources,
+        Store(args.data_dir),
+        today=date.today(),
+        load=args.load,
+        loaders=loaders,
+        backfill=args.backfill,
     )
     for result in results:
         print(

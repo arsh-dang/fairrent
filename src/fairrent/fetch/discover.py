@@ -95,7 +95,8 @@ def _finish(found: dict[str, Candidate], conflicts: set[str]) -> list[Candidate]
         raise FetchError(
             f"two different files claim period {max(found, key=periods.key)}; refusing to guess"
         )
-    return list(found.values())
+    # a period with two different files is never fetched (the newest one raised above)
+    return [c for period, c in found.items() if period not in conflicts]
 
 
 def _html_candidates(client: SafeClient, source: Source, today: date) -> list[Candidate]:

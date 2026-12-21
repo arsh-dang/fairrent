@@ -1602,3 +1602,208 @@ def test_numbers_use_ascii_digits_and_no_leading_zero_groups() -> None:
 def test_file_link_pattern_is_case_insensitive() -> None:
     name = "rentalbond_lodgements_November_2026.xlsx"
     assert period_from_name(make_source(), name) == "2026-11"
+
+
+# ---- backfill (AC-71) ------------------------------------------------------------------------
+
+MONTHS_2026 = ["august", "september", "october", "november"]
+
+
+def month_rows(n: int = 10) -> dict[str, list[list[Any]]]:
+    """One different file per month (identical files would be a duplicate_content finding)."""
+    return {m: good_rows(n, rent=400.0 + 50 * i) for i, m in enumerate(MONTHS_2026)}
+
+
+def backfill_world(router: respx.MockRouter, rows: dict[str, list[list[Any]]]) -> dict[str, str]:
+    urls = {m: file_url(f"{m}_2026") for m in rows}
+    mock_world(router, files={urls[m]: xlsx_bytes(rows[m]) for m in rows})
+    return urls
+
+
+def backfill(source: Source, store: Store, n: int, **kw: Any) -> list[run.Result]:
+    return run.fetch_sources(
+        {source.name: source}, store, today=date(2026, 12, 21), backfill=n, **kw
+    )
+
+
+def test_backfill_takes_the_newest_n_oldest_first(store: Store) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, month_rows())
+        results = backfill(make_source(), store, 3)
+    assert [r.period for r in results] == ["2026-09", "2026-10", "2026-11"]
+    assert [r.status for r in results] == ["fetched"] * 3
+    assert run.exit_code(results) == 0
+    entries = [e for e in store.read_manifest() if e["source"] == "nsw_bonds"]
+    assert [e["period"] for e in entries] == ["2026-09", "2026-10", "2026-11"]
+    assert all(e["acquired"] == "fetch" and e["status"] == "fetched" for e in entries)
+
+
+def test_backfill_older_than_the_last_accepted_is_not_a_period_finding(store: Store) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, month_rows())
+        first = backfill(make_source(), store, 1)
+        assert [r.period for r in first] == ["2026-11"]
+        second = backfill(make_source(), store, 3)
+    by_period = {r.period: r for r in second}
+    assert by_period["2026-11"].status == "skipped"
+    assert by_period["2026-10"].status == "fetched" and by_period["2026-09"].status == "fetched"
+    assert run.exit_code(second) == 0
+
+
+def test_backfill_skips_an_accepted_period_without_downloading(store: Store) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        urls = backfill_world(router, month_rows())
+        backfill(make_source(), store, 2)
+        again = backfill(make_source(), store, 2)
+        downloads = [c for c in router.calls if str(c.request.url) in urls.values()]
+    assert [r.status for r in again] == ["skipped", "skipped"]
+    assert len(downloads) == 2  # only the first run downloaded
+
+
+def test_backfill_a_held_period_does_not_stop_the_rest(store: Store) -> None:
+    rows = month_rows()
+    rows["october"] = good_rows(10) + [["2300", "house", 99999.0]] * 3  # rent out of range
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, rows)
+        results = backfill(make_source(), store, 3)
+    assert [r.status for r in results] == ["fetched", "quarantined", "fetched"]
+    assert run.exit_code(results) == run.EXIT_QUARANTINED
+
+
+def test_backfill_row_count_compares_with_the_nearest_accepted_period(store: Store) -> None:
+    rows = month_rows()
+    rows["november"] = good_rows(40)  # far from october, the nearest accepted period
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, rows)
+        results = backfill(make_source(), store, 3)
+    assert [r.status for r in results] == ["fetched", "fetched", "quarantined"]
+    assert results[-1].exit_code == run.EXIT_QUARANTINED
+    assert "row_count" in results[-1].message or "quarantine" in results[-1].message
+
+
+def test_backfill_loads_each_period_when_asked(store: Store) -> None:
+    seen: list[str] = []
+
+    def loader(source: Source, raw: Path) -> dict[str, int]:
+        seen.append(raw.parent.name)
+        return {"loaded": 10}
+
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, month_rows())
+        results = backfill(make_source(), store, 2, load=True, loaders={"nsw_bonds": loader})
+    assert seen == ["2026-10", "2026-11"]
+    assert [r.status for r in results] == ["loaded", "loaded"]
+
+
+def test_backfill_is_refused_for_sources_that_are_not_monthly_html_links(store: Store) -> None:
+    result = backfill(ckan_source(), store, 3)
+    assert [r.status for r in result] == ["error"]
+    assert result[0].exit_code == run.EXIT_USAGE
+
+
+@pytest.mark.parametrize("n", [-1, 25])
+def test_backfill_count_is_bounded(store: Store, n: int) -> None:
+    result = backfill(make_source(), store, n)
+    assert result[0].exit_code == run.EXIT_USAGE and result[0].status == "error"
+
+
+def test_without_backfill_the_older_period_rule_still_holds(store: Store) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, {"october": good_rows(10), "november": good_rows(10)})
+        assert fetch_once(make_source(), store).period == "2026-11"
+        store.append_manifest(entry(period="2026-12", source="nsw_bonds", status="fetched"))
+        held = fetch_once(make_source(), store)
+    assert held.status == "quarantined"
+
+
+def test_backfill_quarantines_a_file_already_accepted_under_another_period(store: Store) -> None:
+    same = xlsx_bytes(good_rows(10))
+    with respx.mock(assert_all_called=False) as router:
+        mock_world(
+            router,
+            files={file_url("october_2026"): same, file_url("november_2026"): same},
+        )
+        results = backfill(make_source(), store, 2)
+    assert [r.status for r in results] == ["fetched", "quarantined"]
+    assert "duplicate_content" in results[1].message
+
+
+def test_backfill_never_fetches_a_period_with_two_different_files(store: Store) -> None:
+    other = file_url("september_2026", folder="2026-11")
+    with respx.mock(assert_all_called=False) as router:
+        urls = backfill_world(router, month_rows())
+        router.get(other).respond(
+            200, content=xlsx_bytes(good_rows(11)), headers={"content-type": XLSX}
+        )
+        router.get(PAGE).respond(
+            200, text=page_html(*urls.values(), other), headers={"content-type": "text/html"}
+        )
+        results = backfill(make_source(), store, 4)
+    assert [r.period for r in results] == ["2026-08", "2026-10", "2026-11"]
+
+
+def test_backfill_far_from_any_accepted_period_has_no_row_count_baseline(store: Store) -> None:
+    store.append_manifest(entry(period="2024-01", status="loaded", rows=100))
+    assert store.nearest_accepted("nsw_bonds", "2026-11") is None
+    assert store.nearest_accepted("nsw_bonds", "2024-03") is not None
+    assert store.nearest_accepted("nsw_bonds", "2024-04") is None
+
+
+def test_nearest_accepted_prefers_the_closer_then_the_older(store: Store) -> None:
+    store.append_manifest(entry(period="2026-08", rows=1))
+    store.append_manifest(entry(period="2026-10", rows=2))
+    near = store.nearest_accepted("nsw_bonds", "2026-09")
+    assert near is not None and near["period"] == "2026-08"
+    near = store.nearest_accepted("nsw_bonds", "2026-10")
+    assert near is not None and near["period"] == "2026-10"
+
+
+def test_last_accepted_is_the_newest_period_not_the_last_appended(store: Store) -> None:
+    store.append_manifest(entry(period="2026-11"))
+    store.append_manifest(entry(period="2026-03", sha256="b" * 64))
+    last = store.last_accepted("nsw_bonds")
+    assert last is not None and last["period"] == "2026-11"
+
+
+def test_each_held_backfill_period_keeps_its_own_report(store: Store) -> None:
+    rows = month_rows()
+    rows["october"] = good_rows(10, rent=900.0) + [["2300", "house", 99999.0]] * 3
+    rows["november"] = good_rows(10, rent=950.0) + [["2300", "house", 99999.0]] * 3
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, rows)
+        results = backfill(make_source(), store, 3)
+    assert [r.status for r in results] == ["fetched", "quarantined", "quarantined"]
+    day = date(2026, 12, 21)
+    assert store.drift_path("nsw_bonds", day, "2026-10").exists()
+    assert store.drift_path("nsw_bonds", day, "2026-11").exists()
+
+
+def test_a_download_failure_stops_the_remaining_backfill_periods(store: Store) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        urls = backfill_world(router, month_rows())
+        router.get(urls["october"]).respond(404)
+        results = backfill(make_source(), store, 3)
+    assert [(r.period, r.status) for r in results] == [("2026-09", "fetched"), ("2026-10", "error")]
+    assert run.exit_code(results) == 4
+
+
+def test_backfill_with_nothing_listed_is_an_error_not_a_success(store: Store) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        mock_world(router, files={})
+        results = backfill(make_source(), store, 3)
+    assert [r.status for r in results] == ["error"]
+    assert run.exit_code(results) != 0
+
+
+def test_backfill_loads_an_accepted_but_unloaded_period(store: Store) -> None:
+    seen: list[str] = []
+
+    def loader(source: Source, raw: Path) -> dict[str, int]:
+        seen.append(raw.parent.name)
+        return {}
+
+    with respx.mock(assert_all_called=False) as router:
+        backfill_world(router, month_rows())
+        backfill(make_source(), store, 2)  # fetched, not loaded
+        again = backfill(make_source(), store, 2, load=True, loaders={"nsw_bonds": loader})
+    assert seen == ["2026-10", "2026-11"] and [r.status for r in again] == ["loaded", "loaded"]

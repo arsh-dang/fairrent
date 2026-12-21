@@ -21,6 +21,7 @@ from typing import Any
 import openpyxl
 import psycopg
 
+from fairrent import dbconfig
 from fairrent.fetch import checks, periods
 from fairrent.fetch.errors import FetchError
 from fairrent.fetch.sources import Source
@@ -34,7 +35,6 @@ DWELLING = {"F": "unit", "H": "house", "T": "house", "O": "other"}
 REJECT_PERCENT = 5
 UNKNOWN_PERCENT = 10  # unknown rows are dropped data: a jump from ~2.5% is worth stopping for
 MAX_ROWS = 250_000  # about ten times a normal month; blank rows count too
-ALLOWED_SSLMODES = ("require", "verify-ca", "verify-full")
 POSTCODE_RANGE = (2000, 2999)
 BEDROOM_RANGE = (0, 10)
 LOADER_ROLE = "fairrent_loader"
@@ -271,31 +271,12 @@ def load_file(
 
 def connection_args(env: Mapping[str, str]) -> dict[str, Any]:
     """Connection settings for the loader role only. The password is never logged."""
-    host = env.get("FAIRRENT_DB_HOST", "").strip()
-    if not host:
-        raise LoadError("FAIRRENT_DB_HOST is not set")
-    password = env.get("FAIRRENT_LOADER_PASSWORD", "")
-    if not password:
-        raise LoadError("FAIRRENT_LOADER_PASSWORD is not set")
-    port_text = env.get("FAIRRENT_DB_PORT", "5432").strip()
-    if not (port_text.isascii() and port_text.isdigit() and 0 < int(port_text) < 65536):
-        raise LoadError("FAIRRENT_DB_PORT must be a port number")
-    if "," in host:
-        raise LoadError("FAIRRENT_DB_HOST must be a single host")
-    args: dict[str, Any] = {
-        "host": host,
-        "port": int(port_text),
-        "dbname": env.get("FAIRRENT_DB_NAME", "fairrent").strip() or "fairrent",
-        "user": LOADER_ROLE,
-        "password": password,
-    }
-    local = host.startswith("/") or host in {"localhost", "127.0.0.1", "::1"}
-    sslmode = env.get("FAIRRENT_DB_SSLMODE", "").strip()
-    if sslmode and sslmode not in ALLOWED_SSLMODES:
-        raise LoadError(f"FAIRRENT_DB_SSLMODE must be one of {', '.join(ALLOWED_SSLMODES)}")
-    if sslmode or not local:  # a remote host is never reached without certificate-checked TLS
-        args["sslmode"] = sslmode or "verify-full"
-    return args
+    try:
+        return dbconfig.connection_args(
+            env, role=LOADER_ROLE, credential_var="FAIRRENT_LOADER_PASSWORD"
+        )
+    except dbconfig.DbConfigError as exc:
+        raise LoadError(str(exc)) from None
 
 
 def loader_from_env(env: Mapping[str, str]) -> Callable[[Source, Path], Mapping[str, int]]:

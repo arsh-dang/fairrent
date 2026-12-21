@@ -1,0 +1,50 @@
+"""Connection settings for one database role, read from the environment (SPEC 9 and 5.6).
+
+One place owns the host, port, name and TLS rules so the loader and the MCP server cannot drift.
+Each process passes only its own role and password variable; passwords are never logged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+ALLOWED_SSLMODES = ("require", "verify-ca", "verify-full")
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+class DbConfigError(Exception):
+    """A setting is missing or invalid. The message names the variable, never its value."""
+
+
+def connection_args(env: Mapping[str, str], *, role: str, credential_var: str) -> dict[str, Any]:
+    host = env.get("FAIRRENT_DB_HOST", "").strip()
+    if not host:
+        raise DbConfigError("FAIRRENT_DB_HOST is not set")
+    password = env.get(credential_var, "")
+    if not password:
+        raise DbConfigError(f"{credential_var} is not set")
+    port_text = env.get("FAIRRENT_DB_PORT", "5432").strip()
+    if not (port_text.isascii() and port_text.isdigit() and 0 < int(port_text) < 65536):
+        raise DbConfigError("FAIRRENT_DB_PORT must be a port number")
+    if "," in host:
+        raise DbConfigError("FAIRRENT_DB_HOST must be a single host")
+    args: dict[str, Any] = {
+        "host": host,
+        "port": int(port_text),
+        "dbname": env.get("FAIRRENT_DB_NAME", "fairrent").strip() or "fairrent",
+        "user": role,
+        "password": password,
+    }
+    local = host.startswith("/") or host in LOCAL_HOSTS
+    sslmode = env.get("FAIRRENT_DB_SSLMODE", "").strip()
+    if sslmode and sslmode not in ALLOWED_SSLMODES:
+        raise DbConfigError(f"FAIRRENT_DB_SSLMODE must be one of {', '.join(ALLOWED_SSLMODES)}")
+    if not local and sslmode not in ("", "verify-full"):
+        # require/verify-ca do not check the host name: a forged server could feed us rent rows
+        raise DbConfigError(
+            "a remote database host needs FAIRRENT_DB_SSLMODE=verify-full (or unset)"
+        )
+    if sslmode or not local:
+        args["sslmode"] = sslmode or "verify-full"
+    return args

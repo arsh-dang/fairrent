@@ -1,6 +1,6 @@
 # Architecture
 
-Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); graph, tools, adapters and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
+Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); MCP data server with NSW record-basis tools built; graph, Victoria adapter and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
 
 ## Overview
 
@@ -8,29 +8,31 @@ A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGr
 
 Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
 
-## Codemap (built so far: redact, config, cli, fetch/, loaders/nsw_bond, migrate, budget, replay, llm client, evals; the rest is planned)
+## Codemap (built so far: redact, config, cli, fetch/, loaders/nsw_bond, dbconfig, db, adapters/nsw_bond, mcp/server, migrate, budget, replay, llm client, evals; the rest is planned)
 
 ```
 src/fairrent/
   config.py            settings from env; startup guards: provider/tier pairs, strict booleans, loopback Ollama, https Langfuse, debug flags; per-run guards (keys, pricing)
   models.py            pydantic: Request, AreaInfo, Envelope, RentStats, RentComparison, errors
-  db.py                psycopg pool, parameterised queries only
+  dbconfig.py          one place for host/port/name/TLS rules and role+password variable per process (loader and tools use it)
+  db.py                runtime connector for the SELECT-only `fairrent_tools` role (built; a pool and the API role come with the API); parameterised queries only
   adapters/
     base.py            RentAdapter protocol, shared compare logic
     registry.py        resolve area text -> adapter; ambiguity handling
-    nsw_bond.py        record basis, by postcode
+    errors.py          AdapterError (SPEC 5 codes, fixed text)
+    nsw_bond.py        record basis, by postcode (built: stats/compare/nearby for a postcode; coverage is data-derived)
     vic_rental_report.py   median basis, by suburb
-    data/              static adjacency and suburb->postcode tables
-  loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; owns its connection settings until a shared db config exists), vic_rental_report.py (planned)
+    data/              static adjacency and suburb->postcode tables (adjacency ships empty: no source supplied)
+  loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; connection rules come from dbconfig.py), vic_rental_report.py (planned)
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   migrate.py           admin migration runner; db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   cli.py               `fairrent` console script (fetch, import); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
-    server.py          FastMCP app, tool registration
-    errors.py          structured error results
-    tools/             rent_stats.py, compare_rent.py, nearby_areas.py
+    server.py          FastMCP app (built): tool registration, structured errors, stdio entrypoint `python -m fairrent.mcp.server`; reads only the FAIRRENT_DB_* and FAIRRENT_TOOLS_PASSWORD settings
+    validate.py        pydantic input models; failures become INVALID_INPUT without echoing values
+    tools/             reserved (the three tools are registered in server.py until they grow)
   agent/
     state.py  graph.py  checks.py
     llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py)

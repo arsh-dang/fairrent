@@ -513,9 +513,11 @@ def test_logs_carry_counts_not_rows_or_passwords(
 def test_remote_hosts_require_checked_tls(host: str) -> None:
     env = {"FAIRRENT_DB_HOST": host, "FAIRRENT_LOADER_PASSWORD": "p" * 20}
     assert nsw_bond.connection_args(env)["sslmode"] == "verify-full"
-    assert (
-        nsw_bond.connection_args({**env, "FAIRRENT_DB_SSLMODE": "require"})["sslmode"] == "require"
-    )
+    verified = {**env, "FAIRRENT_DB_SSLMODE": "verify-full"}
+    assert nsw_bond.connection_args(verified)["sslmode"] == "verify-full"
+    for weak in ("require", "verify-ca"):  # they do not check the host name
+        with pytest.raises(LoadError, match="verify-full"):
+            nsw_bond.connection_args({**env, "FAIRRENT_DB_SSLMODE": weak})
 
 
 @pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "/var/run/db-socket"])

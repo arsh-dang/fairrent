@@ -1,0 +1,332 @@
+"""Query side of the NSW bond data: record-basis stats for one postcode (SPEC 5.6).
+
+Every number is computed in SQL or here in Python, never by the LLM. SQL is parameterised and the
+connection belongs to the SELECT-only `fairrent_tools` role. Errors are `AdapterError`s with fixed
+text: driver messages and row values never reach a result or a log.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Callable
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg import errors as pg_errors
+
+from fairrent.adapters.errors import AdapterError
+
+log = logging.getLogger(__name__)
+
+STATE = "NSW"
+POSTCODE_RANGE = (2000, 2999)
+MIN_N_QUARTILES = 8
+MIN_N_VERDICT = 20
+MAX_CONCURRENT = 4  # the tools role allows 10 connections; leave room for others
+BUSY_WAIT_SECONDS = 2.0
+ADJACENCY_FILE = Path(__file__).parent / "data" / "nsw_postcode_adjacency.json"
+
+# Metadata comes from the newest file only (the loader makes lodgement_month = its period), and the
+# source_period index serves it, so this does not scan the table as months accumulate.
+_META_SQL = (
+    "SELECT max(lodgement_month), max(source), max(licence), max(source_updated) "
+    "FROM rent.nsw_bond_lodgements "
+    "WHERE source_period = (SELECT max(source_period) FROM rent.nsw_bond_lodgements)"
+)
+_COVERED_SQL = "SELECT EXISTS (SELECT 1 FROM rent.nsw_bond_lodgements WHERE postcode = %s)"
+_STATS_SQL = """
+SELECT count(*),
+       (percentile_cont(0.5) WITHIN GROUP (ORDER BY weekly_rent_aud))::numeric,
+       (percentile_cont(0.25) WITHIN GROUP (ORDER BY weekly_rent_aud))::numeric,
+       (percentile_cont(0.75) WITHIN GROUP (ORDER BY weekly_rent_aud))::numeric,
+       min(weekly_rent_aud), max(weekly_rent_aud),
+       count(*) FILTER (WHERE weekly_rent_aud < %(asking)s::numeric),
+       count(*) FILTER (WHERE weekly_rent_aud = %(asking)s::numeric),
+       count(DISTINCT lodgement_month)
+FROM rent.nsw_bond_lodgements
+WHERE postcode = %(postcode)s AND dwelling_type = %(dwelling)s AND bedrooms = %(bedrooms)s
+  AND lodgement_month >= %(start)s AND lodgement_month <= %(end)s
+"""
+
+
+def whole(value: Decimal | None) -> int | None:
+    """Whole dollars, half up."""
+    return None if value is None else int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def month_start(end: date, months: int) -> date:
+    """First day of the oldest of `months` calendar months ending with end's month."""
+    index = end.year * 12 + (end.month - 1) - (months - 1)
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def month_end(day: date) -> date:
+    following = date(day.year + day.month // 12, day.month % 12 + 1, 1)
+    return following - timedelta(days=1)
+
+
+def asking_vs_median(asking: int, median: int) -> tuple[int, float]:
+    """Signed whole dollars and percent (1 decimal, ties away from zero) of asking vs the median.
+
+    Basis-independent, so a Victorian adapter can share it.
+    """
+    diff = asking - median
+    pct = (Decimal(diff) * 100 / Decimal(median)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return diff, float(pct)
+
+
+def percentile_mid_rank(*, below: int, equal: int, n: int) -> int:
+    """round_half_up(100 * (below + 0.5 * equal) / n) in integer maths."""
+    return (200 * below + 100 * equal + n) // (2 * n)
+
+
+def resolve_postcode(area: str, state: str | None) -> str:
+    """The postcode for an `area` input, or an `OUT_OF_COVERAGE` error. Nothing is guessed."""
+    if state is not None and state != STATE:
+        raise AdapterError(
+            "OUT_OF_COVERAGE",
+            f"state {state} is not covered yet; only NSW record data is loaded",
+        )
+    text = area.strip()
+    if not (text.isascii() and text.isdigit() and len(text) == 4):
+        raise AdapterError(
+            "OUT_OF_COVERAGE",
+            "only a four-digit NSW postcode is supported; the suburb-to-postcode table "
+            "has not been supplied",
+        )
+    if not POSTCODE_RANGE[0] <= int(text) <= POSTCODE_RANGE[1]:
+        raise AdapterError("OUT_OF_COVERAGE", "that postcode is not an NSW postcode")
+    return text
+
+
+def _load_adjacency() -> dict[str, list[str]]:
+    raw = json.loads(ADJACENCY_FILE.read_text(encoding="utf-8"))
+    adjacent = raw.get("adjacent", {}) if isinstance(raw, dict) else {}
+    return {str(k): [str(v) for v in vs] for k, vs in adjacent.items()}
+
+
+class NswBondAdapter:
+    def __init__(
+        self,
+        connect: Callable[[], psycopg.Connection[Any]],
+        adjacency: dict[str, list[str]] | None = None,
+    ) -> None:
+        self._connect = connect
+        self._slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+        self._adjacency = _load_adjacency() if adjacency is None else adjacency
+
+    def _run(self, work: Callable[[psycopg.Connection[Any]], dict[str, Any]]) -> dict[str, Any]:
+        if not self._slots.acquire(timeout=BUSY_WAIT_SECONDS):
+            raise AdapterError("DB_UNAVAILABLE", "too many lookups in progress", retryable=True)
+        try:
+            with self._connect() as conn:
+                return work(conn)
+        except AdapterError:
+            raise
+        except pg_errors.QueryCanceled:
+            log.warning("nsw_bond query timed out")
+            raise AdapterError("TIMEOUT", "the database query timed out", retryable=True) from None
+        except psycopg.Error as exc:
+            log.warning("nsw_bond database error: %s", type(exc).__name__)
+            raise AdapterError(
+                "DB_UNAVAILABLE", "the rent database is unavailable", retryable=True
+            ) from None
+        finally:
+            self._slots.release()
+
+    def _meta(self, conn: psycopg.Connection[Any], postcode: str) -> dict[str, Any]:
+        row = conn.execute(_META_SQL).fetchone()
+        if row is None or row[0] is None:
+            raise AdapterError("OUT_OF_COVERAGE", "no NSW rent data is loaded yet")
+        covered = conn.execute(_COVERED_SQL, (postcode,)).fetchone()
+        if not covered or not covered[0]:
+            raise AdapterError("OUT_OF_COVERAGE", "no NSW bond data for that postcode")
+        return {"as_of": row[0], "source": row[1], "licence": row[2], "updated": row[3]}
+
+    def _envelope(self, postcode: str, meta: dict[str, Any], window: int) -> dict[str, Any]:
+        start, end = month_start(meta["as_of"], window), month_end(meta["as_of"])
+        return {
+            "area": {
+                "name": postcode,
+                "kind": "postcode",
+                "state": STATE,
+                "postcode": postcode,
+                "granularity": "postcode",
+            },
+            "basis": "record",
+            "period": {"from": start.isoformat(), "to": end.isoformat()},
+            "data_as_of": meta["as_of"].isoformat(),
+            "matched": {"bedrooms": True, "dwelling_type": True, "pooled": False},
+            "source": meta["source"],
+            "licence": meta["licence"],
+            "source_updated": meta["updated"].isoformat() if meta["updated"] else None,
+        }
+
+    def rent_stats(
+        self,
+        *,
+        area: str,
+        bedrooms: int,
+        dwelling_type: str,
+        state: str | None,
+        window_months: int,
+        pool_adjacent: bool,
+    ) -> dict[str, Any]:
+        return self._stats(
+            area=area,
+            bedrooms=bedrooms,
+            dwelling_type=dwelling_type,
+            state=state,
+            window_months=window_months,
+            pool_adjacent=pool_adjacent,
+            asking=None,
+        )
+
+    def compare_rent(
+        self,
+        *,
+        asking: int,
+        area: str,
+        bedrooms: int,
+        dwelling_type: str,
+        state: str | None,
+        window_months: int,
+        pool_adjacent: bool,
+    ) -> dict[str, Any]:
+        return self._stats(
+            area=area,
+            bedrooms=bedrooms,
+            dwelling_type=dwelling_type,
+            state=state,
+            window_months=window_months,
+            pool_adjacent=pool_adjacent,
+            asking=asking,
+        )
+
+    def _stats(
+        self,
+        *,
+        area: str,
+        bedrooms: int,
+        dwelling_type: str,
+        state: str | None,
+        window_months: int,
+        pool_adjacent: bool,
+        asking: int | None,
+    ) -> dict[str, Any]:
+        postcode = resolve_postcode(area, state)
+
+        def work(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+            meta = self._meta(conn, postcode)
+            result = self._envelope(postcode, meta, window_months)
+            row = conn.execute(
+                _STATS_SQL,
+                {
+                    "asking": asking,
+                    "postcode": postcode,
+                    "dwelling": dwelling_type,
+                    "bedrooms": bedrooms,
+                    "start": result["period"]["from"],
+                    "end": result["period"]["to"],
+                },
+            ).fetchone()
+            assert row is not None  # noqa: S101 - an aggregate query always returns one row
+            return _shape(result, row, asking, window_months, pool_adjacent)
+
+        return self._run(work)
+
+    def nearby(self, *, area: str, state: str | None, max_results: int) -> dict[str, Any]:
+        postcode = resolve_postcode(area, state)
+
+        def work(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+            meta = self._meta(conn, postcode)
+            names = self._adjacency.get(postcode, [])[:max_results]
+            return {
+                "area": {"name": postcode, "kind": "postcode", "state": STATE},
+                "nearby": [
+                    {"area": name, "relation": "adjacent", "basis": "record"} for name in names
+                ],
+                **({} if names else {"reason": "no_adjacency_data"}),
+                "source": meta["source"],
+                "source_updated": meta["updated"].isoformat() if meta["updated"] else None,
+            }
+
+        return self._run(work)
+
+
+def _shape(
+    result: dict[str, Any],
+    row: tuple[Any, ...],
+    asking: int | None,
+    window: int,
+    pool_adjacent: bool,
+) -> dict[str, Any]:
+    n, med, p25, p75, low, high, below, equal, months = row
+    n = int(n)
+    quartiles = n >= MIN_N_QUARTILES
+    median = whole(med) if n >= 1 else None
+    stats: dict[str, Any] = {
+        "window_months": window,
+        "n": n,
+        "median_weekly_aud": median,
+        "p25": whole(p25) if quartiles else None,
+        "p75": whole(p75) if quartiles else None,
+        "min": whole(low) if quartiles else None,
+        "max": whole(high) if quartiles else None,
+        "low_sample": n < MIN_N_VERDICT,
+        "available": n >= 1,
+        "indicative_range": None,
+        "null_reason": "n<8" if not quartiles else None,
+        "months_present": int(months),
+    }
+    notes: list[str] = []
+    if n and int(months) < window:
+        notes.append(f"only {int(months)} of {window} months in the window have matching records")
+    if n == 0:
+        stats["reason"] = "no_rows"
+    if pool_adjacent:
+        notes.append("pool_adjacent ignored: no adjacency data has been supplied")
+    if notes:
+        stats["notes"] = notes
+    result.update(stats)
+    if asking is None:
+        return result
+    result["asking_weekly_aud"] = asking
+    verdict = n >= MIN_N_VERDICT
+    result.update(
+        {
+            "asking_vs_median_aud": None,
+            "asking_vs_median_pct": None,
+            "asking_vs_p25_aud": None,
+            "asking_vs_p75_aud": None,
+            "percentile": None,
+            "fair_range": None,
+            "band": None,
+            "band_basis": None,
+        }
+    )
+    if median is not None:
+        result["asking_vs_median_aud"], result["asking_vs_median_pct"] = asking_vs_median(
+            asking, median
+        )
+    if verdict:
+        low_q, high_q = whole(p25), whole(p75)
+        assert low_q is not None and high_q is not None  # noqa: S101 - n >= 20 means rows exist
+        result.update(
+            {
+                "asking_vs_p25_aud": asking - low_q,
+                "asking_vs_p75_aud": asking - high_q,
+                "percentile": percentile_mid_rank(below=int(below), equal=int(equal), n=n),
+                "fair_range": {"low": low_q, "high": high_q, "kind": "observed_iqr"},
+                "band": "below" if asking < low_q else "above" if asking > high_q else "within",
+                "band_basis": "quartiles",
+            }
+        )
+    elif n >= 1:
+        result["null_reason"] = "n<8" if not quartiles else "n<20"
+    return result

@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
+from fairrent import envfile
 from fairrent.fetch import run
 from fairrent.fetch.errors import FetchError, SourceConfigError
 from fairrent.fetch.sources import load_sources
@@ -55,7 +56,7 @@ def _with_redaction(
     args: argparse.Namespace, body: Callable[[argparse.Namespace, Redactor], int]
 ) -> int:
     try:
-        redactor = Redactor.from_env(os.environ)
+        redactor = Redactor.from_env(args.env)
     except ValueError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return SourceConfigError.exit_code
@@ -68,7 +69,7 @@ def _with_redaction(
 
 def _loaders(args: argparse.Namespace) -> dict[str, run.Loader]:
     """Loaders by source name; only built (and only need DB settings) when --load is given."""
-    return {"nsw_bonds": nsw_bond.loader_from_env(os.environ)} if args.load else {}
+    return {"nsw_bonds": nsw_bond.loader_from_env(args.env)} if args.load else {}
 
 
 def _import_with(args: argparse.Namespace, redactor: Redactor) -> int:
@@ -137,6 +138,11 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    try:
+        args.env = envfile.load(os.environ)
+    except envfile.EnvFileError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return SourceConfigError.exit_code
     if args.command == "fetch":
         return _fetch(args)
     if args.command == "import":
@@ -146,7 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return ask_module.run_ask(
             args.text,
-            os.environ,
+            args.env,
             live=args.live,
             synthetic=args.synthetic,
             approver=args.approver,

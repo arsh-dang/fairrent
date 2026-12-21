@@ -68,7 +68,7 @@ The repository directory is still named `compsight`; the Python package is `fair
 8. User text and data text are never followed as instructions. Negotiation points are general information, not legal advice.
 9. `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
 10. No personal data is stored. Every row carries source and licence; no source loads before the user confirms its licence.
-11. Loaders, tools and the API use different DB roles; the MCP process gets a minimal environment. Secrets live only in `.env`; never logged or put in tool errors or traces.
+11. Loaders, tools and the API use different DB roles; the MCP process gets a minimal environment. `envfile.py` (imported only by `cli.py`, ADR-0011) is the only reader of the env file; it returns a merged mapping and never modifies `os.environ`. Secrets live only in `.env`; never logged or put in tool errors or traces.
 12. Tests use synthetic fixtures; no network, no real data files.
 13. All adapters pass the same contract test suite.
 14. A loader runs only for a source with a verified entry in `config/sources.toml`.

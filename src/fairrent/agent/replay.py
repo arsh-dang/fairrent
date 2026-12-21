@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 from fairrent.agent.llm import Backend, MissingRecording
 from fairrent.redact import Redactor
@@ -67,6 +68,10 @@ class RecordingBackend:
         self._inner, self._path = inner, path
         self._provider, self._model = provider, model
         self._redactor = redactor
+
+    @property
+    def last_usage(self) -> Any:
+        return getattr(self._inner, "last_usage", None)
 
     def __call__(self, prompt: str) -> str:
         response = self._inner(prompt)

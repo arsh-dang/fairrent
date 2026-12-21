@@ -28,7 +28,7 @@ src/fairrent/
   migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
-  ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic (built)
+  ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic, prints a run summary (calls, tokens, time) on every exit (built)
   cli.py               `fairrent` console script (fetch, import, ask, doctor, migrate); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
@@ -41,9 +41,9 @@ src/fairrent/
     graph.py           the six nodes, routing, interrupt for approval, start_run/resume_run (built; one file until it needs splitting into nodes/)
     tools.py           Tools protocol + McpTools: the only way the graph reaches rent data (built)
     prompts.py         the two prompt templates (built)
-    llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py)
+    llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py); normalises string or list-of-parts replies, counts reported tokens
     budget.py          CallBudget: RPM + daily cap per model, file-locked, Pacific reset
-    replay.py          record/replay of LLM responses (hash keys, scrubbed, no prompt text)
+    replay.py          record/replay of LLM responses (hash keys, scrubbed, clean text only, no prompt text; forwards usage)
     pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     (nodes/ is planned: split graph.py by node when it grows)
   api.py               POST /runs, GET /runs/{id}, POST /runs/{id}/decision

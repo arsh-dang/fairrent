@@ -10,7 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from fairrent import ask as ask_module
 from fairrent.agent import graph as agent_graph
-from fairrent.agent.llm import UNMETERED, LLMClient
+from fairrent.agent.llm import UNMETERED, LLMClient, Usage
 from fairrent.agent.replay import RecordingBackend, recordings_path
 from fairrent.redact import Redactor
 from test_graph import AS_OF, ASK, FakeTools, Model, comparison
@@ -147,3 +147,60 @@ def test_the_data_server_child_sees_only_its_own_settings() -> None:
     child = getattr(transport, "env")  # noqa: B009 - the attribute is named like the env file
     assert set(child) <= {*ask_module.dbconfig.TOOLS_ENV, "PATH"}
     assert "GEMINI_API_KEY" not in child and "FAIRRENT_LOADER_PASSWORD" not in child
+
+
+def test_a_run_summary_names_calls_and_says_tokens_were_not_reported_on_replay(
+    recorded: Path,
+) -> None:
+    term = Terminal("approve")
+    term.run(recorded, approver="Sam")
+    summary = [line for line in term.errors if line.startswith("run:")]
+    assert len(summary) == 1
+    assert "LLM calls" in summary[0] and "tokens: not reported" in summary[0]
+    assert "KEY" not in summary[0]
+
+
+def _summaries(term: Terminal) -> list[str]:
+    return [line for line in term.errors if line.startswith("run:")]
+
+
+def test_the_summary_prints_once_on_every_exit_path(recorded: Path, tmp_path: Path) -> None:
+    for answers in (["reject"], ["approve", "Sam"]):  # rejected by the person, approved
+        term = Terminal(*answers)
+        term.run(recorded)
+        assert len(_summaries(term)) == 1 and term.errors[-1].startswith("run:")
+    term = Terminal()
+    term.run(tmp_path / "empty")  # missing recording
+    assert len(_summaries(term)) == 1 and term.errors[-1].startswith("run:")
+    term = Terminal()  # input ends at the approval question
+    term.ask = lambda _p: (_ for _ in ()).throw(EOFError())  # type: ignore[method-assign]
+    term.run(recorded, approver="Sam")
+    assert len(_summaries(term)) == 1 and term.errors[-1].startswith("run:")
+
+
+def test_the_summary_prints_even_when_something_unexpected_fails(recorded: Path) -> None:
+    class Broken(FakeTools):
+        def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+            raise RuntimeError("boom")
+
+    term = Terminal("approve")
+    with pytest.raises(RuntimeError):
+        term.run(recorded, approver="Sam", tools=Broken({}))
+    assert len(_summaries(term)) == 1
+
+
+def test_the_summary_shows_reported_tokens_and_partial_reports() -> None:
+    class Backend:
+        last_usage: Usage | None = Usage(10, 4, 14)
+
+        def __call__(self, prompt: str) -> str:
+            return "x"
+
+    backend = Backend()
+    client = LLMClient(backend, "m", Redactor(), UNMETERED)
+    client.complete("a")
+    assert "tokens: in 10, out 4, total 14, " in ask_module.run_summary(client, 1.0)
+    backend.last_usage = None
+    client.complete("b")
+    line = ask_module.run_summary(client, 1.25)
+    assert "(1 of 2 calls reported)" in line and "took 1.2s" in line or "took 1.3s" in line

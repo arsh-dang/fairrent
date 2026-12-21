@@ -8,6 +8,7 @@ calls. The free tier is for synthetic requests only, so it needs `--synthetic`.
 from __future__ import annotations
 
 import sys
+import time
 from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
@@ -67,6 +68,21 @@ def build_client(
     return LLMClient(backend, cfg.model, redactor, CallBudget(budget_file, Limits()))
 
 
+def run_summary(client: LLMClient, seconds: float) -> str:
+    """One line: calls, tokens as the provider reported them (never estimated), and time."""
+    if client.calls_with_usage == 0:
+        tokens = "tokens: not reported"
+    else:
+        tokens = (
+            f"tokens: in {client.tokens_in}, out {client.tokens_out}, total {client.tokens_total}"
+        )
+        if client.calls_with_usage < client.calls:
+            tokens += f" ({client.calls_with_usage} of {client.calls} calls reported)"
+    return (
+        f"run: {client.calls} LLM calls ({client.live_calls} live), {tokens}, took {seconds:.1f}s"
+    )
+
+
 def _decide(
     result: dict[str, Any],
     approver: str | None,
@@ -120,26 +136,30 @@ def run_ask(
     graph = agent_graph.build_graph(
         client, tools if tools is not None else stdio_tools(env), checkpointer=InMemorySaver()
     )
+    started = time.monotonic()
     try:
-        result = agent_graph.start_run(graph, text, as_of=as_of or date.today())
-        for _ in range(MAX_ANSWERS):
-            if not result["awaiting"]:
-                break
-            answer, who = _decide(result, approver, ask, say)
-            result = agent_graph.resume_run(graph, result["run_id"], answer, approver=who)
-    except MissingRecording as exc:
-        err(redactor.scrub(str(exc)))
+        try:
+            result = agent_graph.start_run(graph, text, as_of=as_of or date.today())
+            for _ in range(MAX_ANSWERS):
+                if not result["awaiting"]:
+                    break
+                answer, who = _decide(result, approver, ask, say)
+                result = agent_graph.resume_run(graph, result["run_id"], answer, approver=who)
+        except MissingRecording as exc:
+            err(redactor.scrub(str(exc)))
+            return EXIT_ERROR
+        except EOFError:
+            err("input ended before a decision was given; nothing was approved")
+            return EXIT_ERROR
+        status = result["status"]
+        if status == "approved":
+            say("\n" + rules.sanitise(str(result["final_report"])))
+            return EXIT_OK
+        err(redactor.scrub(f"{status}: {result.get('reason') or ''} {result.get('missing') or ''}"))
+        if status == "rejected_by_human":
+            return EXIT_REJECTED_BY_HUMAN
+        if status in ("rejected_request", "needs_clarification", "insufficient_data"):
+            return EXIT_NO_REPORT
         return EXIT_ERROR
-    except EOFError:
-        err("input ended before a decision was given; nothing was approved")
-        return EXIT_ERROR
-    status = result["status"]
-    if status == "approved":
-        say("\n" + rules.sanitise(str(result["final_report"])))
-        return EXIT_OK
-    err(redactor.scrub(f"{status}: {result.get('reason') or ''} {result.get('missing') or ''}"))
-    if status == "rejected_by_human":
-        return EXIT_REJECTED_BY_HUMAN
-    if status in ("rejected_request", "needs_clarification", "insufficient_data"):
-        return EXIT_NO_REPORT
-    return EXIT_ERROR
+    finally:  # every exit path, including an unexpected error (SPEC AC-68)
+        err(run_summary(client, time.monotonic() - started))

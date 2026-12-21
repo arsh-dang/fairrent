@@ -28,7 +28,7 @@ Other Gemini text models are 20 RPD on this project, too low for evals.
   - The Gemini 3.8 Flash ID is not in this list (the filter was "flash-lite"); list again with `--contains 3.8` before using it.
   - `MODEL_NAME` is still a required setting with no built-in default. The user sets it in `.env`.
 - Client defaults leave headroom: 12 RPM (limit 15) and a 480 calls/day cap (limit 500), configurable. 3.8 Flash would need its own lower settings (RPM 4, cap 18 suggested).
-- TPM (250K) is not enforced client-side yet; the per-run token cap (SPEC section 12) is the guard.
+- TPM (250K) is not enforced client-side yet; the per-run token cap (SPEC section 12) is the planned guard: counters exist (Amendment 2) but nothing enforces it yet.
 
 ## Options considered
 1. **Gemini free tier by default through a thin wrapper over LangChain chat models** (gemini, anthropic, ollama). $0 to develop, easy provider comparison, `langchain-core` already arrives with LangGraph. Cost: free-tier data exposure, changing quotas and model names, provider differences leaking through the abstraction.
@@ -61,3 +61,10 @@ We will use option 1. The detailed rules and numbers live in SPEC §12; this ADR
 
 ## Amendment 1 (2026-12-21, DECISION K6)
 The LLM never computes numbers, and now it never decides the verdict either. The verdict (direction below/within/above from the band, plus the asking-vs-median figure) is computed in code and passed to the draft step as a fixed field with a ready sentence; the writer copies it. The draft check rejects any draft whose verdict direction or figure does not match. This closes the gap where the check only required a verdict word to appear somewhere in the draft.
+
+## Amendment 2 (2026-12-22, DECISION K11 step 1)
+The LangChain backend now normalises replies. A reply is a string or a list of parts, and only the `text` of `type: text` parts is kept, joined in order. Other parts, `extras` and signatures are dropped before anything is logged or recorded. Gemini returns the list form, so the first live run failed at `understand_request`.
+Token counts are read from the reply's `usage_metadata`, accepted only when input, output and total are all integers between 0 and 10^9. They are added to per-client totals; replayed calls add none; usage is never estimated. A run summary prints calls, tokens (or "not reported") and time on every exit path.
+Gemini is built without `temperature`, because the model ignores it; Anthropic and Ollama keep `temperature=0`.
+Counting is not enforcing. `max_tokens_per_run`, `max_cost_usd` and the pre-call token check are still not built (SPEC AC-20), so "TPM is not enforced client-side" still stands.
+Not changed: structured output (`with_structured_output`) and a rules-first parser are K11 step 2 and need their own amendment.

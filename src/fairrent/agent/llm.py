@@ -1,7 +1,8 @@
 """LLMClient: the only place LLM calls happen (ADR-0007, SPEC section 12).
 
 The call gate: budget (RPM and daily cap) on every attempt, 429 retry with bounded backoff,
-error scrubbing, attempt counting. Structured output, token accounting and pricing come later.
+error scrubbing, attempt counting, reply-content normalisation and token totals. Structured
+output and pricing come later.
 Library-level retries are turned off in the backends so every real attempt goes through the gate.
 The backend is injected, so tests and --replay never touch the network or LangChain.
 One client per run: the backoff total and the deadline are per run (SPEC section 12).
@@ -25,6 +26,61 @@ from fairrent.redact import Redactor, normalise_secret
 
 Backend = Callable[[str], str]
 CALL_TIMEOUT_S = 30
+MAX_REPORTED_TOKENS = 10**9  # a larger count is not believed (also keeps the totals printable)
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+
+
+def normalise_content(content: Any) -> str:
+    """The text of a provider reply (SPEC 12, DECISION K11): a string, or the `text` of every
+    `type: text` part joined in order. Other parts (thinking, images) and every `extras` or
+    signature field are dropped here, so they can never reach a log or a recording."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    texts: list[str] = []
+    for part in content:
+        if isinstance(part, str):
+            texts.append(part)
+        elif isinstance(part, dict) and part.get("type") == "text":
+            text = part.get("text")
+            if isinstance(text, str):
+                texts.append(text)
+    return "".join(texts)
+
+
+def read_usage(reply: Any) -> Usage | None:
+    """Token counts from `usage_metadata`, or None unless all three are non-negative integers."""
+    raw = getattr(reply, "usage_metadata", None)
+    if not isinstance(raw, dict):
+        return None
+    found: list[int] = []
+    for key in ("input_tokens", "output_tokens", "total_tokens"):
+        value = raw.get(key)
+        if type(value) is not int or not 0 <= value <= MAX_REPORTED_TOKENS:
+            return None
+        found.append(value)
+    return Usage(found[0], found[1], found[2])
+
+
+class LangChainBackend:
+    """Calls a LangChain chat model; returns clean text and keeps the call's `last_usage`."""
+
+    def __init__(self, chat: Any) -> None:
+        self._chat = chat
+        self.last_usage: Usage | None = None
+
+    def __call__(self, prompt: str) -> str:
+        self.last_usage = None
+        reply = self._chat.invoke(prompt)
+        self.last_usage = read_usage(reply)
+        return normalise_content(reply.content)
 
 
 class MissingRecording(Exception):
@@ -140,6 +196,18 @@ class LLMClient:
         self.calls = 0  # attempts made through this client (replayed or live)
         self.live_calls = 0  # attempts that were metered, so possibly real model calls
         self.backoff_spent_s = 0.0
+        self.tokens_in = 0  # from the provider's own usage report; replayed calls add nothing
+        self.tokens_out = 0
+        self.tokens_total = 0
+        self.calls_with_usage = 0  # calls that reported usage (calls minus this = not reported)
+
+    def _add_usage(self) -> None:
+        usage = getattr(self._backend, "last_usage", None)
+        if isinstance(usage, Usage):
+            self.tokens_in += usage.input_tokens
+            self.tokens_out += usage.output_tokens
+            self.tokens_total += usage.total_tokens
+            self.calls_with_usage += 1
 
     def _classified(self, exc: Exception) -> Classification:
         try:
@@ -171,7 +239,9 @@ class LLMClient:
                 self.live_calls += 1
             self.calls += 1
             try:
-                return self._backend(prompt)
+                text = self._backend(prompt)
+                self._add_usage()
+                return text
             except MissingRecording:
                 raise  # a replay gap is not an LLM failure; the runner reports it
             except Exception as exc:  # noqa: BLE001
@@ -222,7 +292,7 @@ def make_langchain_backend(
             chat = module.ChatGoogleGenerativeAI(
                 model=model,
                 google_api_key=normalise_secret(env["GEMINI_API_KEY"]),
-                temperature=0,
+                # no temperature: Gemini models with fixed sampling ignore it and warn (K11)
                 max_retries=0,
                 timeout=CALL_TIMEOUT_S,
             )
@@ -251,11 +321,7 @@ def make_langchain_backend(
     if failure is not None:
         raise failure
 
-    def backend(prompt: str) -> str:
-        reply = chat.invoke(prompt)
-        return str(reply.content)
-
-    return backend
+    return LangChainBackend(chat)
 
 
 def client_from_config(

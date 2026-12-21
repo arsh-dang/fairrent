@@ -3,10 +3,10 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
-- 2026-12-21: FairRent ("is this rent fair?", formerly CompSight). Docs complete for v1 (SPEC, ARCHITECTURE, ADRs 0001-0007). Code so far (197 offline tests): `config.py` (startup guards), `agent/llm.py` now has 429 retry/backoff; `redact.py` (AC-26), `agent/budget.py` (12 RPM + 480/day per model, Pacific reset, file-locked), `agent/llm.py` (call gate; LangChain backend UNVERIFIED), `agent/replay.py`, `evals/run_evals.py` + `evals/tasks.json` (replay default, `--live` explicit), `scripts/list_models.py`. No config, API, loaders, tools or graph yet.
+- 2026-12-21: FairRent ("is this rent fair?", formerly CompSight). Docs for v1 complete (SPEC, ARCHITECTURE, ADRs 0001-0007). 244 offline tests. Built: `redact.py`, `config.py` (startup guards), `agent/llm.py` (429 backoff; LangChain backend UNVERIFIED), `agent/budget.py`, `agent/replay.py`, `evals/` (31 tasks, replay default), `scripts/list_models.py`, `migrate.py` + `migrations/001-002` (roles loader/tools/api, `rent` + `checkpoints` schemas, two rent tables; tests run a throwaway local Postgres on a unix socket, skipped if initdb is missing, `REQUIRE_PG=1` makes that a failure). Not built: graph, MCP tools, adapters, loaders, API, runtime `db.py`, tracing.
 - 2026-12-21: Model plan (user, AI Studio, ADR-0007): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional 3.8 Flash (5 RPM, 20 RPD). Limits change and are per project. Exact IDs (from `models.list`, 2026-12-21): default `gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`. `MODEL_NAME` stays a required setting with no built-in default; the user sets it in `.env`.
-- 2026-12-21: Licences verified by the user (see Decisions). Fields, bedroom/dwelling-type categories and Victoria granularity still unknown until files are in data/raw/ (user downloads one per source). No data loaded.
-- 2026-12-21: Harness hardened: `.env`/`.envrc` Bash guard fails closed (tests in tests/test_hooks_and_settings.py), force-push and destructive psql denied, ruff hook no longer swallows failures, Stop hook fails on pytest exit 5. 97 tests.
+- 2026-12-21: Licences verified by the user (see Decisions). User says both files are in data/raw/, but that folder did not exist in the repo when checked (no data/ dir at all): not inspected yet; no adapters until the user has seen the inspection report. No data loaded.
+- 2026-12-21: Harness hardened: `.env`/`.envrc` Bash guard fails closed (tests in tests/test_hooks_and_settings.py), force-push and destructive psql denied, ruff hook no longer swallows failures, Stop hook fails on pytest exit 5.
 
 ## Decisions made
 FINAL, decided by the user 2026-12-21 (they were decided twice before and got lost). Do not re-ask; do not move back to Open questions.
@@ -29,17 +29,17 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 ## Open questions
 - Exact dataset page URLs for ADR-0006 (user to paste); fields, bedroom/dwelling-type categories, Victorian granularity, NSW cadence: inspect the files in data/raw/ once downloaded.
 - Build tasks from the 2026-12-21 decisions: decision-advisor + ADR when building the API (auth); SPEC/ADR for Langfuse retention and spend caps; indicative-range eval for median-only data.
-- Thresholds 20 and 8 are provisional. SPEC now has `indicative_range` = median ±5% (AC-33, eval E31); the ±5% width is my assumption, user to confirm.
+- PENDING USER CHOICE (decision-advisor brief shown 2026-12-21, options A-D, recommends B): indicative range for median data = min-max of moving annual medians across the suburb and adjacent suburbs (same type and bedroom key, not suppressed, same period; <2 neighbours = no range; fixed label), plus asking-vs-median %. User also rejected a fixed ±5%; SPEC 5.3/AC-33/E31 still say ±5% until ADR-0008 is written. `band` verdict and nearby 5% rule also use fixed percentages: needs the user's call.
+- Thresholds 20 and 8 are provisional.
 - Bond lodgements vs asking rents gap; sources for suburb-to-postcode map and adjacency tables.
+- DB follow-ups: `checkpoints.runs` table and a test running langgraph `setup()` as `fairrent_api` (autocommit) when the API is built; deferred schema columns/checks until files are seen (source_period format, quarter-end period_end, area_kind vocabulary, integer rents, window length); loader must reject-and-count bad rows before INSERT; set `REQUIRE_PG=1` in CI.
 - Unverified: Langfuse `mask` signature; Anthropic/Ollama 429 formats and usage reporting.
 
 ## Next steps
-1. User: set `MODEL_NAME=gemini-3.5-flash-lite` in `.env`; download one file per source into data/raw/.
-2. Wire redaction into real sinks; pricing-table guard (needs user prices); pass the run deadline to `client_from_config`; `parse()`/structured output + usage in LLMClient.
-3. Postgres schema, DB roles (loader write, tools SELECT-only), checkpoint schema.
-4. Synthetic fixtures + adapter contract tests; NSW adapter and loader; first tool via add-mcp-tool.
-5. LLMClient, then graph nodes; Victoria adapter later.
-6. Add dependency audit to CI; langgraph-checkpoint-postgres and langfuse deps.
+1. User: set `MODEL_NAME=gemini-3.5-flash-lite` in the env file; put the two source files in data/raw/ (gitignored) and tell me; choose the indicative-range option (A-D).
+2. Then: inspect the files read-only and report; ADR-0008 + SPEC/eval updates for the range; fixtures + adapter contract tests; NSW adapter and loader; first MCP tool.
+3. Later: runtime `db.py` pool, MCP server, graph nodes, API (decision-advisor + ADR for auth first), tracing, purge job, spend caps.
+4. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output and usage in LLMClient; wire redaction into real sinks; dependency audit in CI; langgraph-checkpoint-postgres and langfuse deps.
 
 ## Gotchas learned
 - 2026-12-20: Edits to `.claude/settings.json` were blocked by the permission check even when the user asked; do not retry via another tool, tell the user.
@@ -51,5 +51,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - 2026-12-20: Official government pages return 403 to automated fetch; do not work around it, ask the user.
 - 2026-12-20: record-decision is user-invoked only; steps were followed manually only when the user asked to apply and log.
 - 2026-12-20: Review fixes that mattered: tool params for the retry ladder; medians need `bedrooms_key`; windows end at data_as_of; band from IQR for record data.
-- 2026-12-20: Stop hook pytest exits 5 with no tests (mapped to pass); `.gitignore` has `*.csv`, fixtures need `!tests/fixtures/**/*.csv`.
+- 2026-12-21: Stop hook now FAILS on pytest exit 5 (CLAUDE.md gotcha line still says it passes; user to update). `.gitignore` has `*.csv`, fixtures need `!tests/fixtures/**/*.csv`.
+- 2026-12-21: The env-file Bash guard blocks any command whose TEXT contains the dot-env string, even in a heredoc or commit message; write it as "the env file" or use the Edit tool.
+- 2026-12-21: `fairrent_api` keeps `search_path = checkpoints, pg_catalog` on purpose (langgraph creates tables unqualified); pg_catalog-first would make CREATE TABLE land in pg_catalog. A non-owner GRANT may only warn, so test the effect, not an error. Raise errors outside `except` blocks (`from None` still leaves `__context__`).
 - 2026-12-20: `/model` with pasted text as args fails; pass only the model name.

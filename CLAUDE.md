@@ -19,7 +19,7 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 - Failing test before implementation. No network in tests; mock HTTP.
 - Typed everywhere (mypy strict). SQL is parameterised, never f-strings.
 - MCP tools: validate inputs, return structured errors, never print to stdout (stdio transport).
-- Every tool result states `basis` (record|median). Never derive percentiles or ranges from medians.
+- Every tool result states `basis` (record|median). Never present a percentile from median-only data. Indicative ranges must be labelled as median-based and come from data, never from a fixed percentage.
 - Agent graph pauses for human approval before any report is final. Never bypass.
 - Secrets only in .env (gitignored). Never log or echo them (incl. GEMINI_API_KEY).
 - LLM calls only via agent/llm.py (ADR-0007). LLM never computes numbers; maths is SQL/Python. Free-tier model = synthetic input only.
@@ -44,7 +44,7 @@ Not for style, naming or routine refactors.
 - Stop hook runs pytest; exit code 5 (no tests collected) is treated as pass.
 - Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents; do not read it another way.
 - Hooks live in .claude/settings.json; put must-always rules there, not here.
-- Rental data is public but messy and licences are unverified: no source loads until I confirm its licence (ADR-0006).
+- Rental data is public but messy and licences verified 2026-12-21 (see ADR-0006); any new source loads only after I confirm its licence.
 
 ## Pointers
 - docs/PROJECT_MEMORY.md: status, decisions, open questions, next steps

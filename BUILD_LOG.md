@@ -2,6 +2,13 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-21: Build step 2: Postgres schema, roles, checkpoint schema
+- migrations/001 (roles loader/tools/api, schemas rent/checkpoints/migrations, PUBLIC revokes, search paths, tools time limits, large-object write route closed) and 002 (nsw_bond_lodgements, vic_rent_medians). src/fairrent/migrate.py = admin-only runner (checksums on bytes, ordering and symlink rules, advisory lock, SCRAM verifiers, roles NOLOGIN until password set).
+- Tests (tests/test_db.py, 47) run a private throwaway Postgres (initdb, unix socket, no TCP); the user's own server is never touched. 244 tests total. Mutation-checked: 21 mutations caught; found and fixed 2 real test gaps.
+- Reviews (security, data, architecture) applied: role re-hardening and membership refusal, verifier exposure (no cause or context, statement logging off for a superuser admin), runner rules, migrate.py split from future runtime db.py, outsider fixture, REQUIRE_PG, extra columns (bedrooms_is_cap, source_updated, vic source_period, 'all' dwelling), text length limits.
+- One reviewer suggestion rejected: pg_catalog-first search_path for the API role (breaks langgraph's unqualified CREATE TABLE).
+- Not done: data inspection (data/raw/ not found), range ADR (waiting for the user's choice), checkpoints.runs and langgraph setup() test, deferred schema checks until real files are seen. CLAUDE.md gotcha about Stop hook exit 5 is stale (user to update).
+
 ## 2026-12-21: Build step 1: LLMClient 429 backoff + config.py
 - Tests first (red), then code; mutation-checked 8 guards (all caught). 197 tests.
 - Retry: 3 attempts, 2s*2^(n-1)*jitter[0.5,1], hint floor, 30s total cap, run deadline checked before each attempt and before sleeping, every attempt metered, daily provider quota fails fast, fixed-string messages. Classifier is a shared heuristic, UNVERIFIED on real bodies.

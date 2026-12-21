@@ -1,6 +1,6 @@
 # Architecture
 
-Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: design only, no code yet. Product: FairRent, "is this rent fair?" (formerly CompSight).
+Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations); graph, tools, adapters and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
 
 ## Overview
 
@@ -22,7 +22,8 @@ src/fairrent/
     vic_rental_report.py   median basis, by suburb
     data/              static adjacency and suburb->postcode tables
   loaders/             one per source, own DB role; nsw_bond.py, vic_rental_report.py
-  migrations/          schema for rent tables and roles; separate schema for checkpoints
+  (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
+  migrate.py           admin migration runner; db.py (runtime pool) comes with the API
   mcp/
     server.py          FastMCP app, tool registration
     errors.py          structured error results

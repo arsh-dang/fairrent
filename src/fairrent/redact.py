@@ -34,6 +34,9 @@ SECRET_ENV_VARS = (
     "ANTHROPIC_API_KEY",
     "LANGFUSE_PUBLIC_KEY",
     "LANGFUSE_SECRET_KEY",
+    "FAIRRENT_LOADER_PASSWORD",
+    "FAIRRENT_TOOLS_PASSWORD",
+    "FAIRRENT_API_PASSWORD",
 )
 
 # Settings that must not be on (SPEC section 12). config.py calls forbidden_debug_settings().

@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import os
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -331,9 +332,11 @@ def test_cli_import_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str
     path = write(tmp_path, wide_book())
     config = tmp_path / "s.toml"
     text = Path("config/sources.toml").read_text()
+    approved = re.search(r"expected_sheets = \[[^\]]*\]", text)
+    assert approved is not None  # the real config lists the approved sheets (DECISION K3)
     config.write_text(
         text.replace(
-            "expected_sheets = []",
+            approved.group(0),
             'expected_sheets = ["1 bedroom flat", "3 bedroom house", "All properties"]',
         )
     )
@@ -535,3 +538,19 @@ def test_filing_errors_become_a_clean_fetch_error(
         run.import_file(vic(), store, write(tmp_path, wide_book()), TODAY)
     assert "secret" not in str(caught.value)
     assert not list((store.root / "quarantine").glob(".incoming-*"))
+
+
+def test_the_real_config_lists_the_seven_approved_sheets() -> None:
+    from fairrent.fetch import sources as src
+
+    cfg = src.load_sources(Path("config/sources.toml"))["vic_moving_annual"]
+    assert set(cfg.expected_sheets) == {
+        "1 bedroom flat",
+        "2 bedroom flat",
+        "3 bedroom flat",
+        "2 bedroom house",
+        "3 bedroom house",
+        "4 bedroom house",
+        "All properties",
+    }
+    assert not any("town" in name.lower() for name in cfg.expected_sheets)  # no townhouse sheet

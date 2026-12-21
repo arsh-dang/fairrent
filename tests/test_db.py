@@ -35,8 +35,8 @@ def digest(text: str) -> str:
 
 NSW = (
     "INSERT INTO rent.nsw_bond_lodgements (lodgement_month, postcode, dwelling_type, bedrooms, "
-    "weekly_rent_aud, source, licence, source_period, row_hash, dup_seq) "
-    "VALUES (%s, %s, %s, %s, %s, 'nsw', 'CC BY 4.0', '2026-06', %s, %s)"
+    "weekly_rent_aud, source, licence, source_period, row_hash, dup_seq, dwelling_code_raw) "
+    "VALUES (%s, %s, %s, %s, %s, 'nsw', 'CC BY 4.0', '2026-06', %s, %s, %s)"
 )
 VIC = (
     "INSERT INTO rent.vic_rent_medians (state, area_name, area_kind, period_end, dwelling_type, "
@@ -48,9 +48,11 @@ VIC = (
 def nsw_row(**over: Any) -> tuple[Any, ...]:
     row = {
         "month": "2026-06-01", "postcode": "2300", "dwelling": "house", "bedrooms": 3,
-        "rent": 550, "hash": digest("a"), "seq": 1,
+        "rent": 550, "hash": digest("a"), "seq": 1, "code": None,
     }  # fmt: skip
     row.update(over)
+    if row["code"] is None:  # the matching raw code, unless a test sets one on purpose
+        row["code"] = {"house": "H", "unit": "F", "other": "O"}.get(row["dwelling"], "H")
     return tuple(row.values())
 
 
@@ -63,7 +65,11 @@ def test_migrations_apply_once_and_are_idempotent(socket_dir: Path, migrated: Pa
         versions = [
             r[0] for r in admin.execute("SELECT version FROM migrations.applied ORDER BY 1")
         ]
-    assert versions == ["001_roles_and_schemas", "002_rent_tables"]
+    assert versions == [
+        "001_roles_and_schemas",
+        "002_rent_tables",
+        "003_nsw_dwelling_code_raw",
+    ]
 
 
 def test_a_changed_applied_migration_is_refused_and_new_ones_apply(
@@ -73,13 +79,13 @@ def test_a_changed_applied_migration_is_refused_and_new_ones_apply(
     shutil.copytree(MIGRATIONS_DIR, copy)
     with connect(migrated, "admin") as admin:
         assert apply_migrations(admin, ENV, copy) == []
-        (copy / "003_note.sql").write_text("COMMENT ON SCHEMA rent IS 'rent data';\n")
-        assert apply_migrations(admin, ENV, copy) == ["003_note"]
+        (copy / "099_note.sql").write_text("COMMENT ON SCHEMA rent IS 'rent data';\n")
+        assert apply_migrations(admin, ENV, copy) == ["099_note"]
         assert apply_migrations(admin, ENV, copy) == []
         (copy / "001_roles_and_schemas.sql").write_text("SELECT 1;\n")
         with pytest.raises(MigrationError, match="001_roles_and_schemas.sql.*changed"):
             apply_migrations(admin, ENV, copy)
-        admin.execute("DELETE FROM migrations.applied WHERE version = '003_note'")
+        admin.execute("DELETE FROM migrations.applied WHERE version = '099_note'")
 
 
 def test_failed_migration_rolls_back_and_is_not_recorded(migrated: Path, tmp_path: Path) -> None:
@@ -379,10 +385,10 @@ def test_runner_rules_on_migration_files(migrated: Path, tmp_path: Path) -> None
     assert "sorts before" in run(lambda d: (d / "000_early.sql").write_text("SELECT 1;\n"))
     assert "duplicate number" in run(lambda d: (d / "002_other.sql").write_text("SELECT 1;\n"))
     assert "NNN_name" in run(lambda d: (d / "notes.sql").write_text("SELECT 1;\n"))
-    assert "NNN_name" in run(lambda d: (d / "003_Bad-Name.sql").write_text("SELECT 1;\n"))
+    assert "NNN_name" in run(lambda d: (d / "099_Bad-Name.sql").write_text("SELECT 1;\n"))
     for text in ("COMMIT;", "begin;", "SET ROLE admin;", "  rollback ;", "RESET ROLE;"):
         assert "transactions or switch roles" in run(
-            lambda d, t=text: (d / "003_x.sql").write_text(f"SELECT 1;\n{t}\n")  # type: ignore[misc]
+            lambda d, t=text: (d / "099_x.sql").write_text(f"SELECT 1;\n{t}\n")  # type: ignore[misc]
         )
 
     def make_link(d: Path) -> None:
@@ -607,3 +613,45 @@ def test_text_columns_have_sane_limits(clean: Path) -> None:
             with pytest.raises(errors.CheckViolation):
                 loader.execute(VIC, (name, 3, 430, False))
         loader.execute(VIC, ("O'Connor-St Kilda", 3, 430, False))
+
+
+def test_raw_dwelling_code_must_agree_with_the_mapping(clean: Path) -> None:
+    with connect(clean, "fairrent_loader") as loader:
+        loader.execute(NSW, nsw_row(dwelling="house", code="T", hash=digest("t")))  # T -> house
+        for bad in (
+            {"dwelling": "unit", "code": "H"},  # wrong pair
+            {"dwelling": "house", "code": "F"},
+            {"code": "U"},  # not a stored code
+            {"code": "h"},
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                loader.execute(NSW, nsw_row(hash=digest("x"), **bad))
+
+
+def test_migration_003_refuses_a_table_that_already_has_rows(
+    socket_dir: Path, tmp_path: Path
+) -> None:
+    """The raw code cannot be recovered from the mapped value, so existing rows block it."""
+    name = "fairrent_t003"
+    with connect(socket_dir, "admin", "postgres") as admin:
+        admin.execute(f'CREATE DATABASE "{name}"')  # noqa: S608
+    try:
+        upto = tmp_path / "migrations"
+        shutil.copytree(MIGRATIONS_DIR, upto)
+        (upto / "003_nsw_dwelling_code_raw.sql").rename(tmp_path / "held.sql")
+        with connect(socket_dir, "admin", name) as admin:
+            apply_migrations(admin, ENV, upto)
+            admin.execute(
+                "INSERT INTO rent.nsw_bond_lodgements (lodgement_month, postcode, dwelling_type, "
+                "bedrooms, weekly_rent_aud, source, licence, source_period, row_hash, dup_seq) "
+                "VALUES ('2026-06-01', '2300', 'house', 3, 550, 'nsw', 'x', '2026-06', %s, 1)",
+                (digest("old"),),
+            )
+            shutil.copy(MIGRATIONS_DIR / "003_nsw_dwelling_code_raw.sql", upto)
+            with pytest.raises(psycopg.errors.RaiseException, match="not empty"):
+                apply_migrations(admin, ENV, upto)
+            admin.execute("DELETE FROM rent.nsw_bond_lodgements")
+            assert apply_migrations(admin, ENV, upto) == ["003_nsw_dwelling_code_raw"]
+    finally:
+        with connect(socket_dir, "admin", "postgres") as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{name}"')  # noqa: S608

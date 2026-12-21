@@ -100,7 +100,12 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Decision I (user): Victoria becomes `mode = "manual"`; `fairrent import` added; median-source checks and all-sheet learning report added. Recorded in ADR-0008 Amendment C.
 
 ## 2026-12-21: NSW loader and MCP data tools (decision J steps 2 and 3)
-- Step 2 (e3d86a0): NSW loader into Postgres (SPEC 9.2). `U` markers are unknown, not rejects (decision A), capped at 10% in the loader (fetch keeps 25% on rent only, so fetch can accept a file the loader refuses: fails closed); the manifest entry records `load` counts. Real Nov 2026 file: 23,722 loadable, 32 bad, 610 unknown. T (terrace/townhouse) maps to house: TO CONFIRM.
+- Step 2 (e3d86a0): NSW loader into Postgres (SPEC 9.2). `U` markers are unknown, not rejects (decision A), capped at 10% in the loader (fetch keeps 25% on rent only, so fetch can accept a file the loader refuses: fails closed); the manifest entry records `load` counts. Real Nov 2026 file: 23,722 loadable, 32 bad, 610 unknown. T (terrace/townhouse) maps to house (confirmed by DECISION K1, 2026-12-21; raw code stored, ADR-0010).
 - Step 3: `adapters/nsw_bond.py` and `mcp/server.py` (rent_stats, compare_rent, nearby_areas; SPEC 5.6, AC-53..57). Postcode input only, coverage derived from loaded data, adjacency file ships empty (no source supplied). Shared `dbconfig.py` for loader and tools.
 - Four reviewers. Applied: remote DB hosts accept only `verify-full` (require/verify-ca do not check the host name); at most 4 concurrent lookups; metadata from the newest file only (index-served, no table scan); `months_present` and a note when the window has gaps; band uses the whole-dollar range shown; FastMCP's own missing/unknown-argument errors converted to structured `INVALID_INPUT` without echoing values (they echoed input values); `rent_stats` and `compare_rent` split with a basis-independent `asking_vs_median`; import-boundary tests (mcp never imports cli, fetch, agent, loaders).
 - Deferred: RentAdapter protocol and registry (second adapter), pooling and nearby (adjacency data), launcher must pass a minimal environment (libpq reads `PG*`).
+
+## 2026-12-21: DECISION K1 and K3 built
+- K1 (ADR-0010, decision-advisor brief: option A, high confidence): migration 003 adds `dwelling_code_raw` and a pair CHECK; `row_hash` hashes the raw code; the migration refuses a non-empty table. Four reviewers; applied SPEC dup_seq/hash wording, AC-58, report caveat that `house` includes T.
+- K3: Victoria `expected_sheets` approved and set; the Jun 2026 file released through `fairrent import` (1,022 rows, 0 rejected).
+- K2 (ABS geography) paused for the user: licence reading and a missing POA-to-SAL 2021 correspondence. Nothing downloaded.

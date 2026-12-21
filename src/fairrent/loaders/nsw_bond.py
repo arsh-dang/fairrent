@@ -30,7 +30,8 @@ log = logging.getLogger("fairrent.loader")
 
 REQUIRED_COLUMNS = ("Lodgement Date", "Postcode", "Dwelling Type", "Bedrooms", "Weekly Rent")
 # The file's Definitions sheet: F flat/unit, H house, T terrace/townhouse/semi-detached,
-# O other (may include rooms and garages), U unknown. T -> house is TO CONFIRM with the user.
+# O other (may include rooms and garages), U unknown.
+# T -> house (DECISION K1). The raw code is stored too, so a re-map needs no reload.
 DWELLING = {"F": "unit", "H": "house", "T": "house", "O": "other"}
 REJECT_PERCENT = 5
 UNKNOWN_PERCENT = 10  # unknown rows are dropped data: a jump from ~2.5% is worth stopping for
@@ -39,9 +40,10 @@ POSTCODE_RANGE = (2000, 2999)
 BEDROOM_RANGE = (0, 10)
 LOADER_ROLE = "fairrent_loader"
 INSERT = (
-    "INSERT INTO rent.nsw_bond_lodgements (lodgement_month, postcode, dwelling_type, bedrooms, "
-    "bedrooms_is_cap, weekly_rent_aud, source, licence, source_period, row_hash, dup_seq) "
-    "VALUES (%s, %s, %s, %s, false, %s, %s, %s, %s, %s, %s)"
+    "INSERT INTO rent.nsw_bond_lodgements (lodgement_month, postcode, dwelling_type, "
+    "dwelling_code_raw, bedrooms, bedrooms_is_cap, weekly_rent_aud, source, licence, "
+    "source_period, row_hash, dup_seq) "
+    "VALUES (%s, %s, %s, %s, %s, false, %s, %s, %s, %s, %s, %s)"
 )
 
 
@@ -54,6 +56,7 @@ class Row:
     lodgement_month: date
     postcode: str
     dwelling_type: str
+    dwelling_code_raw: str
     bedrooms: int
     weekly_rent: Decimal
     row_hash: str
@@ -122,11 +125,12 @@ def _clean_row(
         return None, "postcode", ""
     code, beds, rent_cell = cells["Dwelling Type"], cells["Bedrooms"], cells["Weekly Rent"]
     unknown_columns: list[str] = []
-    dwelling = None
+    dwelling = raw = None
     if _is_unknown(code, unknown):
         unknown_columns.append("dwelling")
     else:
-        dwelling = DWELLING.get(code.strip()) if isinstance(code, str) else None
+        raw = code.strip() if isinstance(code, str) else None
+        dwelling = DWELLING.get(raw) if raw is not None else None
         if dwelling is None:
             return None, "dwelling", ""
     bedrooms = None
@@ -143,13 +147,14 @@ def _clean_row(
         return None, "rent", ""
     if unknown_columns:
         return None, "", "unknown_" + unknown_columns[0]
-    assert dwelling is not None and bedrooms is not None  # noqa: S101 - narrowed by the checks
+    assert dwelling is not None and raw is not None and bedrooms is not None  # noqa: S101
     text = str(rent_cell).strip().replace("$", "").replace(",", "")
     rent = Decimal(text).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    # The hash uses the RAW code, so re-mapping dwelling_type never changes identity or dup_seq.
     digest = hashlib.sha256(
-        f"{lodged.isoformat()}|{postcode:04d}|{dwelling}|{bedrooms}|{rent}|{period}".encode()
+        f"{lodged.isoformat()}|{postcode:04d}|{raw}|{bedrooms}|{rent}|{period}".encode()
     ).hexdigest()
-    return Row(lodged, f"{postcode:04d}", dwelling, bedrooms, rent, digest, 1), "", ""
+    return Row(lodged, f"{postcode:04d}", dwelling, raw, bedrooms, rent, digest, 1), "", ""
 
 
 def parse(path: Path, source: Source, period: str) -> Parsed:
@@ -208,8 +213,8 @@ def parse(path: Path, source: Source, period: str) -> Parsed:
 
 def _with_seq(row: Row, seq: int) -> Row:
     return Row(
-        row.lodgement_month, row.postcode, row.dwelling_type, row.bedrooms, row.weekly_rent,
-        row.row_hash, seq,
+        row.lodgement_month, row.postcode, row.dwelling_type, row.dwelling_code_raw, row.bedrooms,
+        row.weekly_rent, row.row_hash, seq,
     )  # fmt: skip
 
 
@@ -231,8 +236,8 @@ def check_reject_rate(*, total: int, rejected: int, valid: int, unknown: int = 0
 def load_rows(conn: psycopg.Connection[Any], source: Source, period: str, parsed: Parsed) -> int:
     """Replace one period in one transaction. Returns the number of rows inserted."""
     params = [
-        (r.lodgement_month, r.postcode, r.dwelling_type, r.bedrooms, r.weekly_rent, source.name,
-         source.licence, period, r.row_hash, r.dup_seq)
+        (r.lodgement_month, r.postcode, r.dwelling_type, r.dwelling_code_raw, r.bedrooms,
+         r.weekly_rent, source.name, source.licence, period, r.row_hash, r.dup_seq)
         for r in parsed.rows
     ]  # fmt: skip
     failed = False

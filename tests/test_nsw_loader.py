@@ -625,3 +625,37 @@ def test_cli_load_without_db_settings_is_a_config_error(
          "--data-dir", str(tmp_path)]
     )  # fmt: skip
     assert code == 2
+
+
+def test_the_raw_code_is_stored_and_t_maps_to_house(clean: Path, tmp_path: Path) -> None:
+    rows = [good(dwelling=c) for c in ("F", "H", "T", "O")] * 6
+    assert load(clean, write(tmp_path, rows)) == 24
+    with connect(clean, "admin") as admin:
+        got = set(
+            admin.execute(
+                "SELECT dwelling_code_raw, dwelling_type FROM rent.nsw_bond_lodgements"
+            ).fetchall()
+        )
+    assert got == {("F", "unit"), ("H", "house"), ("T", "house"), ("O", "other")}
+
+
+def test_the_hash_uses_the_raw_code_so_h_and_t_are_distinct_rows(tmp_path: Path) -> None:
+    parsed = nsw_bond.parse(
+        write(tmp_path, [good(dwelling="H"), good(dwelling="T")]), source(), PERIOD
+    )
+    h, t = parsed.rows
+    assert h.dwelling_type == t.dwelling_type == "house"
+    assert h.row_hash != t.row_hash and (h.dup_seq, t.dup_seq) == (1, 1)
+
+
+def test_the_loader_mapping_matches_the_database_constraint(clean: Path) -> None:
+    with connect(clean, "admin") as admin:
+        row = admin.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conname = 'nsw_bond_dwelling_map'"
+        ).fetchone()
+    assert row is not None
+    for code, kind in nsw_bond.DWELLING.items():
+        pair = f"(dwelling_code_raw = '{code}'::text) AND (dwelling_type = '{kind}'::text)"
+        assert pair in row[0]
+    assert row[0].count("dwelling_code_raw = ") == len(nsw_bond.DWELLING)

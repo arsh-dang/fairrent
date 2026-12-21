@@ -57,10 +57,19 @@ verified_by_user = "2026-12-21"
 # vic_moving_annual --file PATH`. `fetch` skips it (exit 0).
 mode = "manual"
 # One sheet per property type and bedroom count; row 2 holds the period labels, row 3 alternates
-# Count and Median; "-" marks a suppressed pair. Learning mode (file held for review) until the
-# user approves expected_sheets.
+# Count and Median; "-" marks a suppressed pair. With expected_sheets empty the importer runs
+# in learning mode (file held for review); the user approved the sheets below (DECISION K3).
 layout = "wide_medians"
 header_row = 2
 subheader_row = 3
-expected_sheets = []
+# Approved by the user 2026-12-21 (DECISION K3). Victoria has no townhouse category.
+expected_sheets = [
+  "1 bedroom flat",
+  "2 bedroom flat",
+  "3 bedroom flat",
+  "2 bedroom house",
+  "3 bedroom house",
+  "4 bedroom house",
+  "All properties",
+]
 rent_unknown_values = ["-"]

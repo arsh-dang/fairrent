@@ -51,12 +51,14 @@ def add(
             digest = hashlib.sha256(f"{next(_seq)}".encode()).hexdigest()
             conn.execute(
                 "INSERT INTO rent.nsw_bond_lodgements (lodgement_month, postcode, dwelling_type, "
-                "bedrooms, weekly_rent_aud, source, licence, source_period, source_updated, "
-                "row_hash, dup_seq) VALUES (%s,%s,%s,%s,%s,'nsw_bonds','CC BY 4.0',%s,%s,%s,1)",
+                "dwelling_code_raw, bedrooms, weekly_rent_aud, source, licence, source_period, "
+                "source_updated, row_hash, dup_seq) "
+                "VALUES (%s,%s,%s,%s,%s,%s,'nsw_bonds','CC BY 4.0',%s,%s,%s,1)",
                 (
                     month,
                     postcode,
                     dwelling,
+                    {"house": "H", "unit": "F", "other": "O"}[dwelling],
                     bedrooms,
                     rent,
                     month.strftime("%Y-%m"),

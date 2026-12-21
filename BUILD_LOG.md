@@ -2,6 +2,14 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-21: Build step 1: LLMClient 429 backoff + config.py
+- Tests first (red), then code; mutation-checked 8 guards (all caught). 197 tests.
+- Retry: 3 attempts, 2s*2^(n-1)*jitter[0.5,1], hint floor, 30s total cap, run deadline checked before each attempt and before sleeping, every attempt metered, daily provider quota fails fast, fixed-string messages. Classifier is a shared heuristic, UNVERIFIED on real bodies.
+- config.py: strict booleans, tier pairs, loopback Ollama (userinfo/backslash/space rejected, normalised URL passed to the backend), OLLAMA_HOST conflict, https + cloud-host Langfuse (custom needs LANGFUSE_ALLOW_CUSTOM_HOST=true; host names UNVERIFIED), debug/tracing refused, no values echoed.
+- Security review fixes: Langfuse host check (replaces the removed loopback rule), deadline in client_from_config, Ollama URL parsing, huge retry hint. Skipped: prompt-echo misclassification (fails safe).
+- Spec review fixes: licence text, indicative_range wording in the failure table, ADR-0005 auth amendment, AC-34 spend caps, AC-35 30-day purge, pricing-table check marked DEFERRED.
+- Not changed, needs the user: CLAUDE.md line "Never derive percentiles or ranges from medians" and CLAUDE.md "licences are unverified" now disagree with the decisions; run-agent-evals skill wording too.
+
 ## 2026-12-21: User decisions recorded (licences, API auth, Langfuse, spend, median range, hardening)
 - Written to docs/PROJECT_MEMORY.md "Decisions made" first, because they had been decided twice before and lost. User asked for a retro on why: `retro` is user-invoked, so the user runs `/retro` after this session.
 - ADR-0006 amended: both licences verified by the user (NSW CC BY 4.0 via nsw.gov.au notice; Victoria only from the DataVic dataset, never dffh.vic.gov.au). Exact dataset page URLs not yet given; not guessed.

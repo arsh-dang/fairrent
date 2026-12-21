@@ -10,14 +10,14 @@ Formerly named CompSight (sales comparables). The repository directory is still 
 
 **Status:** design only. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
 
-## Data (v1, licences to be verified before loading)
+## Data (v1; both licences verified by the project owner, 2026-12-21)
 
 | State | Source | Basis | Start region |
 |---|---|---|---|
 | NSW | Fair Trading rental bond lodgements | record, by postcode | Newcastle, Lake Macquarie |
-| VIC | Homes Victoria Rental Report | moving annual median | Greater Geelong |
+| VIC | DataVic "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria) | moving annual median | Greater Geelong |
 
-Medians cannot give a percentile or spread, so reports for median data omit them and say why. Licence terms are stated by the project owner and not yet verified (ADR-0006). Raw data files are never committed. Reports are general information, not advice.
+Medians cannot give a percentile or spread, so reports for median data show a labelled indicative range (median ±5%, "based on suburb moving annual median, not individual leases") and say why there is no percentile. Both sources are CC BY 4.0 (ADR-0006); NSW attribution: "© State of New South Wales. For current information go to www.nsw.gov.au." Raw data files are never committed. Reports are general information, not advice.
 
 ## LLM provider and data note (read before using real input)
 

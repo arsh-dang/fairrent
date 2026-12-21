@@ -139,7 +139,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str], run_task: RunTask | No
         "mode": mode,
         "tasks_run": len(results),
         "tasks_total": len(tasks),
-        "completions": client.calls,
+        "attempts": client.calls,
         "live_calls": client.live_calls,
         "results": results,
     }

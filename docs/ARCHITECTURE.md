@@ -30,6 +30,7 @@ src/fairrent/
   agent/
     state.py  graph.py  checks.py
     llm.py             LLMClient (only place LLM calls and langchain_* imports happen, plus tracing.py)
+    config.py          startup guards: provider/tier pairs, strict booleans, loopback Ollama, https Langfuse, debug flags (../config.py)
     budget.py          CallBudget: RPM + daily cap per model, file-locked, Pacific reset
     replay.py          record/replay of LLM responses (hash keys, scrubbed, no prompt text)
     redact.py          single scrubber for keys: exceptions, logs, checkpoints, API errors, traces

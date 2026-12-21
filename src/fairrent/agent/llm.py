@@ -1,18 +1,26 @@
 """LLMClient: the only place LLM calls happen (ADR-0007, SPEC section 12).
 
-This first version is the call gate: budget (RPM and daily cap), error scrubbing, call counting.
-Provider retries with backoff, structured output, token accounting and pricing come later.
+The call gate: budget (RPM and daily cap) on every attempt, 429 retry with bounded backoff,
+error scrubbing, attempt counting. Structured output, token accounting and pricing come later.
 Library-level retries are turned off in the backends so every real attempt goes through the gate.
 The backend is injected, so tests and --replay never touch the network or LangChain.
+One client per run: the backoff total and the deadline are per run (SPEC section 12).
 """
 
 from __future__ import annotations
 
 import importlib
+import math
+import random
+import re
+import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 from fairrent.agent.budget import CallBudget
+from fairrent.config import Config
 from fairrent.redact import Redactor, normalise_secret
 
 Backend = Callable[[str], str]
@@ -38,35 +46,163 @@ class Unmetered:
 UNMETERED = Unmetered()
 
 
+class ErrorKind(Enum):
+    RATE_PER_MINUTE = "rate_per_minute"
+    QUOTA_DAILY = "quota_daily"
+    OTHER = "other"
+
+
+@dataclass(frozen=True)
+class Classification:
+    kind: ErrorKind
+    retry_after_s: float | None = None
+
+
+Classifier = Callable[[Exception], Classification]
+
+_RATE_LIMITED = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|rate[ _-]?limit|too many requests", re.I)
+_DAILY = re.compile(r"per[ _-]?day|daily", re.I)
+_HINT = re.compile(r"retry (?:in|after)\s*([0-9]+(?:\.[0-9]+)?)\s*s", re.I)
+
+
+def _status(exc: Exception) -> int | None:
+    for owner in (exc, getattr(exc, "response", None)):
+        for attr in ("status_code", "code", "http_status"):
+            value = getattr(owner, attr, None)
+            if type(value) is int:
+                return value
+    return None
+
+
+def _hint(exc: Exception, text: str) -> float | None:
+    value: Any = getattr(exc, "retry_after", None)
+    if type(value) not in (int, float):
+        match = _HINT.search(text)
+        value = match.group(1) if match else None
+    try:
+        hint = float(value) if value is not None else None
+    except (OverflowError, ValueError):
+        return None
+    if hint is None or not math.isfinite(hint) or hint <= 0:
+        return None
+    return hint
+
+
+def classify_error(exc: Exception) -> Classification:
+    """Heuristic 429 classifier shared by all providers.
+
+    UNVERIFIED against real Gemini, Anthropic or Ollama error bodies (SPEC open question 9): it
+    reads an integer status attribute and the message text. An explicit non-429 status wins. An
+    unclassifiable 429 is treated as per-minute, so it is retried within bounds and then fails.
+    """
+    status = _status(exc)
+    text = str(exc)
+    if (status is not None and status != 429) or (
+        status is None and not _RATE_LIMITED.search(text)
+    ):
+        return Classification(ErrorKind.OTHER)
+    kind = ErrorKind.QUOTA_DAILY if _DAILY.search(text) else ErrorKind.RATE_PER_MINUTE
+    return Classification(kind, _hint(exc, text))
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    max_attempts: int = 3
+    base_delay_s: float = 2.0
+    max_total_backoff_s: float = 30.0
+
+
 class LLMClient:
     def __init__(
-        self, backend: Backend, model: str, redactor: Redactor, budget: CallBudget | Unmetered
+        self,
+        backend: Backend,
+        model: str,
+        redactor: Redactor,
+        budget: CallBudget | Unmetered,
+        *,
+        classify: Classifier = classify_error,
+        policy: RetryPolicy = RetryPolicy(),  # noqa: B008  (frozen dataclass)
+        sleep: Callable[[float], None] = time.sleep,
+        rng: Callable[[], float] = random.random,
+        clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
     ) -> None:
         self._backend = backend
         self.model = model
         self._redactor = redactor
         self._budget = budget
-        self.calls = 0  # completions made through this client (replayed or live)
+        self._classify = classify
+        self._policy = policy
+        self._sleep = sleep
+        self._rng = rng
+        self._clock = clock
+        self._deadline = deadline  # on `clock`'s timeline; run wall-clock limit
+        self.calls = 0  # attempts made through this client (replayed or live)
         self.live_calls = 0  # attempts that were metered, so possibly real model calls
+        self.backoff_spent_s = 0.0
+
+    def _classified(self, exc: Exception) -> Classification:
+        try:
+            return self._classify(exc)
+        except Exception:  # noqa: BLE001  a buggy classifier must not hide the original error
+            return Classification(ErrorKind.OTHER)
+
+    def _delay(self, attempt: int, hint: float | None) -> float:
+        jitter = 0.5 + 0.5 * self._rng()  # uniform in [0.5, 1.0)
+        delay = self._policy.base_delay_s * 2 ** (attempt - 1) * jitter
+        return max(delay, hint) if hint is not None else delay
+
+    def _rate_limited(self, attempts: int, why: str) -> LLMError:
+        return LLMError(
+            "RATE_LIMITED",
+            f"the provider rate limit persisted after {attempts} attempt(s) ({why}); "
+            "wait a minute and try again, or switch provider",
+        )
 
     def complete(self, prompt: str) -> str:
-        if isinstance(self._budget, CallBudget):
-            self._budget.acquire(self.model)  # raises DailyQuotaExceeded / RateLimitTimeout
-            self.live_calls += 1
-        self.calls += 1
-        failure: LLMError | None = None
-        try:
-            return self._backend(prompt)
-        except MissingRecording:
-            raise  # a replay gap is not an LLM failure; the runner reports it
-        except Exception as exc:  # noqa: BLE001
-            body = self._redactor.error_body("LLM_CALL_FAILED", exc)
-            failure = LLMError(body["code"], body["message"])
-        raise failure  # raised outside the except block so no cause or context is chained
+        attempt = 0
+        while True:
+            attempt += 1
+            if self._deadline is not None and self._clock() > self._deadline:
+                raise LLMError("RUN_TIMEOUT", "the run time limit was reached before the call")
+            if isinstance(self._budget, CallBudget):
+                # Every attempt is metered. DailyQuotaExceeded / RateLimitTimeout are never retried.
+                self._budget.acquire(self.model)
+                self.live_calls += 1
+            self.calls += 1
+            try:
+                return self._backend(prompt)
+            except MissingRecording:
+                raise  # a replay gap is not an LLM failure; the runner reports it
+            except Exception as exc:  # noqa: BLE001
+                info = self._classified(exc)
+                body = self._redactor.error_body("LLM_CALL_FAILED", exc)
+            # Raise outside the except block so no cause or context is chained (key leaks).
+            if info.kind is ErrorKind.QUOTA_DAILY:
+                raise LLMError(
+                    "DAILY_QUOTA",
+                    f"daily quota reached for {self.model}; try later or switch provider. "
+                    "Provider quotas are per project and reset at midnight Pacific.",
+                )
+            if info.kind is not ErrorKind.RATE_PER_MINUTE:
+                raise LLMError(body["code"], body["message"])
+            if attempt >= self._policy.max_attempts:
+                raise self._rate_limited(attempt, "attempts used up")
+            delay = self._delay(attempt, info.retry_after_s)
+            if self.backoff_spent_s + delay > self._policy.max_total_backoff_s:
+                raise self._rate_limited(attempt, "backoff budget used up")
+            if self._deadline is not None and self._clock() + delay > self._deadline:
+                raise self._rate_limited(attempt, "run time limit reached")
+            self._sleep(delay)
+            self.backoff_spent_s += delay
 
 
 def make_langchain_backend(
-    provider: str, model: str, env: Mapping[str, str], redactor: Redactor
+    provider: str,
+    model: str,
+    env: Mapping[str, str],
+    redactor: Redactor,
+    ollama_base_url: str | None = None,
 ) -> Backend:
     """Build a real backend over LangChain chat models. UNVERIFIED: never run against a key.
 
@@ -103,7 +239,7 @@ def make_langchain_backend(
             module = importlib.import_module("langchain_ollama")
             chat = module.ChatOllama(
                 model=model,
-                base_url=env.get("OLLAMA_BASE_URL", "http://localhost:11434"),
+                base_url=ollama_base_url or "http://localhost:11434",  # the validated value
                 temperature=0,
                 client_kwargs={"timeout": CALL_TIMEOUT_S},
             )
@@ -120,3 +256,22 @@ def make_langchain_backend(
         return str(reply.content)
 
     return backend
+
+
+def client_from_config(
+    cfg: Config,
+    env: Mapping[str, str],
+    redactor: Redactor,
+    budget: CallBudget,
+    *,
+    deadline: float | None,
+) -> LLMClient:
+    """Build the live client for ONE run (backoff total and deadline are per client).
+
+    `deadline` is on time.monotonic()'s timeline; pass None only if the caller enforces the run
+    wall clock itself. The real call path is UNVERIFIED.
+    """
+    backend = make_langchain_backend(
+        cfg.provider, cfg.model, env, redactor, ollama_base_url=cfg.ollama_base_url
+    )
+    return LLMClient(backend, cfg.model, redactor, budget, deadline=deadline)

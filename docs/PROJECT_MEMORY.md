@@ -3,7 +3,7 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
-- 2026-12-21: FairRent ("is this rent fair?", formerly CompSight). Docs complete for v1 (SPEC, ARCHITECTURE, ADRs 0001-0007). Code so far (72 offline tests): `redact.py` (AC-26), `agent/budget.py` (12 RPM + 480/day per model, Pacific reset, file-locked), `agent/llm.py` (call gate; LangChain backend UNVERIFIED), `agent/replay.py`, `evals/run_evals.py` + `evals/tasks.json` (replay default, `--live` explicit), `scripts/list_models.py`. No config, API, loaders, tools or graph yet.
+- 2026-12-21: FairRent ("is this rent fair?", formerly CompSight). Docs complete for v1 (SPEC, ARCHITECTURE, ADRs 0001-0007). Code so far (197 offline tests): `config.py` (startup guards), `agent/llm.py` now has 429 retry/backoff; `redact.py` (AC-26), `agent/budget.py` (12 RPM + 480/day per model, Pacific reset, file-locked), `agent/llm.py` (call gate; LangChain backend UNVERIFIED), `agent/replay.py`, `evals/run_evals.py` + `evals/tasks.json` (replay default, `--live` explicit), `scripts/list_models.py`. No config, API, loaders, tools or graph yet.
 - 2026-12-21: Model plan (user, AI Studio, ADR-0007): default Gemini 3.5 Flash Lite, fallback 3.1 Flash Lite (15 RPM, 250K TPM, 500 RPD); optional 3.8 Flash (5 RPM, 20 RPD). Limits change and are per project. Exact IDs (from `models.list`, 2026-12-21): default `gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`. `MODEL_NAME` stays a required setting with no built-in default; the user sets it in `.env`.
 - 2026-12-21: Licences verified by the user (see Decisions). Fields, bedroom/dwelling-type categories and Victoria granularity still unknown until files are in data/raw/ (user downloads one per source). No data loaded.
 - 2026-12-21: Harness hardened: `.env`/`.envrc` Bash guard fails closed (tests in tests/test_hooks_and_settings.py), force-push and destructive psql denied, ruff hook no longer swallows failures, Stop hook fails on pytest exit 5. 97 tests.
@@ -22,7 +22,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - 2026-12-20: [ADR-0006](adr/0006-rental-data-sources-per-state-adapters.md): per-state adapters behind rent_stats, compare_rent, nearby_areas; every result has `basis` (record|median); NSW bond records first, Victoria medians second. Advisor A (medium); user chose it; not overridden. Supersedes ADR-0003 (sales dropped).
 - 2026-12-20: Name FairRent (package `fairrent`; repo dir still `compsight`).
 - 2026-12-20: Percentile and fair range only for record basis n >= 20; quartiles only n >= 8; none for medians.
-- 2026-12-20: [ADR-0005](adr/0005-human-approval-placement.md): approval is a LangGraph interrupt after drafting, via API. No auth in v1.
+- 2026-12-20: [ADR-0005](adr/0005-human-approval-placement.md): approval is a LangGraph interrupt after drafting, via API. Auth decided 2026-12-21 (see Decisions); ADR owed when the API is built.
 - 2026-12-20: [ADR-0004](adr/0004-langgraph-vs-framework-free-loop.md): LangGraph; agent-from-scratch rules kept in nodes.
 - 2026-12-20: [ADR-0002](adr/0002-memory-and-decision-workflow.md), [ADR-0001](adr/0001-record-architecture-decisions.md): workflow and ADR format.
 
@@ -35,7 +35,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 
 ## Next steps
 1. User: set `MODEL_NAME=gemini-3.5-flash-lite` in `.env`; download one file per source into data/raw/.
-2. LLMClient retry/backoff on 429 (each attempt through the budget), then `config.py` startup guards (tier/provider pairs, MODEL_NAME required, `forbidden_debug_settings`, LangChain debug check) and wire `redact.py`.
+2. Wire redaction into real sinks; pricing-table guard (needs user prices); pass the run deadline to `client_from_config`; `parse()`/structured output + usage in LLMClient.
 3. Postgres schema, DB roles (loader write, tools SELECT-only), checkpoint schema.
 4. Synthetic fixtures + adapter contract tests; NSW adapter and loader; first tool via add-mcp-tool.
 5. LLMClient, then graph nodes; Victoria adapter later.

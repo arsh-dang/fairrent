@@ -2,7 +2,7 @@
 
 Status: v1 draft (rental pivot), revised 2026-12-20 after spec, security, architecture and data review. Source of truth: change this file first, then tests, then code.
 Formerly CompSight (sales comparables). Pivot decided via decision-advisor, option A; see ADR-0006.
-All data-source facts below (licences, fields, granularity, cadence, categories) are **user-stated and unverified**. The user verifies each licence on the official page before any data is loaded.
+Licences for both v1 sources were **verified by the user on official pages (2026-12-21)**, see ADR-0006. Fields, granularity, cadence and categories below are still **user-stated and unverified** until the downloaded files in data/raw/ are inspected.
 
 ## 1. Goals and non-goals
 
@@ -111,10 +111,10 @@ Pooling: the adapter pools the home area with up to 3 adjacent areas and reports
 
 Interface `RentAdapter`: `resolve_area`, `rent_stats`, `compare_rent` (shared logic), `nearby_areas`, `coverage()` (explicit list of covered suburbs and postcodes), `describe()`.
 
-| Adapter | Source (user-stated, unverified) | Basis | Granularity | Cadence | v1 coverage |
+| Adapter | Source (licence verified 2026-12-21; other facts unverified) | Basis | Granularity | Cadence | v1 coverage |
 |---|---|---|---|---|---|
-| nsw_bond | NSW Fair Trading rental bond lodgements, CC BY | record | postcode | monthly | explicit postcode list for Newcastle and Lake Macquarie |
-| vic_rental_report | Homes Victoria Rental Report, CC BY 4.0 | median (moving annual) | suburb or suburb group (to confirm) | quarterly | Greater Geelong suburb list |
+| nsw_bond | NSW Fair Trading rental bond lodgements, CC BY 4.0 via the nsw.gov.au copyright notice; attribution "© State of New South Wales. For current information go to www.nsw.gov.au." | record | postcode | monthly | explicit postcode list for Newcastle and Lake Macquarie |
+| vic_rental_report | DataVic dataset "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria, CC BY 4.0); never source from dffh.vic.gov.au; expect a 4-5 month lag; values are moving annual medians | median (moving annual) | suburb or suburb group (to confirm) | quarterly | Greater Geelong suburb list |
 
 Area resolution
 - A bare 4-digit postcode with no `state`: 2xxx → NSW, 3xxx → VIC. NSW postcodes resolve directly; a Victorian postcode spanning several suburbs returns `AMBIGUOUS_AREA`.
@@ -140,7 +140,7 @@ Formatting: money in whole dollars, percentages to 1 decimal, percentile as an i
 | Median unavailable | `available=false` | END `insufficient_data` (reason shown) |
 | Bedrooms/type not splittable | `matched.*=false` | no verdict, no negotiation points, caveat |
 | Retryable DB/tool error | `DB_UNAVAILABLE`, `TIMEOUT` | repeat same step; exhausted → `error` |
-| Draft cites a number not in tool results, or implies percentile/range from median data | draft check | re-draft once; else `error` |
+| Draft cites a number not in tool results, or implies a percentile, spread or fair range from median data (the labelled `indicative_range` is allowed; its low/high count as tool-result figures) | draft check | re-draft once; else `error` |
 | Prompt injection in input or data | guards, evals | ignored as instructions |
 | LLM 429 per-minute or transient error | LLMClient | bounded backoff (max 3 attempts, 60 s total wait), then `error` with a clear message |
 | LLM per-day quota exhausted | LLMClient | fail fast `error` ("daily quota reached; try later or switch provider") |
@@ -239,22 +239,24 @@ Also covered by tests, not evals: missing field → `needs_clarification`; appro
 - AC-24. With the LLM mocked, every figure in a report equals the computed stats under the formatting rules, the draft contains no number absent from tool results or `nearby_summary`, and the LLM nodes have no tools.
 - AC-25. On 429 the client retries within its bounds and never hangs; a per-day quota error fails fast with a clear message; malformed output gets one re-parse. Tested with fakes per provider.
 - AC-26. Keys never appear in logs, error results, traces, Langfuse payloads, checkpoint rows or API error bodies. The test injects fake keys into SDK exceptions (message, URL with `?key=`, chained cause) and greps every sink. Startup refuses on LangChain debug or tracing variables.
-- AC-27. Startup (and run start) refuses: `free` with `ALLOW_REAL_USER_DATA=true`; invalid provider/tier pairs; non-strict boolean values; `gemini` paid without `GEMINI_PAID_CONFIRMED`; a non-loopback Ollama URL for `local`; a missing key; a cloud model absent from the pricing table.
+- AC-27. Startup (and run start) refuses: `free` with `ALLOW_REAL_USER_DATA=true`; invalid provider/tier pairs; non-strict boolean values; `gemini` paid without `GEMINI_PAID_CONFIRMED`; a non-loopback Ollama URL for `local`; a missing key; a cloud model absent from the pricing table (DEFERRED: not built until the user supplies prices; config.py does not do this check yet).
 - AC-28. `run_evals --provider` runs the same tasks for each provider and reports pass rate, E23-E30 result, average LLM calls, latency, tokens, cost, tier and run status. Verified with fake providers; real runs are manual.
 - AC-29. After `understand_request`, checkpoints and traces contain no `raw_input` text.
 - AC-30. `langchain_*` imports exist only in `agent/llm.py` and `tracing.py` (lint-enforced).
 - AC-31. The call budget enforces RPM and a daily cap below the provider limit per model, resets on the Pacific date, shares state across processes, fails closed on a corrupt state file, and stops with a clear message (tested with a fake clock).
 - AC-32. `run_evals` defaults to replay and makes zero model calls; `--live` is explicit, throttled and records; a missing recording or a quota stop is reported (incomplete or no_recording), never a pass.
+- AC-34. Spend limits (user decision 2026-12-21): a global daily cap on spend (default $2, configurable), at most 10 `POST /runs` per hour, and per-run caps on dollars, tokens and calls; each stops with a clear message. Built with the API.
+- AC-35. Checkpoints and finished runs older than 30 days are purged (user decision 2026-12-21). Built with the checkpoint store.
 - AC-33. For median basis, `compare_rent` returns `indicative_range` = median ±5% (whole dollars) with the exact label "based on suburb moving annual median, not individual leases", and null with reason when unavailable or bedrooms/dwelling type unmatched; a median-basis draft shows that label verbatim and never a percentile or the words "fair range"; record-basis results have `indicative_range` null (eval E31).
 
 ## 12. LLM layer
 Authority: this section holds the numbers; ADR-0007 holds the reasoning. LLM nodes: `understand_request` (structured output into `Request`) and `draft_report` (markdown from tool results). Both are tool-less. All medians, ranges, percentiles, differences and dollar gaps come from SQL and Python; the LLM only parses and words.
 
 Config (`config.py` validates everything at startup and again at the start of each run):
-- `MODEL_PROVIDER` (`gemini` default | `anthropic` | `ollama`), `MODEL_NAME` (required, no default, pinned, no "latest" alias; startup refuses if unset), `MODEL_TIER`, `ALLOW_REAL_USER_DATA` (strict `true`|`false`, anything else is a startup error, default `false`).
+- `MODEL_PROVIDER` (`gemini` default | `anthropic` | `ollama`), `MODEL_NAME` (required, no default, pinned, no "latest" alias, only letters, digits and `. _ : -`; startup refuses if unset), `MODEL_TIER` (default by provider: gemini `free`, ollama `local`, anthropic `paid`), `ALLOW_REAL_USER_DATA` (strict `true`|`false`, anything else is a startup error, default `false`). `config.py` reports every problem at once and never prints a key value.
 - Allowed pairs: `ollama` with `local` only; `anthropic` with `paid` only; `gemini` with `free` or `paid`. `gemini` + `paid` also requires `GEMINI_PAID_CONFIRMED=true`. Anything else refuses to start.
 - `local` requires a loopback `OLLAMA_BASE_URL`; a conflicting `OLLAMA_HOST` is rejected.
-- `MODEL_TIER=free` with `ALLOW_REAL_USER_DATA=true` refuses to start. `ALLOW_REAL_USER_DATA=true` also refuses a non-loopback `LANGFUSE_HOST` until open question 6 is decided.
+- `MODEL_TIER=free` with `ALLOW_REAL_USER_DATA=true` refuses to start. Langfuse is the cloud free tier (user decision, 2026-12-21), so there is no loopback rule for `LANGFUSE_HOST`; instead traces and checkpoints carry parsed fields only (AC-29) and the redaction mask is installed before any trace. Config also refuses if the redactor cannot be built (a configured secret that is too short).
 - This is a configuration tripwire on what the operator declares. It cannot detect a free key labelled `paid`. Real-user protection also needs the API auth work (open question 7).
 - Missing key for the chosen provider, or a cloud model absent from the pricing table, refuses to start. Local Ollama models are exempt from the table (cost 0, tokens logged). A pricing check date older than 90 days logs a warning.
 
@@ -262,7 +264,7 @@ Config (`config.py` validates everything at startup and again at the start of ea
 - Interface: `parse(schema, prompt) -> ParseResult(value, usage)` and `write(prompt) -> WriteResult(text, usage)`. `Usage` = input tokens, output tokens, `estimated` flag (set when a provider reports no usage; estimate from character count).
 - LangChain imports are allowed only in `agent/llm.py` and `tracing.py` (lint rule `banned-api` plus a test). LangChain built-in retries are off.
 - Budgets: every attempt, including retries, counts toward `llm_calls` and the token cap. The token cap is checked before each call against the running total plus the estimated prompt size. Backoff waits count toward the 120 s wall clock. Per-call timeout 30 s. Backoff: exponential with jitter, max 3 attempts per call, at most 30 s of total backoff wait per run. LLM retries never change `retry_count` or `widening_step`.
-- 429 handling: a per-minute limit is retried within the budget; a per-day quota fails fast with a clear message ("daily quota reached; try later or switch provider"). Each provider has a classifier tested with fakes; real error formats for Gemini, Anthropic and Ollama are verified at implementation time (open question 9). An unclassifiable 429 is treated as per-minute and fails once the budget is spent.
+- 429 handling policy: up to 3 attempts per call. Delay before retry n (1-based) = 2 s * 2^(n-1) * jitter, jitter uniform in [0.5, 1.0]; if the provider gives a retry hint, the delay is at least the hint. If waiting would push total backoff for the run past 30 s, or past the wall-clock deadline, the call fails now with `RATE_LIMITED` instead of waiting. Every attempt goes through the call budget first (so each attempt counts). The client-side `DailyQuotaExceeded` and `RateLimitTimeout` are never retried. Other errors are not retried. Error messages for 429 outcomes are fixed strings, not provider text. Detail: a per-minute limit is retried within the budget; a per-day quota fails fast with a clear message ("daily quota reached; try later or switch provider"). One shared heuristic classifier (`classify_error`) is tested with fakes shaped like each provider's errors; real error formats for Gemini, Anthropic and Ollama are verified at implementation time (open question 9). An unclassifiable 429 is treated as per-minute and fails once the budget is spent.
 - Malformed or schema-invalid output: one re-parse (counts as a call), then END `error`.
 - Redaction (`redact.py`, one exception boundary): scrub by value and by pattern (provider key prefixes, `key=` in URLs, key headers), including chained exception causes, before anything reaches state, checkpoints, logs, API error bodies or Langfuse. Keys are `SecretStr`. Pin `httpx`, `httpcore`, google, langchain and langfuse loggers to WARNING or higher. Startup refuses if LangChain debug or verbose is on, or `LANGCHAIN_TRACING_V2` or `LANGSMITH_*` variables are set. Any alternate key variable (such as `GOOGLE_API_KEY`) is scrubbed too.
 - `raw_input` is capped at 500 characters and replaced in state by a placeholder after `understand_request` (the parsed `Request` is kept). Revise notes are capped at 500 characters and quoted as data in the prompt.
@@ -274,12 +276,12 @@ Config (`config.py` validates everything at startup and again at the start of ea
 Evals: `run_evals --provider {gemini,anthropic,ollama}` using a per-provider model and tier mapping (`evals/providers.toml`), temperature 0 where supported, same synthetic snapshot and tasks. "Steps" means average LLM calls per run. A run stopped by quota is recorded as `incomplete (k/31 run)` and is never counted as a pass.
 
 ## 13. Open questions
-1. Per-source licence, fields, bedroom and dwelling-type categories, Victorian granularity, cadence and publication lag: user verifies on official pages.
+1. Licences: RESOLVED 2026-12-21 (verified by the user). Still open: fields, bedroom and dwelling-type categories, Victorian granularity, NSW cadence; inspect the files in data/raw/.
 2. RESOLVED 2026-12-21: median-only data shows a labelled indicative range, never a percentile (section 5.3, AC-33). Remaining: confirm the ±5% width.
 3. Thresholds `n >= 20` and `n >= 8` are provisional; revisit with real distributions.
 4. Sources for the NSW suburb-to-postcode map, adjacency tables and the explicit coverage lists.
 5. Bond lodgement vs advertised asking rent gap, and caveat wording.
-6. Privacy: retention for checkpoints and finished runs; Langfuse cloud or self-hosted (decide before the first trace; mask inputs). `raw_input` redaction after parsing is decided (§12).
-7. Approval endpoint auth: bearer token, localhost bind, CSRF protection, approver identity from config not request body, no auto-approve flag. Needs decision-advisor and a new ADR before the API is built.
-8. Global daily token and cost ceiling, rate limits and a concurrency cap on `POST /runs` (free quota is per project, so one client can exhaust it for all). Needed before the API is exposed beyond localhost.
+6. RESOLVED 2026-12-21: Langfuse cloud free tier; parsed fields only in traces and checkpoints; `raw_input` redacted after parsing (§12); checkpoints purged after 30 days. Remaining: the purge job and Langfuse retention/region settings when tracing is built.
+7. DECIDED 2026-12-21 (ADR still to be written when the API is built, after decision-advisor): bearer token from the env file, constant-time compare, approver name from config, no auto-approve flag, bind 127.0.0.1, CORS only for our frontend origin, refuse to start without a token.
+8. DECIDED 2026-12-21: global daily cap $2 (configurable), 10 runs/hour on `POST /runs`, per-run caps on dollars, tokens and calls. Concurrency cap still to decide.
 9. Model IDs are settled (ADR-0007, 2026-12-21): `gemini-3.5-flash-lite` default, `gemini-3.1-flash-lite` fallback; the 3.8 Flash ID is still to be listed. Limits recorded in ADR-0007 will change; structured-output method per provider; real 429 and error formats and usage reporting for Gemini, Anthropic and Ollama (unverified); the Langfuse `mask` signature and that span status messages, names, tags and ids are scrubbed at the source (unverified, test with the real client); `extra=` log attributes are scrubbed by a wrapped `Logger.makeRecord` and handler filters (still do not pass secrets in `extra`; records built outside Logger rely on the factory); wiring `redact.py` into config, API, checkpoints and Langfuse, and the debug-flag startup refusal in `config.py` (`forbidden_debug_settings` exists). Blocks AC-22 and AC-27 until `MODEL_NAME` is pinned.

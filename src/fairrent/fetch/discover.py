@@ -23,7 +23,7 @@ QUARTER_MONTHS = {
     "dec": 4, "december": 4,
 }  # fmt: skip
 QUARTER_RE = re.compile(
-    r"\b(mar|march|jun|june|sep|sept|september|dec|december)\s+(20\d{2})\b", re.I
+    r"\b(mar|march|jun|june|sep|sept|september|dec|december)\s+(?:quarter\s+)?(20\d{2})\b", re.I
 )
 HREF_RE = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.I)
 TAG_RE = re.compile(r"<[^<>]{1,2000}>")  # bounded: no quadratic scan on hostile input

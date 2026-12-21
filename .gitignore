@@ -21,6 +21,7 @@ data/raw/
 .envrc
 *.env
 .fairrent/
+data/inbox/
 data/quarantine/
 data/drift/
 data/manifest.json

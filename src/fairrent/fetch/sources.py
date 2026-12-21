@@ -17,6 +17,8 @@ HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DISCOVERY = ("html_links", "ckan")
 FILE_TYPES = ("xlsx",)
+MODES = ("auto", "manual")
+LAYOUTS = ("rows", "wide_medians")
 FILE_SIGNATURES = {"xlsx": b"PK\x03\x04"}  # an xlsx is a zip
 FILE_EXTENSIONS = {"xlsx": ".xlsx"}
 
@@ -47,6 +49,12 @@ class Source:
     resource_hosts: tuple[str, ...] = ()
     verified_by_user: str = ""
     enabled: bool = True
+    mode: str = "auto"
+    layout: str = "rows"
+    subheader_row: int = 0
+    expected_sheets: tuple[str, ...] = ()
+    count_label: str = "Count"
+    value_label: str = "Median"
 
 
 def _text(table: dict[str, Any], key: str, name: str, *, required: bool = True) -> str:
@@ -112,6 +120,17 @@ def _build(name: str, table: dict[str, Any]) -> Source:
     header_row = table.get("header_row", 1)
     if not isinstance(header_row, int) or isinstance(header_row, bool) or header_row < 1:
         raise SourceConfigError(f"source {name}: header_row must be a positive integer")
+    mode = _text(table, "mode", name, required=False) or "auto"
+    layout = _text(table, "layout", name, required=False) or "rows"
+    if mode not in MODES:
+        raise SourceConfigError(f"source {name}: mode must be one of {MODES}")
+    if layout not in LAYOUTS:
+        raise SourceConfigError(f"source {name}: layout must be one of {LAYOUTS}")
+    subheader_row = table.get("subheader_row", 0)
+    if not isinstance(subheader_row, int) or isinstance(subheader_row, bool) or subheader_row < 0:
+        raise SourceConfigError(f"source {name}: subheader_row must be a whole number")
+    if layout == "wide_medians" and subheader_row <= header_row:
+        raise SourceConfigError(f"source {name}: subheader_row must be below header_row")
     enabled = table.get("enabled", True)
     if not isinstance(enabled, bool):
         raise SourceConfigError(f"source {name}: enabled must be true or false")
@@ -142,6 +161,12 @@ def _build(name: str, table: dict[str, Any]) -> Source:
         resource_hosts=resource_hosts,
         verified_by_user=verified,
         enabled=enabled,
+        mode=mode,
+        layout=layout,
+        subheader_row=subheader_row,
+        expected_sheets=_list(table, "expected_sheets", name, required=False),
+        count_label=_text(table, "count_label", name, required=False) or "Count",
+        value_label=_text(table, "value_label", name, required=False) or "Median",
     )
     _check_discovery_fields(source)
     return source
@@ -150,13 +175,15 @@ def _build(name: str, table: dict[str, Any]) -> Source:
 def _check_discovery_fields(source: Source) -> None:
     if source.resource_hosts and source.discovery != "ckan":
         raise SourceConfigError(f"source {source.name}: resource_hosts only apply to ckan sources")
-    if source.expected_columns and not source.rent_column:
+    wide = source.layout == "wide_medians"
+    if source.expected_columns and not source.rent_column and not wide:
         raise SourceConfigError(
             f"source {source.name}: rent_column is required once expected_columns is set"
         )
     if (
         source.rent_column
         and source.expected_columns
+        and not wide
         and (source.rent_column not in source.expected_columns)
     ):
         raise SourceConfigError(f"source {source.name}: rent_column is not in expected_columns")

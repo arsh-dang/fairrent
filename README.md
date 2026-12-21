@@ -21,15 +21,16 @@ Medians cannot give a percentile or spread, so reports for median data show the 
 
 ### Fetching the data
 
-`uv run fairrent fetch [--source nsw_bonds|vic_moving_annual] [--load]` downloads the latest file for each source into `data/quarantine/`, checks it, and only then moves it to `data/raw/` (details in SPEC 9.1 and ADR-0008). No file is loaded unless you pass `--load` and an adapter exists. Exit codes: 0 ok or unchanged, 3 held in quarantine, 4 blocked (host, size, 4xx/5xx), 5 network, 6 licence changed, 7 already running, 8 no adapter, 9 loader failed.
+`uv run fairrent fetch [--source nsw_bonds|vic_moving_annual] [--load]` downloads the latest file for each automatic source (manual sources are skipped; see below) into `data/quarantine/`, checks it, and only then moves it to `data/raw/` (details in SPEC 9.1 and ADR-0008). No file is loaded unless you pass `--load` and an adapter exists. Exit codes: 0 ok or unchanged, 3 held in quarantine, 4 blocked (host, size, 4xx/5xx), 5 network, 6 licence changed, 7 already running, 8 no adapter, 9 loader failed.
 
 Monthly cron example (1st of the month, 06:00), run from the repo directory:
 
 ```
 0 6 1 * * cd /path/to/compsight && uv run fairrent fetch >> data/fetch.log 2>&1
 ```
+Victoria is a manual source (`mode = "manual"` in `config/sources.toml`): the download host answered HTTP 403, and the fetcher stops rather than work around it (ADR-0008 Amendment C). Save the file yourself (for example under `data/inbox/vic_moving_annual/`) and run `uv run fairrent import --source vic_moving_annual --file PATH`. It runs the same checks, quarantine and manifest as fetch and records `acquired: manual`. `fetch` skips manual sources with exit 0, so cron stays quiet.
 
-Check the exit code and `data/drift/` afterwards; Victoria files are downloaded only from URLs listed by the DataVic catalogue and only from the exact allowed download host; a response that is a web page rather than a file is refused and never scraped (see ADR-0008).
+Check the exit code and `data/drift/` afterwards. A web page returned instead of a file is refused and never scraped (see ADR-0008).
 
 ## LLM provider and data note (read before using real input)
 

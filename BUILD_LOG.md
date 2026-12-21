@@ -93,3 +93,8 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 ## 2026-12-21: Verdict restored, nearby cheaper, file-type detection
 - ADR-0009 Amendment 1 supersedes the earlier interim "median +-5%" and the no-verdict rule: median basis verdict is below/within/above the adjacent-suburb range; nearby cheaper = neighbour median below home median, no percentage. 36 evals (E34-E36 added). Reason: user decisions E and F.
 - Fetch identifies files by Content-Type, Content-Disposition and magic bytes, not URL (decision G). Security round 3: bounded Content-Length parse, bounded tag regex, `_same_file` compares scheme and query.
+
+## 2026-12-21: Victoria 403 and manual import
+- Real fetch: NSW Nov 2026 fetched clean (24,364 rows, 31 rejected, 142 unknown). Victoria: HTTP 403 from www.dffh.vic.gov.au. The fetcher stopped (no retry, no other host, no changed client identity), by design.
+- Catalogue check (read-only, allowlisted catalogue host): 28 resources, all `www.dffh.vic.gov.au` landing-page URLs, no `download_url`, no cache, no datastore. No direct data.vic.gov.au copy exists; no host added.
+- Decision I (user): Victoria becomes `mode = "manual"`; `fairrent import` added; median-source checks and all-sheet learning report added. Recorded in ADR-0008 Amendment C.

@@ -25,7 +25,7 @@ src/fairrent/
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   migrate.py           admin migration runner; db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
-  cli.py               `fairrent` console script (fetch); never imported by mcp/ or agent/ (it prints to stdout)
+  cli.py               `fairrent` console script (fetch, import); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
     server.py          FastMCP app, tool registration
@@ -114,7 +114,7 @@ flowchart LR
     API -->|LLMClient via LangChain chat models| LLM[LLM provider<br/>gemini default / anthropic / ollama]
     API -->|traces| LF[Langfuse]
     SRC1[NSW Fair Trading<br/>bond lodgements] -.->|fairrent fetch, quarantine then data/raw| L1[nsw_bond loader]
-    SRC2[Homes Victoria<br/>Rental Report] -.->|fairrent fetch (CKAN listing; dffh download host only)| L2[vic loader]
+    SRC2[Homes Victoria<br/>Rental Report] -.->|fairrent import (manual: dffh host returned 403)| L2[vic loader]
     L1 -->|write role| PG
     L2 -->|write role| PG
 ```

@@ -29,8 +29,12 @@ ROW_CHANGE_PERCENT = 30
 REJECT_PERCENT = 5
 REASONS = ("below_min", "above_max", "non_numeric", "missing")
 _NUMBER = re.compile(r"^\$?([1-9][0-9]{0,2}(,[0-9]{3})+|[0-9]+)(\.[0-9]+)?$")
+QUARTER_MONTHS = {"mar": 1, "jun": 2, "sep": 3, "dec": 4}
 UNKNOWN_PERCENT = 25  # more unknown rents than this share of rows: the column is not usable
-_CONTROL = re.compile(r"[\x00-\x1f\x7f`]")
+_CONTROL = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f`]"
+)
+MAX_LISTED_SHEETS = 50
 
 
 def clean(value: Any, limit: int = 60) -> str:
@@ -43,6 +47,19 @@ def _cell(value: Any) -> str:
 
 
 @dataclass
+class SheetInfo:
+    name: str  # cleaned for printing
+    raw_name: str
+    area_rows: int = 0
+    columns: int = 0
+    first_label: str = ""
+    last_label: str = ""
+    latest_cells: int = 0
+    latest_unknown: int = 0
+    latest_bad: int = 0
+
+
+@dataclass
 class Summary:
     columns: list[str]  # cleaned for printing
     row_count: int
@@ -51,6 +68,12 @@ class Summary:
     rent_unknown: int = 0
     rent_checked: bool = False
     preview: list[list[str]] = field(default_factory=list)
+    sheets: list[SheetInfo] = field(default_factory=list)  # wide layout only
+    latest_label: str = ""
+    median_cells: int = 0
+    pair_mismatch: int = 0
+    count_invalid: int = 0
+    structure: list[str] = field(default_factory=list)
 
     @property
     def rent_bad(self) -> int:
@@ -134,6 +157,135 @@ def _read(
         workbook.close()
 
 
+def period_from_label(label: str) -> str | None:
+    """`Jun 2026` -> `2026-Q2`; only quarter-end months are valid."""
+    parts = label.split()
+    if len(parts) != 2 or not parts[1].isascii() or not parts[1].isdigit():
+        return None
+    quarter = QUARTER_MONTHS.get(parts[0].lower())
+    period = f"{parts[1]}-Q{quarter}" if quarter else ""
+    return period if periods.is_valid(period) else None
+
+
+def _label(value: Any) -> str:
+    """Trimmed text with internal whitespace (including NBSP) collapsed to single spaces."""
+    return "" if value is None else " ".join(str(value).split())
+
+
+def _read_wide(path: Path, source: Source) -> Summary:
+    unknown = frozenset(source.rent_unknown_values)
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        summary = Summary(columns=[], row_count=0, rent_checked=True)
+        label_sets: list[list[str]] = []
+        for worksheet in workbook.worksheets:
+            raw = worksheet.title
+            info = SheetInfo(name=clean(raw), raw_name=raw)
+            top: list[str] = []
+            sub: list[str] = []
+            for index, row in enumerate(worksheet.iter_rows(values_only=True), start=1):
+                cells = list(row)
+                if index == source.header_row:
+                    top = [_label(v) for v in cells[2:]]
+                    while top and not top[-1]:
+                        top.pop()
+                elif index == source.subheader_row:
+                    sub = [_label(v) for v in cells[2:]]
+                elif index > source.subheader_row:
+                    _read_wide_row(cells, len(top), unknown, info, summary)
+            info.columns = len(top)
+            _check_structure(source, top, sub, info, summary)
+            label_sets.append(top[::2])
+            summary.sheets.append(info)
+        if any(labels != label_sets[0] for labels in label_sets):
+            summary.structure.append("period_labels_differ_between_sheets")
+        summary.latest_label = summary.sheets[0].last_label if summary.sheets else ""
+        summary.row_count = sum(s.area_rows for s in summary.sheets)
+        return summary
+    finally:
+        workbook.close()
+
+
+def _valid_count(value: Any) -> bool:
+    """A median needs a whole-number count of at least 1."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _read_wide_row(
+    cells: list[Any], width: int, unknown: frozenset[str], info: SheetInfo, summary: Summary
+) -> None:
+    name = _label(cells[1]) if len(cells) > 1 else ""
+    if not name or name.casefold().endswith("total"):  # "Group Total" and variants: not areas
+        return
+    info.area_rows += 1
+    padded = cells + [None] * max(0, 2 + width - len(cells))
+    for k in range(0, width - width % 2, 2):
+        count, median = padded[2 + k], padded[3 + k]
+        kind = _rent_class(median, unknown)
+        summary.median_cells += 1
+        count_unknown = isinstance(count, str) and count.strip() in unknown
+        if count_unknown != (kind == "unknown"):
+            summary.pair_mismatch += 1
+        elif kind == "ok" and not _valid_count(count):
+            summary.count_invalid += 1
+        if kind in REASONS:
+            summary.rejected[kind] += 1
+        elif kind == "unknown":
+            summary.rent_unknown += 1
+        if k == width - width % 2 - 2:  # the latest period
+            info.latest_cells += 1
+            info.latest_unknown += kind == "unknown"
+            info.latest_bad += kind in REASONS
+
+
+def _check_structure(
+    source: Source, top: list[str], sub: list[str], info: SheetInfo, summary: Summary
+) -> None:
+    problems: list[str] = []
+    if not top or len(top) % 2:
+        problems.append("period_header_not_in_pairs")
+    elif any(top[k] != top[k + 1] for k in range(0, len(top), 2)):
+        problems.append("period_header_not_in_pairs")
+    expected_sub = [source.count_label, source.value_label] * (len(top) // 2)
+    if sub[: len(top)] != expected_sub:
+        problems.append("count_median_alternation")
+    keys: list[tuple[int, int]] = []
+    for label in top[::2]:
+        period = period_from_label(label)
+        if period is None:
+            problems.append("bad_period_label")
+            break
+        keys.append(periods.key(period))
+    else:
+        steps = [
+            (b[0] * 12 + b[1]) - (a[0] * 12 + a[1]) for a, b in zip(keys, keys[1:], strict=False)
+        ]
+        if any(step != 3 for step in steps):
+            problems.append("periods_not_consecutive_quarters")
+    info.first_label = clean(top[0]) if top else ""
+    info.last_label = clean(top[-1]) if top else ""
+    summary.structure += [f"{info.name}: {p}" for p in problems]
+
+
+def summarise(path: Path, source: Source) -> Summary:
+    """Layout-aware inspection of an untrusted file."""
+    if source.layout != "wide_medians":
+        return summarise_xlsx(
+            path, source.header_row, source.sheet, source.rent_column, source.rent_unknown_values
+        )
+    failed = False
+    try:
+        _check_zip(path)
+        return _read_wide(path, source)
+    except FetchError:
+        raise
+    except Exception:  # noqa: BLE001 - any parser failure means "not a readable xlsx"
+        failed = True
+    if failed:
+        raise FetchError("file is not a readable xlsx")
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def summarise_xlsx(
     path: Path,
     header_row: int,
@@ -158,6 +310,8 @@ def evaluate(
     summary: Summary, source: Source, last: dict[str, Any] | None, period: str
 ) -> list[Finding]:
     """Findings that quarantine the file. `last` is the last accepted manifest entry."""
+    if source.layout == "wide_medians":
+        return _wide_findings(summary, source, period) + _against_last(summary, last, period)
     findings: list[Finding] = []
     expected = list(source.expected_columns)
     if not expected:
@@ -200,6 +354,92 @@ def evaluate(
                 f"limit is {REJECT_PERCENT}% of rows, ${RENT_MIN:.0f}..${RENT_MAX:,.0f} a week",
             )
         )
+    return findings + _against_last(summary, last, period)
+
+
+def _wide_findings(summary: Summary, source: Source, period: str) -> list[Finding]:
+    findings: list[Finding] = []
+    if not source.expected_sheets:
+        findings.append(
+            Finding("learning", "no expected sheets configured yet; review the report and set them")
+        )
+    else:
+        found = {s.raw_name for s in summary.sheets}
+        wanted = set(source.expected_sheets)
+        if found != wanted:  # order does not matter; a missing or an extra sheet does
+            findings.append(
+                Finding(
+                    "drift",
+                    f"sheets differ from expected: {len(wanted - found)} missing, "
+                    f"{len(found - wanted)} unexpected (names are inside the fenced section)",
+                )
+            )
+        if summary.structure:
+            findings.append(
+                Finding("drift", f"{len(summary.structure)} structure problems (see the report)")
+            )
+    if summary.row_count == 0:
+        findings.append(Finding("no_rows", "the file has no area rows"))
+    elif any(sheet.area_rows == 0 for sheet in summary.sheets):
+        findings.append(Finding("no_rows", "a sheet has no area rows"))
+    cells = summary.median_cells
+    if summary.rent_bad * 100 > REJECT_PERCENT * cells:
+        reasons = ", ".join(f"{k}={v}" for k, v in summary.rejected.items())
+        findings.append(
+            Finding(
+                "rent_rejects",
+                f"{summary.rent_bad} of {cells} median cells are rejected ({reasons}); "
+                f"limit is {REJECT_PERCENT}%, ${RENT_MIN:.0f}..${RENT_MAX:,.0f} a week",
+            )
+        )
+    if summary.pair_mismatch:
+        findings.append(
+            Finding(
+                "suppression_mismatch",
+                f"{summary.pair_mismatch} Count/Median pairs are suppressed in only one cell",
+            )
+        )
+    for sheet in summary.sheets:
+        if sheet.latest_unknown * 100 > UNKNOWN_PERCENT * sheet.latest_cells:
+            findings.append(
+                Finding(
+                    "rent_unknown",
+                    f"{sheet.latest_unknown} of {sheet.latest_cells} medians are suppressed in "
+                    f"the latest period of a sheet (limit is {UNKNOWN_PERCENT}% of a sheet)",
+                )
+            )
+            break
+    for sheet in summary.sheets:
+        if sheet.latest_bad * 100 > REJECT_PERCENT * sheet.latest_cells:
+            findings.append(
+                Finding(
+                    "rent_rejects",
+                    f"{sheet.latest_bad} of {sheet.latest_cells} medians in the latest period of "
+                    f"a sheet are rejected (limit is {REJECT_PERCENT}% of a sheet)",
+                )
+            )
+            break
+    if summary.count_invalid:
+        findings.append(
+            Finding(
+                "count_invalid",
+                f"{summary.count_invalid} medians have a count that is blank, not a whole "
+                "number or below 1",
+            )
+        )
+    label_period = period_from_label(summary.latest_label)
+    if label_period is not None and label_period != period:
+        findings.append(
+            Finding(
+                "period_mismatch",
+                f"the file name gives {period} but the header's latest period is {label_period}",
+            )
+        )
+    return findings
+
+
+def _against_last(summary: Summary, last: dict[str, Any] | None, period: str) -> list[Finding]:
+    findings: list[Finding] = []
     if last is not None:
         last_rows = last.get("rows")
         if isinstance(last_rows, int) and last_rows > 0:

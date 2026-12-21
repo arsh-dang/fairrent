@@ -6,12 +6,12 @@ import argparse
 import logging
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
 from fairrent.fetch import run
-from fairrent.fetch.errors import SourceConfigError
+from fairrent.fetch.errors import FetchError, SourceConfigError
 from fairrent.fetch.sources import load_sources
 from fairrent.fetch.store import Store
 from fairrent.redact import Redactor, install_logging_redaction
@@ -30,10 +30,22 @@ def _parser() -> argparse.ArgumentParser:
     )
     fetch.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     fetch.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    manual = commands.add_parser(
+        "import", help="import a file you obtained by hand for a manual source"
+    )
+    manual.add_argument("--source", required=True, help="a source with mode = manual")
+    manual.add_argument("--file", required=True, type=Path, help="the .xlsx file to import")
+    manual.add_argument(
+        "--load", action="store_true", help="load after a clean import (needs an adapter)"
+    )
+    manual.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    manual.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     return parser
 
 
-def _fetch(args: argparse.Namespace) -> int:
+def _with_redaction(
+    args: argparse.Namespace, body: Callable[[argparse.Namespace, Redactor], int]
+) -> int:
     try:
         redactor = Redactor.from_env(os.environ)
     except ValueError as exc:
@@ -41,9 +53,36 @@ def _fetch(args: argparse.Namespace) -> int:
         return SourceConfigError.exit_code
     restore = install_logging_redaction(redactor)
     try:
-        return _fetch_with(args, redactor)
+        return body(args, redactor)
     finally:
         restore()
+
+
+def _import_with(args: argparse.Namespace, redactor: Redactor) -> int:
+    try:
+        sources = load_sources(args.config)
+        if args.source not in sources:
+            print(f"unknown source: {args.source!r}; known: {', '.join(sources)}", file=sys.stderr)
+            return SourceConfigError.exit_code
+        result = run.import_file(
+            sources[args.source], Store(args.data_dir), args.file, date.today(), load=args.load
+        )
+    except SourceConfigError as exc:
+        print(f"config error: {redactor.scrub(str(exc))}", file=sys.stderr)
+        return exc.exit_code
+    except FetchError as exc:
+        print(redactor.scrub(f"{args.source}: error (exit {exc.exit_code}) {exc}"), file=sys.stderr)
+        return exc.exit_code
+    print(
+        redactor.scrub(
+            f"{result.source}: {result.status} (exit {result.exit_code}) {result.message}"
+        )
+    )
+    return result.exit_code
+
+
+def _fetch(args: argparse.Namespace) -> int:
+    return _with_redaction(args, _fetch_with)
 
 
 def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
@@ -72,6 +111,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     if args.command == "fetch":
         return _fetch(args)
+    if args.command == "import":
+        return _with_redaction(args, _import_with)
     return SourceConfigError.exit_code  # pragma: no cover - argparse requires a command
 
 

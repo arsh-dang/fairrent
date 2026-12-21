@@ -2,7 +2,7 @@
 name: refresh-data
 description: Fetch the latest rental source files with `fairrent fetch`, summarise the outcome, and on drift or learning mode propose the fix for the user to approve. Use when asked to refresh, update or check the rental data.
 ---
-1. Run `uv run fairrent fetch` (add `--source X` if asked). Never add `--load` unless the user says so. Never retry a 403 with other headers or hosts.
+1. Run `uv run fairrent fetch` (add `--source X` if asked). Never add `--load` unless the user says so. Manual sources (`mode = "manual"`) are skipped by fetch; use `fairrent import --source X --file PATH` only for a file the user supplied. Never retry a 403 with other headers or hosts.
 2. Summarise from the output, `data/manifest.json` (last entries) and `data/drift/`: per source the status, period, rows and exit code.
 3. Act on the exit code:
    - 0: report fetched or unchanged.

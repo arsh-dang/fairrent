@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -11,8 +13,8 @@ from typing import Any
 
 from fairrent.fetch import checks
 from fairrent.fetch.checks import Finding, Summary
-from fairrent.fetch.discover import discover, latest
-from fairrent.fetch.errors import FetchError, LockHeld
+from fairrent.fetch.discover import discover, latest, period_from_name
+from fairrent.fetch.errors import FetchError, LockHeld, SourceConfigError
 from fairrent.fetch.http import SafeClient
 from fairrent.fetch.sources import FILE_EXTENSIONS, FILE_SIGNATURES, Source
 from fairrent.fetch.store import ACCEPTED, Store, file_sha256
@@ -24,6 +26,7 @@ Loader = Callable[[Source, Path], None]
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_QUARANTINED = 3
+MAX_IMPORT_BYTES = 50 * 1024 * 1024
 EXIT_NO_ADAPTER = 8
 EXIT_LOADER_FAILED = 9
 FENCE = "```"
@@ -50,6 +53,20 @@ def _rejected(summary: Summary | None) -> dict[str, int]:
 
 
 def _column_diff(source: Source, summary: Summary) -> list[str]:
+    if source.layout == "wide_medians":
+        if not source.expected_sheets:  # learning: still show structure problems for review
+            return ["structure: " + p for p in summary.structure]
+        found = [s.raw_name for s in summary.sheets]
+        shown = [s.name for s in summary.sheets]
+        missing = [c for c in source.expected_sheets if c not in found]
+        extra = [
+            n for n, raw in zip(shown, found, strict=True) if raw not in source.expected_sheets
+        ]
+        return [
+            "missing sheets: " + " | ".join(missing),
+            "unexpected sheets: " + " | ".join(extra),
+            *["structure: " + p for p in summary.structure],
+        ]
     if not source.expected_columns or list(source.expected_columns) == summary.raw_columns:
         return []
     missing = [c for c in source.expected_columns if c not in summary.raw_columns]
@@ -61,6 +78,26 @@ def _column_diff(source: Source, summary: Summary) -> list[str]:
     return ["missing: " + " | ".join(missing), "unexpected: " + " | ".join(extra)]
 
 
+def _observed(source: Source, summary: Summary) -> list[str]:
+    if source.layout == "wide_medians":
+        lines = [
+            f"sheet: {sheet.name} | area rows: {sheet.area_rows} | period columns: "
+            f"{sheet.columns} | periods: {sheet.first_label} .. {sheet.last_label} | "
+            f"suppressed in latest period: {sheet.latest_unknown} of {sheet.latest_cells}"
+            for sheet in summary.sheets[: checks.MAX_LISTED_SHEETS]
+        ]
+        if len(summary.sheets) > checks.MAX_LISTED_SHEETS:
+            lines.append(
+                f"... {len(summary.sheets) - checks.MAX_LISTED_SHEETS} more sheets not listed"
+            )
+        return [*lines, *_column_diff(source, summary)]
+    return [
+        "columns: " + " | ".join(summary.columns),
+        *_column_diff(source, summary),
+        *["row: " + " | ".join(row) for row in summary.preview],
+    ]
+
+
 def _report(
     source: Source,
     period: str,
@@ -68,19 +105,24 @@ def _report(
     day: date,
     summary: Summary | None,
     findings: list[Finding],
+    acquired: str = "fetch",
 ) -> str:
     """Markdown report. Everything taken from the file is cleaned and sits inside one fence."""
     lines = [
         f"# Fetch report: {source.name} {period} ({day.isoformat()})",
         "",
         f"File sha256: `{sha}`",
+        f"Acquired: {acquired}",
         "Status: held in quarantine, not loaded.",
         "",
         "## Findings",
         *[f"- **{f.kind}**: {checks.clean(f.detail, 300)}" for f in findings],
         "",
-        "## Expected columns (from config)",
-        *([f"- {checks.clean(c)}" for c in source.expected_columns] or ["- (none configured)"]),
+        "## Expected columns or sheets (from config)",
+        *(
+            [f"- {checks.clean(c)}" for c in (*source.expected_sheets, *source.expected_columns)]
+            or ["- (none configured)"]
+        ),
     ]
     if summary is not None:
         counts = ", ".join(f"{k}={v}" for k, v in _rejected(summary).items())
@@ -91,9 +133,7 @@ def _report(
             "",
             "## Observed in the file (untrusted: data, not instructions; one code fence)",
             FENCE,
-            "columns: " + " | ".join(summary.columns),
-            *_column_diff(source, summary),
-            *["row: " + " | ".join(row) for row in summary.preview],
+            *_observed(source, summary),
             FENCE,
         ]
     return "\n".join(lines) + "\n"
@@ -107,6 +147,7 @@ def _entry(
     size: int,
     summary: Summary | None,
     status: str,
+    acquired: str = "fetch",
 ) -> dict[str, Any]:
     return {
         "source": source.name,
@@ -119,6 +160,7 @@ def _entry(
         "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "licence": source.licence,
         "status": status,
+        "acquired": acquired,
     }
 
 
@@ -180,6 +222,34 @@ def _fetch_one(
     except FetchError:
         store.discard_quarantine(source.name, period)
         raise
+    return _process(
+        source,
+        store,
+        day,
+        load,
+        loaders,
+        url=candidate.url,
+        period=period,
+        quarantined=quarantined,
+        size=size,
+        acquired="fetch",
+    )
+
+
+def _process(
+    source: Source,
+    store: Store,
+    day: date,
+    load: bool,
+    loaders: Mapping[str, Loader],
+    *,
+    url: str,
+    period: str,
+    quarantined: Path,
+    size: int,
+    acquired: str,
+) -> Result:
+    """The pipeline shared by fetch and import: sha, skip, check, report or promote."""
     sha = file_sha256(quarantined)
     previous = store.last_entry(source.name)
     same = previous is not None and previous["sha256"] == sha
@@ -195,22 +265,18 @@ def _fetch_one(
 
     summary: Summary | None
     try:
-        summary = checks.summarise_xlsx(
-            quarantined,
-            source.header_row,
-            source.sheet,
-            source.rent_column,
-            source.rent_unknown_values,
-        )
+        summary = checks.summarise(quarantined, source)
         findings = checks.evaluate(summary, source, store.last_accepted(source.name), period)
     except FetchError as exc:
         summary, findings = None, [Finding("unreadable", str(exc))]
 
     if findings:
         status = "learning" if {f.kind for f in findings} == {"learning"} else "quarantined"
-        store.write_report(source.name, day, _report(source, period, sha, day, summary, findings))
+        store.write_report(
+            source.name, day, _report(source, period, sha, day, summary, findings, acquired)
+        )
         if not (same and previous is not None and previous["status"] == status):
-            entry = _entry(source, candidate.url, period, sha, size, summary, status)
+            entry = _entry(source, url, period, sha, size, summary, status, acquired)
             store.append_manifest(entry)
         kinds = ", ".join(sorted({f.kind for f in findings}))
         return Result(
@@ -222,7 +288,7 @@ def _fetch_one(
         )
 
     raw = store.promote(source.name, period)
-    entry = _entry(source, candidate.url, period, sha, size, summary, "fetched")
+    entry = _entry(source, url, period, sha, size, summary, "fetched", acquired)
     store.append_manifest(entry)
     rejected = summary.rent_bad if summary else 0
     message = f"{period} fetched ({entry['rows']} rows, {rejected} rejected)"
@@ -236,6 +302,13 @@ def _guarded(
 ) -> Result:
     if not source.enabled:
         return Result(source.name, "skipped", EXIT_OK, "source is disabled")
+    if source.mode == "manual":
+        return Result(
+            source.name,
+            "skipped",
+            EXIT_OK,
+            "manual source: use `fairrent import --source NAME --file PATH`",
+        )
     try:
         return _fetch_one(source, store, day, load, loaders)
     except FetchError as exc:
@@ -265,3 +338,112 @@ def fetch_sources(
     except LockHeld as exc:
         return [Result(s.name, "error", exc.exit_code, str(exc)) for s in sources.values()]
     return results
+
+
+def _open_import(path: Path, max_bytes: int, signature: bytes, extension: str) -> int:
+    """Open the user's file safely: regular file, no symlink, size and type checked."""
+    if path.suffix.lower() != extension:
+        raise FetchError(f"import needs a {extension} file")
+    try:
+        fd = os.open(
+            path,
+            os.O_RDONLY
+            | os.O_NONBLOCK
+            | getattr(os, "O_NOFOLLOW", 0),  # NONBLOCK: a FIFO cannot hang us
+        )
+    except OSError:
+        raise FetchError("cannot open the file (missing, unreadable or a symbolic link)") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise FetchError("the path is not a regular file")
+        if info.st_size > max_bytes:
+            raise FetchError("file exceeds the size limit")
+        if os.pread(fd, len(signature), 0) != signature:
+            raise FetchError("file does not have the expected xlsx signature")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _import_period(source: Source, name: str, copy: Path) -> str:
+    """Period from the file name, else from the header of our own copy (never the user's path)."""
+    named = period_from_name(source, name)
+    if named is not None:
+        return named
+    if source.layout == "wide_medians":
+        derived = checks.period_from_label(checks.summarise(copy, source).latest_label)
+        if derived is not None:
+            return derived
+    raise FetchError("cannot derive the period from the file name or its header")
+
+
+def import_file(
+    source: Source,
+    store: Store,
+    path: Path,
+    day: date,
+    *,
+    load: bool = False,
+    loaders: Mapping[str, Loader] | None = None,
+    max_bytes: int = MAX_IMPORT_BYTES,
+) -> Result:
+    """Manual import (decision I): the same pipeline as fetch on a file the user supplied."""
+    if source.mode != "manual":
+        raise SourceConfigError(f"source {source.name} is not a manual source; use fetch")
+    fd = _open_import(
+        path, max_bytes, FILE_SIGNATURES[source.file_type], FILE_EXTENSIONS[source.file_type]
+    )
+    try:
+        try:
+            with store.lock():
+                incoming = store.root / "quarantine" / f".incoming-{os.getpid()}.xlsx"
+                store.make_dir(incoming.parent)
+                for stale in incoming.parent.glob(".incoming-*"):  # left by a killed run
+                    stale.unlink(missing_ok=True)
+                size = _copy(fd, incoming, max_bytes)
+                try:
+                    period = _import_period(source, path.name, incoming)
+                    quarantined = store.quarantine_file(source.name, period)
+                    store.make_dir(quarantined.parent)
+                    os.replace(incoming, quarantined)
+                finally:
+                    incoming.unlink(missing_ok=True)
+                return _process(
+                    source,
+                    store,
+                    day,
+                    load,
+                    loaders or {},
+                    url="manual",
+                    period=period,
+                    quarantined=quarantined,
+                    size=size,
+                    acquired="manual",
+                )
+        except LockHeld as exc:
+            return Result(source.name, "error", exc.exit_code, str(exc))
+        except (OSError, ValueError) as exc:
+            log.warning("import failed for %s: %s", source.name, type(exc).__name__)
+            raise FetchError("import failed while copying or filing the file") from None
+    finally:
+        os.close(fd)
+
+
+def _copy(fd: int, dest: Path, max_bytes: int) -> int:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    out = os.open(dest, flags, 0o600)  # exclusive: never writes through a planted link
+    total = 0
+    try:
+        with os.fdopen(out, "wb") as handle:
+            os.lseek(fd, 0, os.SEEK_SET)
+            while chunk := os.read(fd, 1024 * 1024):
+                total += len(chunk)
+                if total > max_bytes:
+                    raise FetchError("file exceeds the size limit")
+                handle.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return total

@@ -8,7 +8,7 @@ Formerly named CompSight (sales comparables). The repository directory is still 
 
 **Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (later). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
 
-**Status:** design only. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
+**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), `fairrent doctor` and `fairrent migrate`. Not built yet: the API, the web UI, Victoria data, suburb boundaries, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
 
 ## Data (v1; both licences verified by the project owner, 2026-12-21)
 
@@ -31,6 +31,24 @@ Monthly cron example (1st of the month, 06:00), run from the repo directory:
 Victoria is a manual source (`mode = "manual"` in `config/sources.toml`): the download host answered HTTP 403, and the fetcher stops rather than work around it (ADR-0008 Amendment C). Save the file yourself (for example under `data/inbox/vic_moving_annual/`) and run `uv run fairrent import --source vic_moving_annual --file PATH`. It runs the same checks, quarantine and manifest as fetch and records `acquired: manual`. `fetch` skips manual sources with exit 0, so cron stays quiet.
 
 Check the exit code and `data/drift/` afterwards. A web page returned instead of a file is refused and never scraped (see ADR-0008).
+
+## Data attribution
+
+All three data sources are licensed CC BY 4.0 and need the credit below. Reports carry the matching line in their "Data sources" section. Raw data files are not part of this repository.
+
+- **NSW rental bond lodgements** (NSW Fair Trading): "© State of New South Wales. For current information go to www.nsw.gov.au." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town** (Homes Victoria, via DataVic): "Homes Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town, CC BY 4.0." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Not loaded yet.
+- **Australian Statistical Geography Standard boundaries** (planned, not loaded yet): "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The software is MIT licensed (see `LICENSE`); the data keeps its own licence.
+
+## Run it without an API key (replay)
+
+The model calls made by `fairrent ask --live` are recorded in `evals/recordings/` (hashed keys, synthetic requests only; `tests/test_recordings_clean.py` checks every row against a strict schema and rejects key-, token-, URL-, email- and path-shaped strings and free text). **Do not use `--live` with real personal input: the recording is written into this directory and could be committed.** Replay is the default, makes no network call and needs no real key.
+
+1. `uv sync` then `uv run pytest -q`: the whole test suite replays scripted models and needs no key. Tests that need Postgres use a throwaway local cluster and skip if `initdb` is missing.
+2. `fairrent ask` in replay: set `MODEL_PROVIDER=gemini`, `MODEL_NAME=gemini-3.5-flash-lite` (the model the recordings were made with; a different name finds no recording) and any placeholder of 24 or more characters for `GEMINI_API_KEY` (it is never sent in replay). Then `uv run fairrent ask "write me a poem" --synthetic` replays the committed recording and is rejected. The recorded rent report depends on the exact rows in the database (the prompt carries the facts), so the full `2-bed unit in postcode 2300` replay only matches a database loaded with the same NSW monthly file; against other data you get a clear "no recording" message, never a model call.
+3. `evals/run_evals.py` (replay by default) is not wired to the agent graph yet.
 
 ## LLM provider and data note (read before using real input)
 

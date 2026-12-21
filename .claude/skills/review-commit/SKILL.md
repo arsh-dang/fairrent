@@ -10,6 +10,7 @@ Use this instead of committing by hand. Never skip a step, never commit with ope
    - `uv run ruff format . && uv run ruff check --fix .`
    - `uv run mypy src`
    - `uv run pytest -q` (exit 5, no tests collected, counts as a failure)
+   - recordings scan: `uv run pytest -q tests/test_recordings_clean.py` (also part of the run above; fail if any recording holds a key, token, signature, URL, email, path or unexpected free text)
 3. Run the reviewers (agents, in parallel, each told which files changed):
    - spec-reviewer, security-reviewer, architecture-reviewer: always.
    - data-reviewer: also when any changed path is SQL (`*.sql`), under `migrations/`, a loader, an adapter, or a schema or data file.

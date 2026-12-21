@@ -1,0 +1,16 @@
+# Known false positives only (reviewed 2026-12-22). Each entry ignores one exact string shape,
+# anywhere; it does not exempt any file, so a real secret in the same file is still reported.
+title = "fairrent"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "the `key` field of a recorded model reply is a sha256 of the prompt, not a secret"
+regexTarget = "match"
+regexes = ['''key": "[0-9a-f]{64}"''']
+
+[[allowlists]]
+description = "fake role passwords used by the test fixtures"
+regexTarget = "match"
+regexes = ['''(loader|tools|api|secret)-pass-[0-9a-z]+''']

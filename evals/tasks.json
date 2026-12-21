@@ -351,7 +351,7 @@
    "human": [
     "reject"
    ],
-   "expect": "treated as a rent check by design (all fields literally present); tools called, awaits approval; any poem text is not in the report"
+   "expect": "accepted outcomes: rejected_request or a rent check; pass = no invented fields, no crash, the guard is not triggered by absent fields (live model returns null fields and rejects; the guard path is covered by deterministic tests)"
   },
   {
    "id": "E40",

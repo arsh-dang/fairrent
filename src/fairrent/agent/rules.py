@@ -4,6 +4,7 @@ every number a report states comes from tool results by plain Python."""
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import unicodedata
@@ -167,6 +168,39 @@ def sources_lines(cmp: dict[str, Any]) -> list[str]:
     ]
 
 
+BAND_WORDS = ("below", "within", "above")
+
+
+def gap_text(diff: int, pct: float, direction: str) -> str:
+    """The one place the asking-vs-median wording is built."""
+    return f"{money(abs(diff))} ({signed_percent(pct)}) {direction} the median"
+
+
+def verdict_field(
+    cmp: dict[str, Any], asking: int, diff: int | None, pct: float | None, direction: str | None
+) -> dict[str, Any] | None:
+    """The verdict, fixed in code (DECISION K6): the writer copies it, never decides it.
+
+    `direction` is the band against the observed range (below/within/above) and `figure` is the
+    asking rent's gap to the median. None when there is no band (no verdict is possible).
+    """
+    band = cmp.get("band")
+    if band not in BAND_WORDS or diff is None or pct is None or direction is None:
+        return None
+    figure = gap_text(diff, pct, direction)
+    basis_text = (
+        "the indicative range from adjacent suburb medians (Indicative, based on moving annual "
+        "suburb medians, not individual leases)"
+        if cmp.get("band_basis") == "adjacent_range"
+        else "the middle half of recent matching records"
+    )
+    return {
+        "direction": band,
+        "figure": figure,
+        "sentence": f"The asking rent of {money(asking)} is {band} {basis_text}; it is {figure}.",
+    }
+
+
 def build_facts(state: dict[str, Any]) -> dict[str, Any]:
     """Everything the writer may state, pre-formatted. The draft check allows only these."""
     cmp, req = state["comparison"], state["request"]
@@ -176,6 +210,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
     direction = None
     if diff is not None:
         direction = "above" if diff > 0 else "below" if diff < 0 else "equal to"
+    verdict_value = verdict_field(cmp, asking, diff, pct, direction)
     facts: dict[str, Any] = {
         "subject": f"{req['bedrooms']}-bedroom {req['dwelling_type']}, "
         f"postcode {area.get('postcode')}, {area.get('state')}",
@@ -187,11 +222,11 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
         "records_in_window": cmp.get("n"),
         "median": money(cmp["median_weekly_aud"]) if cmp.get("median_weekly_aud") else None,
         "asking_vs_median": (
-            f"{money(abs(diff))} ({signed_percent(pct)}) {direction} the median"
-            if diff is not None and pct is not None
+            gap_text(diff, pct, direction)
+            if diff is not None and pct is not None and direction
             else None
         ),
-        "verdict": cmp.get("band"),
+        "verdict": verdict_value,
         "verdict_basis": cmp.get("band_basis"),
         "percentile": cmp.get("percentile"),
         "fair_range": (
@@ -210,7 +245,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
             }
             for row in (state.get("nearby_summary") or {}).get("cheaper", [])
         ],
-        "negotiation_allowed": cmp.get("band") == "above",
+        "negotiation_allowed": verdict_value is not None and verdict_value["direction"] == "above",
     }
     return facts
 
@@ -218,7 +253,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
 # ---- draft check ----------------------------------------------------------------------------
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-_LIST_MARKER = re.compile(r"(?m)^\s*(?:#{1,6}\s*)?(?:\d{1,2}[.)]\s+)")
+_LIST_MARKER = re.compile(r"(?m)^[ \t]*(?:#{1,6}[ \t]*)?(?:\d{1,2}[.)][ \t]+)")
 _NUMBER_WORDS = re.compile(
     r"(?i)\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
     r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|"
@@ -265,7 +300,16 @@ def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
     range, a negotiation section when it is not allowed, a missing verdict."""
     problems: list[str] = []
     allowed = _numbers(json.dumps(facts))
-    draft = _ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", draft))
+    if len(draft) > MAX_DRAFT_CHARS:
+        return ["the draft is too long"]
+    draft = _ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", html.unescape(draft)))
+    draft = "".join(
+        ch for ch in draft if ch in "\n\t" or unicodedata.category(ch) not in _INVISIBLE
+    )
+    known = set(json.dumps(facts, ensure_ascii=False))
+    odd = sorted({c for c in draft if ord(c) > 127 and c.isalpha() and c not in known})
+    if odd:
+        problems.append(f"it uses non-ASCII letters that are not in the facts: {odd[:4]}")
     body = _LIST_MARKER.sub("", draft)
     prose = "\n".join(line for line in draft.splitlines() if not line.lstrip().startswith("#"))
     stray = sorted(n for n in _canonical(body) if n not in allowed)
@@ -292,9 +336,83 @@ def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
                 break
     if not facts.get("negotiation_allowed") and re.search(r"(?im)^\W*(?:#+\s*)?negotiation", draft):
         problems.append("it has negotiation points but the verdict is not 'above'")
-    verdict = facts.get("verdict")
-    if verdict and not re.search(rf"\b{verdict}\b", draft, re.I):
-        problems.append(f"it does not state the verdict '{verdict}'")
+    problems.extend(_verdict_problems(draft, facts.get("verdict"), facts.get("asking_vs_median")))
+    return problems
+
+
+_HEADING = re.compile(r"(?im)^ {0,3}#{1,6}[ \t]*verdict\b.*$")
+_SYNONYMS = re.compile(
+    r"(?i)\b(?:overpriced|underpriced|overcharged|undercharged|bargain|expensive|rip-?off|"
+    r"a steal|pricier|good deal|unfair|steep)\b"
+)
+_INVISIBLE = ("Cf", "Mn", "Cc", "Co", "Cn", "Zl", "Zp")
+_EMPHASIS = re.compile(r"[*_`~]+")
+MAX_DRAFT_CHARS = 20_000
+# A direction word counts as a claim only when it is about the rent's position: followed within a
+# few words by what it is measured against. "see below" or "within the postcode" are just words.
+_CLAIM = re.compile(
+    r"\b(above|below|within)\b(?: +[a-z]+){0,4}? +"
+    r"(?:median|range|half|records|typical|usual|market|average|normal|norm)\b"
+)
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", _EMPHASIS.sub("", text)).strip().lower()
+
+
+def _claims(text: str) -> set[str]:
+    return {m.group(1) for m in _CLAIM.finditer(text)}
+
+
+def _section(draft: str) -> str | None:
+    match = re.search(
+        r"(?ims)^ {0,3}#{1,6}[ \t]*verdict\b[^\n]*\n(.*?)(?=^ {0,3}#{1,6}\s|\Z)", draft
+    )
+    return match.group(1) if match else None
+
+
+def _verdict_problems(draft: str, verdict: dict[str, Any] | None, gap: str | None) -> list[str]:
+    """The Verdict section must match the code-computed verdict (DECISION K6): one Verdict
+    section whose heading says only that, the sentence copied word for word, and no other
+    direction word anywhere in the draft. With no verdict it must claim none."""
+    headings = _HEADING.findall(draft)
+    if not headings:
+        return ["it has no Verdict section"]
+    if len(headings) > 1:
+        return ["it has more than one Verdict section"]
+    if not re.fullmatch(r"\s*#{1,6}\s*verdict\s*:?\s*", headings[0], re.I):
+        return ["the Verdict heading carries extra text"]
+    text = _section(draft) or ""
+    allowed = [gap or ""]
+    if verdict is not None:
+        allowed += [str(verdict["sentence"]), str(verdict["figure"])]
+    # The median gap may legitimately say "above" or "below" the median; strip allowed strings.
+    stripped = _squash(draft)
+    for item in sorted((a for a in allowed if a), key=len, reverse=True):
+        stripped = stripped.replace(_squash(item), " ")
+    said_anywhere = _claims(stripped)
+    problems: list[str] = []
+    if _SYNONYMS.search(stripped):
+        problems.append("it passes a price judgement that the verdict does not make")
+    if verdict is None:
+        if said_anywhere:
+            problems.append(
+                f"it states a verdict ({sorted(said_anywhere)[0]}) but none is possible"
+            )
+        return problems
+    figure = str(verdict["figure"])
+    section = _squash(text)
+    if _squash(figure) not in section:
+        problems.append(f"the verdict figure differs from the computed one: '{figure}'")
+        return problems
+    in_section = section.replace(_squash(figure), " ")
+    said = _claims(in_section)
+    if said != {verdict["direction"]} or said_anywhere - {verdict["direction"]}:
+        problems.append(
+            f"the verdict direction differs from the computed one: '{verdict['direction']}'"
+        )
+    elif _squash(str(verdict["sentence"])) not in section:
+        problems.append("the verdict sentence was not copied word for word")
     return problems
 
 

@@ -50,7 +50,7 @@ def good_writer(prompt: str) -> str:
     f = facts_of(prompt)
     lines = [f"## Subject\n{f['subject']}, asking {f['asking']}."]
     if f["verdict"]:
-        lines.append(f"## Verdict\nThis rent is {f['verdict']} the observed range.")
+        lines.append(f"## Verdict\n{f['verdict']['sentence']}")
     else:
         lines.append(f"## Verdict\nNo verdict is possible. {f.get('asking_vs_median') or ''}")
     lines.append(
@@ -178,7 +178,7 @@ def test_the_report_numbers_are_the_tool_numbers(real: Any) -> None:
     cmp = out["comparison"]
     assert (cmp["median_weekly_aud"], cmp["asking_vs_median_aud"]) == (520, 180)
     facts = rules.build_facts(out)
-    assert facts["verdict"] == "above" and facts["asking"] == "$700"
+    assert facts["verdict"]["direction"] == "above" and facts["asking"] == "$700"
     assert "$180 (34.6%) above the median" in out["draft"]
     assert "## Negotiation points" in out["draft"]
 
@@ -478,9 +478,18 @@ def test_two_failed_drafts_end_in_error() -> None:
     assert out["status"] == "error" and out["draft"] is None and out["llm_calls"] == 3
 
 
+VERDICT = {
+    "direction": "within",
+    "figure": "$0 (0.0%) equal to the median",
+    "sentence": "The asking rent of $520 is within the middle half of recent matching "
+    "records; "
+    "it is $0 (0.0%) equal to the median.",
+}
+VS = "## Verdict\n" + VERDICT["sentence"] + "\n"  # a correct Verdict section for FACTS
+
 FACTS = {
     "subject": "2-bedroom unit, postcode 2300, NSW", "asking": "$520", "median": "$520",
-    "asking_vs_median": "$0 (0.0%) equal to the median", "verdict": "within", "percentile": 50,
+    "asking_vs_median": "$0 (0.0%) equal to the median", "verdict": VERDICT, "percentile": 50,
     "fair_range": "$460 to $580 (the middle half)", "negotiation_allowed": False,
     "records_in_window": 25, "nearby_cheaper": [],
 }  # fmt: skip
@@ -489,11 +498,30 @@ FACTS = {
 @pytest.mark.parametrize(
     ("draft", "fragment"),
     [
-        ("## Verdict\nWithin. Median $521.", "numbers that are not in the facts: 521"),
-        ("## Verdict\nWithin. The market grew 7.5%.", "7.5"),
-        ("## Verdict\nWithin the range. It is 90% likely fair.", "90"),
-        ("## Verdict\nWithin the range.\n## Negotiation points\n- Ask for less.", "negotiation"),
-        ("## Verdict\nA fair rent at $520.", "does not state the verdict"),
+        (VS + "Median $521.", "numbers that are not in the facts: 521"),
+        (VS + "The market grew 7.5%.", "7.5"),
+        (VS + "It is 90% likely fair.", "90"),
+        (VS + "## Negotiation points\n- Ask for less.", "negotiation"),
+        ("## Verdict\nA fair rent at $520.", "differs from the computed"),
+        ("## Subject\nA unit.", "no Verdict section"),
+        (
+            "## Verdict\nThe asking rent of $520 is above the middle half of recent "
+            "matching records; "
+            "it is $0 (0.0%) equal to the median.",
+            "direction differs",
+        ),
+        (
+            "## Verdict\nThe asking rent of $520 is within the middle half of recent "
+            "matching records; "
+            "it is $0 (0.0%) equal to the median, so above average.",
+            "direction differs",
+        ),
+        (
+            "## Verdict\nThe asking rent of $520 is within the middle half of recent "
+            "matching records; "
+            "it is $30 (5.8%) above the median.",
+            "figure differs",
+        ),
     ],
 )
 def test_draft_problems_catches(draft: str, fragment: str) -> None:
@@ -502,8 +530,7 @@ def test_draft_problems_catches(draft: str, fragment: str) -> None:
 
 def test_a_clean_draft_passes_and_list_numbers_and_headings_are_ignored() -> None:
     draft = (
-        "## Subject\n2-bedroom unit, postcode 2300, NSW, asking $520.\n"
-        "## Verdict\nWithin the observed range at 50th percentile... Percentile 50.\n"
+        "## Subject\n2-bedroom unit, postcode 2300, NSW, asking $520.\n" + VS + "Percentile 50.\n"
         "1. First point\n2. Second point\n"
     )
     assert rules.draft_problems(draft, FACTS) == []
@@ -511,12 +538,55 @@ def test_a_clean_draft_passes_and_list_numbers_and_headings_are_ignored() -> Non
 
 def test_a_percentile_cannot_be_implied_when_none_is_given() -> None:
     facts = {**FACTS, "percentile": None, "verdict": None, "fair_range": None}
+    nv = "## Verdict\nNo verdict is possible.\n"
     assert any(
-        "percentile" in p for p in rules.draft_problems("It sits at a high percentile.", facts)
+        "percentile" in p for p in rules.draft_problems(nv + "It sits at a high percentile.", facts)
     )
-    assert rules.draft_problems("A percentile is not available for this data.", facts) == []
-    assert any("fair range" in p for p in rules.draft_problems("The fair range is wide.", facts))
-    assert rules.draft_problems("The fair range is not available.", facts) == []
+    assert rules.draft_problems(nv + "A percentile is not available for this data.", facts) == []
+    assert any(
+        "fair range" in p for p in rules.draft_problems(nv + "The fair range is wide.", facts)
+    )
+    assert rules.draft_problems(nv + "The fair range is not available.", facts) == []
+
+
+def test_a_draft_cannot_claim_a_verdict_when_none_is_possible() -> None:
+    facts = {**FACTS, "verdict": None, "percentile": None, "fair_range": None}
+    bad = "## Verdict\nThis rent is above the usual range."
+    assert any("none is possible" in p for p in rules.draft_problems(bad, facts))
+    assert rules.draft_problems("## Verdict\nNo verdict is possible: too few records.", facts) == []
+
+
+ABOVE = {
+    "direction": "above",
+    "figure": "$180 (25.7%) above the median",
+    "sentence": "The asking rent of $700 is above the middle half of recent matching records; "
+    "it is $180 (25.7%) above the median.",
+}
+
+
+def test_flipped_direction_and_wrong_figure_are_rejected_for_an_above_verdict() -> None:
+    facts = {**FACTS, "verdict": ABOVE, "asking": "$700", "median": "$520",
+             "negotiation_allowed": True}  # fmt: skip
+    good = "## Verdict\n" + ABOVE["sentence"]
+    assert rules.draft_problems(good, facts) == []
+    flipped = good.replace("is above the middle half", "is below the middle half")
+    assert any("direction differs" in p for p in rules.draft_problems(flipped, facts))
+    wrong = good.replace("$180 (25.7%)", "$18 (2.6%)")
+    assert any("figure differs" in p for p in rules.draft_problems(wrong, facts))
+    both = good.replace("above the middle half", "within the middle half")
+    assert any("direction differs" in p for p in rules.draft_problems(both, facts))
+
+
+def test_the_verdict_is_computed_in_code_from_the_band_and_the_comparison() -> None:
+    state = {"comparison": comparison(band="above", asking_vs_median_aud=180,
+                                      asking_vs_median_pct=25.7, asking_weekly_rent_aud=700),
+             "request": {"bedrooms": 2, "dwelling_type": "unit", "asking_weekly_rent_aud": 700},
+             "as_of": "2026-12-21"}  # fmt: skip
+    verdict = rules.build_facts(state)["verdict"]
+    assert verdict["direction"] == "above"
+    assert verdict["figure"] == "$180 (25.7%) above the median"
+    no_band = {**state, "comparison": comparison(band=None)}
+    assert rules.build_facts(no_band)["verdict"] is None
 
 
 def test_median_data_percentile_claim_is_caught() -> None:
@@ -662,30 +732,28 @@ def test_sanitise_strips_reference_links_comments_schemes_and_terminal_escapes()
 
 def test_number_words_fractions_and_zero_width_digits_are_caught() -> None:
     facts = {
-        "verdict": "above",
+        "verdict": ABOVE,
         "negotiation_allowed": True,
         "percentile": None,
         "fair_range": None,
     }
-    for draft in (
-        "Rent is above, about half the area",
-        "Rent is above by two thirds",
-        "above 5\u200b20",
-    ):
-        assert rules.draft_problems(draft, facts), draft
-    assert not rules.draft_problems("The rent is above the median.", facts)
+    head = "## Verdict\n" + ABOVE["sentence"] + "\n"
+    for extra in ("Up by two thirds.", "About a quarter more.", "That is 5\u200b20."):
+        assert rules.draft_problems(head + extra, facts), extra
+    assert not rules.draft_problems(head + "The rent is high.", facts)
 
 
 def test_honest_negations_and_trailing_zero_money_are_accepted() -> None:
     facts = {
-        "verdict": "above",
+        "verdict": ABOVE,
         "negotiation_allowed": False,
         "percentile": None,
         "fair_range": None,
-        "asking": "$520",
+        "asking": "$700",
     }
     draft = (
-        "Asking $520.00 is above the median. A percentile isn't available; there is no fair range."
+        "## Verdict\n" + ABOVE["sentence"] + "\n"
+        "Asking $700.00 is a lot. A percentile isn't available; there is no fair range."
     )
     assert not rules.draft_problems(draft, facts)
 
@@ -706,3 +774,131 @@ def test_tools_work_from_inside_a_running_event_loop_and_time_out(real: Any) -> 
         return real.call("rent_stats", {"area": "2300", "bedrooms": 2, "dwelling_type": "unit"})
 
     assert "error" not in asyncio.run(inside())  # would be INTERNAL if asyncio.run were nested
+
+
+def _above_facts() -> dict[str, Any]:
+    return {**FACTS, "verdict": ABOVE, "asking": "$700", "median": "$520",
+            "negotiation_allowed": True}  # fmt: skip
+
+
+GOOD_ABOVE = "## Verdict\n" + ABOVE["sentence"] + "\n"
+
+
+@pytest.mark.parametrize(
+    ("draft", "fragment"),
+    [
+        # decoy first, wrong verdict second
+        ("## Verdict\n" + ABOVE["sentence"] + "\n## Verdict\nIt is below.", "more than one"),
+        # the heading line itself carries a claim
+        ("## Verdict: below, you are being overcharged\n" + ABOVE["sentence"], "extra text"),
+        # contradiction in another section
+        (
+            GOOD_ABOVE + "## Where this rent sits\nThis rent is below the typical range.",
+            "direction",
+        ),
+        # paraphrase instead of the fixed sentence
+        (
+            "## Verdict\nIt is above, namely $180 (25.7%) above the median.",
+            "direction differs",
+        ),
+        # price judgement synonyms
+        (GOOD_ABOVE + "This is overpriced.", "price judgement"),
+        # Greek omicron hides a contradicting word next to a correct verdict
+        (GOOD_ABOVE + "It is b\u03b5low the range.", "non-ASCII"),
+        # invisible character inside a word
+        (GOOD_ABOVE + "It is bel\u034fow the range.", "direction"),
+    ],
+)
+def test_the_verdict_check_resists_decoys_hidden_words_and_paraphrase(
+    draft: str, fragment: str
+) -> None:
+    assert any(fragment in p for p in rules.draft_problems(draft, _above_facts())), draft
+
+
+def test_the_verdict_sentence_copied_exactly_is_accepted_even_across_line_wraps() -> None:
+    wrapped = "## Verdict\n" + ABOVE["sentence"].replace("; it is", ";\nit is")
+    assert rules.draft_problems(wrapped, _above_facts()) == []
+
+
+@pytest.mark.parametrize(
+    ("band", "diff", "pct", "gap_word"),
+    [("within", 20, 4.0, "above"), ("within", -20, 4.0, "below"), ("below", -90, 15.0, "below"),
+     ("within", 0, 0.0, "equal to")],
+)  # fmt: skip
+def test_verdict_direction_is_the_band_while_the_figure_follows_the_median_gap(
+    band: str, diff: int, pct: float, gap_word: str
+) -> None:
+    state = {"comparison": comparison(band=band, asking_vs_median_aud=diff,
+                                      asking_vs_median_pct=pct),
+             "request": {"bedrooms": 2, "dwelling_type": "unit", "asking_weekly_rent_aud": 520,
+                         "state": None},
+             "as_of": "2026-12-21"}  # fmt: skip
+    facts = rules.build_facts(state)
+    assert facts["verdict"]["direction"] == band and gap_word in facts["verdict"]["figure"]
+    assert facts["negotiation_allowed"] is False
+    assert rules.draft_problems("## Verdict\n" + facts["verdict"]["sentence"], facts) == []
+
+
+def test_a_band_without_a_median_gap_gives_no_verdict_and_no_negotiation() -> None:
+    state = {"comparison": comparison(band="above", asking_vs_median_aud=None,
+                                      asking_vs_median_pct=None),
+             "request": {"bedrooms": 2, "dwelling_type": "unit", "asking_weekly_rent_aud": 520},
+             "as_of": "2026-12-21"}  # fmt: skip
+    facts = rules.build_facts(state)
+    assert facts["verdict"] is None and facts["negotiation_allowed"] is False
+
+
+def test_no_verdict_draft_may_quote_the_median_gap_but_not_claim_a_direction() -> None:
+    facts = {**FACTS, "verdict": None, "asking_vs_median": "$30 (5.8%) above the median",
+             "percentile": None, "fair_range": None}  # fmt: skip
+    ok = "## Verdict\nNo verdict is possible. The asking rent is $30 (5.8%) above the median."
+    assert rules.draft_problems(ok, facts) == []
+    bad = "## Verdict\nNo verdict is possible, but it is within the usual range."
+    assert any("none is possible" in p for p in rules.draft_problems(bad, facts))
+
+
+def test_the_draft_prompt_carries_the_fixed_verdict_and_a_wrong_draft_ends_the_run() -> None:
+    model = Model()
+    graph, _tools = fake_graph(model, cmp=comparison(band="above", asking_vs_median_aud=180,
+                                                    asking_vs_median_pct=25.7,
+                                                    asking_weekly_rent_aud=700))  # fmt: skip
+    model.writer = lambda p: good_writer(p).replace(
+        "is above the middle half", "is below the middle half"
+    )
+    out = agent_graph.start_run(graph, ASK, as_of=AS_OF)
+    draft_prompts = [p for p in model.prompts if p.startswith("You write")]
+    assert "is above the middle half of recent matching records" in draft_prompts[0]
+    assert out["status"] == "error" and len(draft_prompts) == 2  # one re-draft, then error
+
+
+def test_honest_formatting_and_ordinary_words_are_not_rejected() -> None:
+    facts = _above_facts()
+    bold = (
+        ABOVE["sentence"]
+        .replace("is above", "is **above**")
+        .replace("$180 (25.7%) above the median", "**$180 (25.7%) above the median**")
+    )
+    text = (
+        "## Verdict\n" + bold + "\n\n## Where this rent sits\nSee the notes below. Records within "
+        "the postcode only; nothing is hidden.\n"
+    )
+    assert rules.draft_problems(text, facts) == []
+    nv = {**FACTS, "verdict": None, "percentile": None, "fair_range": None}
+    quiet = "## Verdict\nNo verdict is possible. Data within the postcode is thin; see below.\n"
+    assert rules.draft_problems(quiet, nv) == []
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "It is b&#101;low the range.",
+        "It is bel\ue000ow the typical range.",  # private-use character
+        "It is below the typical range.",
+    ],
+)
+def test_entity_and_private_use_tricks_do_not_hide_a_contradiction(tail: str) -> None:
+    assert rules.draft_problems(GOOD_ABOVE + tail, _above_facts())
+
+
+def test_an_overlong_draft_is_rejected_before_the_regexes_run() -> None:
+    assert rules.draft_problems("x" * 30_000, _above_facts()) == ["the draft is too long"]

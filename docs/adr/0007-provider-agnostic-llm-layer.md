@@ -58,3 +58,6 @@ We will use option 1. The detailed rules and numbers live in SPEC §12; this ADR
 - Downside: all three provider packages install unconditionally, widening the dependency surface; accepted for v1, revisit with optional extras. Dependency audit in CI is a next step.
 - Changes the earlier Claude Sonnet default; Anthropic remains supported.
 - Reversible: yes. The provider is config and the wrapper is the single coupling point.
+
+## Amendment 1 (2026-12-21, DECISION K6)
+The LLM never computes numbers, and now it never decides the verdict either. The verdict (direction below/within/above from the band, plus the asking-vs-median figure) is computed in code and passed to the draft step as a fixed field with a ready sentence; the writer copies it. The draft check rejects any draft whose verdict direction or figure does not match. This closes the gap where the check only required a verdict word to appear somewhere in the draft.

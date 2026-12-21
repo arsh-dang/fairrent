@@ -53,3 +53,6 @@ Other review fixes made the same day (spec 9.1): a same-sha file with status `fe
 
 ## Amendment E (K16, 2026-12-22): fixed-URL zip sources
 A source may use `discovery = "fixed_url"` (one exact file under a URL prefix on an allowed host) and `file_type = "shapefile_zip"`, with a pinned `expected_sha256` and a per-source size cap of 1.5 x its declared real size, never above 1 GiB in code. The 50 MB cap stays for every other source. Zips are inspected, not extracted: entry-name allowlist and entry, total and ratio caps. See ADR-0014.
+
+## Amendment F (K15.4 and K17, 2026-12-22): reload
+`fetch --source NAME --reload` runs the loader again over files already in `raw/` (no network, sha256 re-checked against the manifest, oldest period first). It exists because the manifest records `loaded` even when the database is recreated; the loaders already replace one period atomically, so repeating them is safe. The manifest stays append-only: each reload adds a `loaded` entry marked `reload`.

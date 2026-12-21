@@ -156,29 +156,40 @@ _COUNT = {
     "poa": "SELECT count(*) FROM geo.poa",
     "sal": "SELECT count(*) FROM geo.sal",
 }
-# Overlaps of at least the tolerance; a suburb with none that big keeps its single largest overlap
-# (the tolerance cleans up secondary overlaps only, it never makes a known suburb vanish). Only
-# postcodes of the suburb's own state count (an NSW border suburb never gets a Victorian postcode).
-_KEPT = (
-    "SELECT suburb_code, name, state, postcode, area_m2, total_m2 FROM ("
-    " SELECT o.*, max(o.area_m2) OVER (PARTITION BY o.suburb_code) AS biggest "
-    " FROM sal_poa_overlap o JOIN poa_state ps ON ps.postcode = o.postcode AND ps.state = o.state"
-    ") o WHERE area_m2 >= %s OR (area_m2 > 0 AND area_m2 = biggest AND biggest < %s) "
-    "ORDER BY suburb_code, area_m2 DESC, postcode"
-)
-# A postcode's state is the state of the suburbs it overlaps most (a leading digit is only the
-# first guess: Barooga is NSW with a 3xxx code; ACT codes overlap no NSW or VIC suburb).
+# A postcode's state is the state of the suburbs it overlaps most, ignoring slivers (a leading digit
+# is only the first guess: Barooga is NSW with a 3xxx code; ACT codes overlap no NSW or VIC suburb
+# beyond border slivers, so they get no state and no adjacency).
 _POA_STATE = (
     "CREATE TEMP TABLE poa_state ON COMMIT DROP AS SELECT DISTINCT ON (postcode) postcode, state "
-    "FROM (SELECT postcode, state, sum(area_m2) AS a FROM sal_poa_overlap WHERE area_m2 > 0 "
+    "FROM (SELECT postcode, state, sum(area_m2) AS a FROM sal_poa_overlap WHERE area_m2 >= %s "
     "GROUP BY postcode, state) x ORDER BY postcode, a DESC, state"
+)
+# Overlaps kept per suburb: those of at least the tolerance in postcodes of the suburb's own state.
+# A suburb with no such overlap (tiny, or a border suburb inside a postcode that is mostly the
+# other state) keeps its single largest overlap whatever the state, so a known suburb never
+# vanishes and a sliver can never displace its real postcode.
+_KEPT = (
+    "SELECT suburb_code, name, state, postcode, area_m2, total_m2 FROM ("
+    " SELECT o.*, (ps.state = o.state) AS own, "
+    "  bool_or(ps.state = o.state AND o.area_m2 >= %s) OVER w AS has_own, "
+    "  max(o.area_m2) OVER w AS biggest_any "
+    " FROM sal_poa_overlap o JOIN poa_state ps ON ps.postcode = o.postcode "
+    " WINDOW w AS (PARTITION BY o.suburb_code)"
+    ") x WHERE (has_own AND own AND area_m2 >= %s) "
+    "OR (NOT has_own AND area_m2 > 0 AND area_m2 = biggest_any) "
+    "ORDER BY suburb_code, area_m2 DESC, postcode"
+)
+_BIG_ROWS = "SELECT suburb_code, postcode, area_m2 FROM sal_poa_overlap WHERE area_m2 >= %s"
+_UNPLACED = (
+    "SELECT s.name FROM geo.sal s WHERE NOT EXISTS "
+    "(SELECT 1 FROM rent.suburb_postcode r WHERE r.suburb_code = s.code) ORDER BY s.code"
 )
 # a zero-area contact is two outlines that only meet (not an overlap); a sliver is a real overlap
 # under the tolerance
-_SLIVERS = (
-    "SELECT count(*) FILTER (WHERE area_m2 = 0), count(*) FILTER (WHERE area_m2 > 0), "
-    "coalesce(max(area_m2) FILTER (WHERE area_m2 > 0), 0) FROM sal_poa_overlap WHERE area_m2 < %s"
+_SLIVER_ROWS = (
+    "SELECT suburb_code, postcode, area_m2 FROM sal_poa_overlap WHERE area_m2 > 0 AND area_m2 < %s"
 )
+_CONTACTS = "SELECT count(*) FROM sal_poa_overlap WHERE area_m2 = 0"
 _STORE_OVERLAP = (
     "INSERT INTO rent.suburb_postcode (state, suburb_code, suburb_name, name_key, postcode, "
     "area_m2, share, is_primary, source_edition) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
@@ -234,7 +245,29 @@ def rebuild_derived(conn: psycopg.Connection[Any], edition: str) -> dict[str, in
     for statement in _METRES.split("; "):
         conn.execute(statement)  # fixed text
     conn.execute(_OVERLAPS)
-    contacts, count, largest = conn.execute(_SLIVERS, (SLIVER_M2,)).fetchone() or (0, 0, 0.0)
+    conn.execute(_POA_STATE, (SLIVER_M2,))
+    kept = conn.execute(_KEPT, (SLIVER_M2, SLIVER_M2)).fetchall()
+    kept_keys = {(row[0], row[3]) for row in kept}
+    dropped = [
+        float(area)
+        for code, postcode, area in conn.execute(_SLIVER_ROWS, (SLIVER_M2,)).fetchall()
+        if (code, postcode) not in kept_keys
+    ]
+    count, largest = len(dropped), max(dropped, default=0.0)
+    other_state = [
+        float(area)
+        for code, postcode, area in conn.execute(_BIG_ROWS, (SLIVER_M2,)).fetchall()
+        if (code, postcode) not in kept_keys
+    ]
+    log.info(
+        "geography: %d overlap(s) of at least %.0f m2 left out because the postcode belongs to "
+        "another state than the suburb (largest %.0f m2)",
+        len(other_state),
+        SLIVER_M2,
+        max(other_state, default=0.0),
+    )
+    row = conn.execute(_CONTACTS).fetchone()
+    contacts = int(row[0]) if row else 0
     log.info(
         "geography: dropped %d overlap sliver(s) under %.0f m2; largest dropped %.1f m2 "
         "(plus %d zero-area contact(s), where outlines only meet)",
@@ -243,8 +276,6 @@ def rebuild_derived(conn: psycopg.Connection[Any], edition: str) -> dict[str, in
         largest,
         contacts,
     )
-    conn.execute(_POA_STATE)
-    kept = conn.execute(_KEPT, (SLIVER_M2, SLIVER_M2)).fetchall()
     batch: list[tuple[Any, ...]] = []
     seen: set[str] = set()
     for code, name, state, postcode, area, total in kept:
@@ -255,6 +286,10 @@ def rebuild_derived(conn: psycopg.Connection[Any], edition: str) -> dict[str, in
     with conn.cursor() as cur:
         cur.executemany(_STORE_OVERLAP, batch)
     total_suburbs = _count(conn, "sal")
+    unplaced = [str(r[0]) for r in conn.execute(_UNPLACED).fetchall()]
+    log.info(
+        "geography: %d suburb(s) have no postcode: %s", len(unplaced), ", ".join(unplaced[:30])
+    )
     conn.execute(_BORDERS)
     no_line, noise = conn.execute(_BORDER_NOISE, (MIN_BORDER_M,)).fetchone() or (0, 0)
     log.info(

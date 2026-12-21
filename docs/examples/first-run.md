@@ -2,6 +2,19 @@
 
 Two runs of the same synthetic request: **Before** (one month of data) and **After** (24 months backfilled, K13 step A and K15). Everything below the second heading is the Before run, unchanged.
 
+## After K2: geography loaded (2026-12-22, fourth live run, same request)
+
+Same command, same data (179 leases), after the ABS boundaries were loaded (K16: 7,486 NSW and VIC suburbs, 7,579 suburb-to-postcode overlaps, 7,112 adjacent-postcode pairs). Nothing in the numbers changed; what changed is that nearby areas now exist.
+
+| | Before K2 | After K2 |
+|---|---|---|
+| Nearby cheaper areas | "There are none" (no adjacency data, so nothing was compared) | 2303 (median $588, cheaper by $152) and 2291 (median $640, cheaper by $100), from the adjacency table |
+| Everything else | median $740, percentile 5, fair range $625 to $850, verdict below | unchanged |
+| LLM calls / tokens | 2 live, in 955, out 195, total 1150 | 2 live, in 1038, out 234, total 1272 (the nearby facts are in the prompt) |
+| Time | 4.1 s | 12.5 s (one slow call; the tool calls are a fraction of it) |
+
+The nearby areas are postcodes with their own data, longest shared border first, and only those with at least 20 leases and a lower median are listed. Postcode 2300 has four neighbours with data. Their medians are for the same 6-month window, so the comparison is like for like.
+
 ## After: 24 months loaded (same day, same request)
 
 Same command. Data: NSW bond lodgements for every month 2024-12 to 2026-11 (24 monthly files, each fetched and loaded through the full pipeline; the manifest records the file URL and sha256 of each month). The model, prompts and code for this step are unchanged; only the data differs.
@@ -27,7 +40,7 @@ Step B (same day) then fixed the wording problems seen above; the report below i
 - the Verdict section is the fixed sentence only: the model's extra sentence ("a substantial saving compared to typical local rates") is no longer allowed, and the gap to the median is stated once;
 - the CLI prints the report once, then one line of what it was checked against, and after approval only the stamp.
 
-Still open: "Nearby cheaper areas: There are none" still means "not compared" (no adjacency data until K2); the model varies its layout of "Where this rent sits".
+Closed by K2 (see the section above): nearby areas are now compared; the model varies its layout of "Where this rent sits".
 
 Final report (After, step B, as printed):
 

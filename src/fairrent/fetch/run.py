@@ -403,6 +403,50 @@ def _process(
     return _load_step(source, store, loaders, raw, entry, message)
 
 
+def _reload(source: Source, store: Store, loaders: Mapping[str, Loader]) -> list[Result]:
+    """Run the loader again over every period already in raw/ (AC-76). No network."""
+    if not source.enabled or source.mode == "manual":
+        return [Result(source.name, "skipped", EXIT_OK, "source is disabled or manual")]
+    store.suffixes[source.name] = FILE_EXTENSIONS[source.file_type]
+    latest: dict[str, dict[str, Any]] = {}
+    for entry in store.read_manifest():  # append-only: the last entry per period wins
+        if entry.get("source") == source.name:
+            latest[str(entry["period"])] = entry
+    todo = [(p, e) for p, e in sorted(latest.items()) if e.get("status") in ("fetched", "loaded")]
+    if not todo:
+        return [Result(source.name, "skipped", EXIT_OK, "nothing to reload")]
+    results: list[Result] = []
+    for period, entry in todo:
+        raw = store.raw_file(source.name, period)
+        try:
+            intact = raw.is_file() and file_sha256(raw) == entry["sha256"]
+        except OSError:
+            intact = False
+        if not intact:
+            results.append(
+                Result(
+                    source.name,
+                    "error",
+                    EXIT_ERROR,
+                    f"{period}: raw file is missing or no longer matches the manifest",
+                    period,
+                )
+            )
+            break
+        result = _load_step(
+            source,
+            store,
+            loaders,
+            raw,
+            {**{k: v for k, v in entry.items() if k != "load"}, "reload": True},  # no stale counts
+            f"{period} reloaded",
+        )
+        results.append(result)
+        if result.exit_code != EXIT_OK:
+            break
+    return results
+
+
 def _guarded(
     source: Source,
     store: Store,
@@ -453,13 +497,18 @@ def fetch_sources(
     load: bool = False,
     loaders: Mapping[str, Loader] | None = None,
     backfill: int = 0,
+    reload: bool = False,
 ) -> list[Result]:
     registry = loaders or {}
     results: list[Result] = []
     try:
         with store.lock():
             for source in sources.values():
-                for result in _guarded(source, store, today, load, registry, backfill):
+                if reload:
+                    found = _reload(source, store, registry)
+                else:
+                    found = _guarded(source, store, today, load, registry, backfill)
+                for result in found:
                     log.info("%s: %s (exit %d)", result.source, result.status, result.exit_code)
                     results.append(result)
     except LockHeld as exc:

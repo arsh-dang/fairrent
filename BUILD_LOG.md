@@ -165,3 +165,4 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-21: Verdict fixed in code (DECISION K6, ADR-0007 Amendment 1)
 - `rules.verdict_field` builds `{direction, figure, sentence}`; the draft prompt tells the writer to copy it; `draft_problems` rejects a missing Verdict section, a different figure, any other direction word, or a verdict when none is possible. Tests: flipped direction, wrong figure, extra direction word, no-verdict claim; mutation-checked (direction check and figure check each caught).
+- 2026-12-22 K2/K16/K17: ABS fetch (fixed_url, shapefile_zip, per-source cap, pinned sha256), geo loader, migrations 004/005 + geo/postgis_setup.sql, suburb names, pooling, nearby_areas, reload (AC-76). Reviewed twice; fixes: border-suburb fallback, state from suburbs, sliver accounting. Live 2300 re-run lists nearby cheaper areas.

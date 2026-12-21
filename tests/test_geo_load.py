@@ -83,7 +83,9 @@ def poa_zip() -> bytes:
         (("3000", 1.0), square(-8, 0)),  # VIC
         (("4000", 1.0), square(-4, 0)),  # QLD: not kept
         (("0800", 1.0), square(-3, 0)),  # NT: not kept
+        (("2004", 1.0), square(1, -3)),  # NSW, east of 3644
         (("3644", 1.0), square(0, -3)),  # border town: NSW suburb inside a 3xxx postcode
+        (("3001", 1.0), square(-1, 0)),  # VIC, shares an edge with 2000 (across the state line)
         (("2600", 1.0), square(0, -6)),  # ACT: overlaps no NSW or VIC suburb
         (("2601", 1.0), square(1, -6)),  # ACT, next to 2600
     ]
@@ -102,8 +104,14 @@ def sal_zip() -> bytes:
         (("10004", "Abbotsford (NSW)", "1", 1.0), rect(X0 + 0.12, Y0 + 0.02, 0.03, 0.03)),
         (("10005", "Hill End", "2", 1.0), square(-8, 0)),  # VIC
         (("10006", "Elsewhere", "3", 1.0), square(-4, 0)),  # QLD: not kept
-        (("10007", "Barooga", "1", 1.0), rect(X0 + 0.02, Y0 - 0.28, 0.03, 0.03)),  # NSW, in 3644
+        (
+            ("10007", "Barooga", "1", 1.0),
+            rect(X0 + 0.02, Y0 - 0.28, 0.08 + 0.000002, 0.03),
+        ),  # NSW, in 3644 + an NSW sliver in 2004
         (("10008", "Tiny", "1", 1.0), rect(X0 + 0.02, Y0 + 0.07, 0.00004, 0.00004)),  # ~16 m2
+        (("10012", "Eastside", "1", 1.0), square(1, -3)),  # NSW, fills 2004
+        (("10010", "Cobram", "2", 1.0), square(0, -3)),  # VIC, fills most of 3644
+        (("10011", "Northside", "2", 1.0), square(-1, 0)),  # VIC, in 3001
         (("10009", "Corner", "1", 1.0), rect(X0 + 0.12, Y0 + 0.12, 0.03, 0.03)),  # in 2002
     ]
     return make_zip(SAL_STEM, SAL_FIELDS, rows)
@@ -182,9 +190,11 @@ def test_only_nsw_and_vic_are_kept(loader: psycopg.Connection[Any], tmp_path: Pa
         ("2001", "NSW"),
         ("2002", "NSW"),
         ("2003", "NSW"),
+        ("2004", "NSW"),
         ("2600", "NSW"),
         ("2601", "NSW"),
         ("3000", "VIC"),
+        ("3001", "VIC"),
         ("3644", "VIC"),
     ]  # the leading-digit guess; the real state is worked out from the suburbs (next tests)
     assert [r[0] for r in rows(loader, "SELECT name FROM geo.sal ORDER BY code")] == [
@@ -196,6 +206,9 @@ def test_only_nsw_and_vic_are_kept(loader: psycopg.Connection[Any], tmp_path: Pa
         "Barooga",
         "Tiny",
         "Corner",
+        "Cobram",
+        "Northside",
+        "Eastside",
     ]
 
 
@@ -226,13 +239,12 @@ def test_a_sliver_is_dropped_and_logged(
 ) -> None:
     with caplog.at_level(logging.INFO, logger="fairrent.loader"):
         result = load_both(loader, tmp_path)
-    assert (
-        result["slivers_dropped"] == 2
-    )  # the Edge sliver and Tiny (kept as its largest) and result["contacts_ignored"] >= 0
+    assert result["slivers_dropped"] == 2  # Edge's and Barooga's; Tiny is kept as its largest
+    assert result["contacts_ignored"] > 0
     postcodes = rows(loader, "SELECT postcode FROM rent.suburb_postcode WHERE suburb_name = 'Edge'")
     assert postcodes == [("2000",)]  # the 2001 sliver is gone
     messages = [r.getMessage() for r in caplog.records]
-    assert any("dropped" in m and "sliver" in m and "largest dropped" in m for m in messages)
+    assert any("dropped 2 overlap sliver" in m and "largest dropped" in m for m in messages)
 
 
 def test_adjacency_needs_a_shared_border_not_a_corner(
@@ -287,7 +299,7 @@ def test_a_second_load_replaces_and_a_bad_file_changes_nothing(
     with pytest.raises(LoadError):
         geo.load_file(loader, source("abs_sal_2021", bad), path)
     assert rows(loader, "SELECT count(*) FROM rent.suburb_postcode") == before
-    assert rows(loader, "SELECT count(*) FROM geo.sal") == [(8,)]
+    assert rows(loader, "SELECT count(*) FROM geo.sal") == [(11,)]
 
 
 def test_a_file_that_does_not_match_the_pinned_hash_is_refused(
@@ -344,21 +356,28 @@ def test_postgis_in_another_schema_is_refused(database: str) -> None:
             admin.execute("DROP DATABASE IF EXISTS fairrent_geoother WITH (FORCE)")
 
 
-def test_a_postcode_takes_the_state_of_its_suburbs_not_its_first_digit(
+def test_a_border_suburb_in_a_mostly_other_state_postcode_still_gets_a_row(
     loader: psycopg.Connection[Any], tmp_path: Path
 ) -> None:
     load_both(loader, tmp_path)
     got = rows(
-        loader, "SELECT postcode, suburb_name FROM rent.suburb_postcode WHERE postcode = '3644'"
+        loader,
+        "SELECT postcode, is_primary FROM rent.suburb_postcode WHERE suburb_name = 'Barooga'",
     )
-    assert got == [("3644", "Barooga")]
-    # Barooga's postcode is adjacent-capable as NSW; ACT postcodes have no state and no pairs
-    states = rows(loader, "SELECT DISTINCT state FROM rent.postcode_adjacency")
-    assert states == [("NSW",)] or ("VIC",) not in states
-    pairs = {
-        (a, b) for a, b in rows(loader, "SELECT postcode, neighbour FROM rent.postcode_adjacency")
-    }
-    assert not any("2600" in p or "2601" in p for p in pairs)
+    assert got == [("3644", True)]  # Cobram (VIC) dominates 3644, but Barooga does not vanish
+    cobram = rows(loader, "SELECT count(*) FROM rent.suburb_postcode WHERE suburb_name = 'Cobram'")
+    assert cobram == [(1,)]
+
+
+def test_adjacency_rows_carry_their_own_side_state_and_act_codes_have_none(
+    loader: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    load_both(loader, tmp_path)
+    sql = "SELECT postcode, neighbour, state FROM rent.postcode_adjacency"
+    got = {(a, b): st for a, b, st in rows(loader, sql)}
+    assert got[("2000", "3001")] == "NSW" and got[("3001", "2000")] == "VIC"  # across the line
+    assert got[("2000", "2001")] == "NSW"
+    assert not any("2600" in k or "2601" in k for k in got)  # ACT: overlaps no NSW or VIC suburb
 
 
 def test_a_tiny_suburb_keeps_its_largest_overlap(
@@ -417,15 +436,3 @@ def test_a_failed_rebuild_changes_nothing(loader: psycopg.Connection[Any], tmp_p
         geo.load_file(loader, other, path)  # fails inside the transaction, after the replace
     assert rows(loader, "SELECT count(*) FROM rent.suburb_postcode") == before
     assert rows(loader, "SELECT DISTINCT edition FROM geo.sal") == [("2021-07",)]
-
-
-def test_a_suburb_never_gets_a_postcode_of_another_state(
-    loader: psycopg.Connection[Any], tmp_path: Path
-) -> None:
-    load_both(loader, tmp_path)
-    got = rows(
-        loader,
-        "SELECT DISTINCT s.state, p.state FROM rent.suburb_postcode s "
-        "JOIN rent.postcode_adjacency p ON p.postcode = s.postcode",
-    )
-    assert all(a == b for a, b in got)

@@ -39,6 +39,11 @@ def _parser() -> argparse.ArgumentParser:
         default=0,
         help="fetch the newest N monthly files (1-24), oldest first, instead of only the latest",
     )
+    fetch.add_argument(
+        "--reload",
+        action="store_true",
+        help="load the files already in raw/ again (needs --source; no network)",
+    )
     fetch.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     fetch.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     manual = commands.add_parser(
@@ -145,6 +150,11 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
             print(f"unknown source: {args.source!r}; known: {', '.join(sources)}", file=sys.stderr)
             return SourceConfigError.exit_code
         sources = {args.source: sources[args.source]}
+    if args.reload and (args.source is None or args.backfill):
+        print("--reload needs --source and cannot be combined with --backfill", file=sys.stderr)
+        return run.EXIT_USAGE
+    if args.reload:
+        args.load = True  # a reload is a load
     try:
         loaders = _loaders(args)
     except LoadError as exc:
@@ -157,6 +167,7 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
         load=args.load,
         loaders=loaders,
         backfill=args.backfill,
+        reload=args.reload,
     )
     for result in results:
         print(

@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Run view (step 4)
+- Event-stream step list, report drawn from `view`, end states. Reviews found focus stolen on every update and end states not announced; both fixed. Stream reader now cancelled and capped.
+- Decision (quota and rate-limit stops): recommended neutral limit card per DESIGN; user approved. Overridden: no.
+
 ## 2026-12-22: Ask screen (step 3, K38)
 - Built the four-field form as a client of `POST /runs` `request`. Reviews: security none; spec and architecture no High. Fixed: limit and quota drawn as errors, faint placeholders, words split across two files, a reload losing the run.
 - Decision (run id in `sessionStorage`): recommended sessionStorage over a URL parameter; user chose it. Overridden: no.

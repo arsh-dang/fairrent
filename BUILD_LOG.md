@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Design pass 3 (simplify)
+- One white canvas; pass 2's dark and soft bands, step cards and connectors removed. One three-column "How it works" carries the trust points; compact sample card as tall as the form column; one-row footer with a small credits line.
+- Decision: user's specification. Overridden: pass 2's section treatments (user's own earlier request). Kept "Covers New South Wales." rather than "Covers NSW", per the decided coverage line.
+
 ## 2026-12-23: Design pass 2 (landing, footer, About)
 - A line under the search bar replaces the demo banner (ADR-0017 amendment 3); step cards with connectors, a dark trust band, a three-column footer, and on About an SVG flow diagram with a list for screen readers and ADR cards in one column.
 - Decision: user's specification. Overridden: n/a. Consequence stated: only the change-request box now says text goes to a free-tier model.

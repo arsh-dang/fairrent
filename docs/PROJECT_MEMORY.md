@@ -3,7 +3,7 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
-- 2026-12-23: VISUAL REVIEW FIXES AND SUBURB NAMES COMMITTED, NOT PUSHED (AC-117, AC-119..120). 1802 Python, 182 web, 26 browser tests; replay 31/31. Waiting on the user: LinkedIn URL (`LINKEDIN_URL` in web/src/lib/credits.ts), new README live-report picture.
+- 2026-12-23: VISUAL REVIEW FIXES AND SUBURB NAMES COMMITTED, NOT PUSHED (AC-117, AC-119..120). 1802 Python, 182 web, 26 browser tests; replay 31/31. Waiting on the user: new README live-report picture (they are retaking it).
 - 2026-12-23: PRODUCT PASS COMMITTED, NOT PUSHED (AC-116..119: shell, hero, range bar, two columns, About). 1778 Python, 182 web, 26 browser tests; replay 31/31.
 - 2026-12-23: LANDING REDESIGN AND BRAND COMMITTED, NOT PUSHED (axe in browser tests, AC-114..115). 1768 Python, 176 web, 18 browser tests.
 - 2026-12-22: SECOND LIVE-RUN FIXES PUSHED (up to 6ef5c29, CI passed; AC-110..112, [ADR-0024](adr/0024-v1-scope-all-nsw.md): v1 is all of NSW). Then 28ef464, NOT PUSHED: equal-to-median wording (AC-113) and the real approved report in README and `first-run.md`. 1759 Python, 169 web, 13 browser tests; replay 31/31.

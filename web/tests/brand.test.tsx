@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
+import About from "@/app/about/page";
 import { SiteFooter } from "@/components/SiteFooter";
 import { COVERED } from "@/lib/credits";
 import { reasonMessage } from "@/lib/messages";
@@ -33,4 +34,14 @@ it("credits the data in the footer, with the licence as a link to its text", () 
     "Licence: CC BY 4.0. Figures are calculated from this data.",
   );
   expect(screen.getByText("General information, not advice.")).toBeTruthy();
+});
+
+it("links the author's profiles on the About page", () => {
+  render(<About />);
+  for (const [name, href] of [
+    ["LinkedIn", "https://www.linkedin.com/in/arshdang"],
+    ["GitHub profile", "https://github.com/arsh-dang"],
+  ] as const) {
+    expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
+  }
 });

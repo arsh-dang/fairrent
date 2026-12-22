@@ -15,8 +15,6 @@
   --color-on-primary: #FFFFFF;
   --color-on-primary-disabled: #4A5560;
   --color-on-ink: #FFFFFF;
-  --color-on-ink-muted: #CCCCCC;
-  --color-ink-raised: #3A3A3A;
   --color-below-ink: #1A6B35;
   --color-below-surface: #E6F4EA;
   --color-above-ink: #7D4A00;
@@ -71,7 +69,6 @@
   --spacing-xxl: 48px;
   --spacing-section: 64px;
   --spacing-band: 80px;
-  --spacing-breath: 120px;
   --spacing-touch: 44px;
   --spacing-control: 48px;
   --spacing-pill: 64px;

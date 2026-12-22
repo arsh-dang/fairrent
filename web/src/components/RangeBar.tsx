@@ -20,7 +20,7 @@ export function RangeBar({ range, verdict, large }: { range: Range; verdict: Ver
     </text>
   );
   return (
-    <figure className="mt-lg">
+    <figure className={large ? "mt-base" : "mt-lg"}>
       <figcaption className="text-caption text-ink-muted">{range.label}</figcaption>
       <svg aria-hidden="true" width="100%" height={large ? 104 : 32} className="mt-base overflow-visible">
         <rect y={middle - 4} width="100%" height="8" rx="4" className="fill-surface-soft" />

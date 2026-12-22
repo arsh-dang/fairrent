@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import axe from "axe-core";
 
 import results from "../src/lib/results.json" with { type: "json" };
@@ -284,7 +284,7 @@ async function pictures(page: Page, screen: string) {
 }
 
 for (const width of LANDING) {
-  test(`the shell, hero, sample and bands at ${width}px`, async ({ page }) => {
+  test(`the shell, hero, sample and sections at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
 
@@ -341,35 +341,53 @@ for (const width of LANDING) {
     const pill = (await page.locator("form > div").first().boundingBox())!;
     const card = (await page.getByRole("figure", { name: "Example report" }).boundingBox())!;
     expect(pill.width).toBeLessThanOrEqual(816);
+    const chip = (await page.getByRole("button", { name: /^Try an example/ }).boundingBox())!;
     if (width >= 1440) {
+      // beside the form, and as tall as the column it sits beside
       expect(card.x).toBeGreaterThan(pill.x + pill.width);
       expect(card.width).toBe(480);
-      const how = (await page.locator("#how").boundingBox())!;
-      const top = (await header.boundingBox())!;
-      expect(how.y - (top.y + top.height)).toBeLessThanOrEqual(640);
-    } else expect(card.y).toBeGreaterThan(pill.y + pill.height);
+      // the hero stays short: the next section starts within 640px of the top bar
+      const next = (await page.locator("#how").boundingBox())!;
+      const bar = (await header.boundingBox())!;
+      expect(next.y - (bar.y + bar.height)).toBeLessThanOrEqual(640);
+      const title = (await h1.boundingBox())!;
+      expect(Math.abs(card.y - title.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(card.y + card.height - (chip.y + chip.height))).toBeLessThanOrEqual(2);
+      // stretched, not padded out: little is left over between the line and the form
+      const line = (await page.getByText("Compare a weekly rent").boundingBox())!;
+      expect(pill.y - (line.y + line.height)).toBeLessThanOrEqual(64);
+    } else expect(card.y).toBeGreaterThan(chip.y + chip.height);
 
-    // the demo warning is one quiet line under the search bar, not a banner
+    // the demo warning is one quiet line beside the example, not a banner
     const note = page.getByRole("note");
     await expect(note).toHaveText("Demo. Don't enter personal details.");
-    expect((await note.boundingBox())!.y).toBeGreaterThanOrEqual(pill.y + pill.height);
-    if (width >= 1440) {
-      expect(Math.abs(card.y - (await h1.boundingBox())!.y)).toBeLessThanOrEqual(2);
+    const line = (await note.boundingBox())!;
+    expect(line.y).toBeGreaterThan(pill.y + pill.height);
+    if (width >= 744) {
+      expect(line.x).toBeGreaterThan(chip.x + chip.width);
+      expect(line.y + line.height / 2).toBeGreaterThan(chip.y);
+      expect(line.y + line.height / 2).toBeLessThan(chip.y + chip.height);
     }
 
-    const band = page.getByRole("region", { name: "How it works" });
-    await expect(band).toHaveCSS("background-color", "rgb(244, 244, 244)");
-    const box = (await band.boundingBox())!;
-    expect([Math.round(box.x), Math.round(box.width)]).toEqual([0, width]);
-    await expect(band.getByRole("listitem")).toHaveCount(3);
-    // two connectors join the three cards, whichever way they lie
-    await expect(band.locator("li > svg:visible")).toHaveCount(2);
-    await expect(band.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-size", "20px");
-    const trust = page.getByRole("region", { name: "Why trust it" });
-    await expect(trust.getByRole("listitem")).toHaveCount(3);
-    await expect(trust.locator("li > span > svg")).toHaveCount(3);
-    await expect(trust).toHaveCSS("background-color", "rgb(34, 34, 34)");
-    await expect(trust.getByRole("heading", { level: 2 })).toHaveCSS("color", "rgb(255, 255, 255)");
+    // one canvas: three plain columns under a hairline, nothing filled, boxed or joined
+    const how = page.getByRole("region", { name: "How it works" });
+    await expect(page.getByRole("region", { name: "Why trust it" })).toHaveCount(0);
+    const rule = how.locator(":scope > div");
+    await expect(rule).toHaveCSS("border-top-width", "1px");
+    await expect(how.getByRole("listitem")).toHaveCount(3);
+    await expect(how.locator("li > svg")).toHaveCount(3);
+    await expect(how.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-size", "20px");
+    const filled = await page.locator("main *, footer, footer *").evaluateAll((all) =>
+      all
+        .filter((one) => !one.closest("form, figure"))
+        .map((one) => getComputedStyle(one).backgroundColor)
+        .filter((colour) => colour !== "rgba(0, 0, 0, 0)"),
+    );
+    expect(filled).toEqual([]);
+    const tops = await how
+      .getByRole("listitem")
+      .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(width >= 744 ? 1 : 3);
 
     const footer = page.getByRole("contentinfo");
     for (const text of [
@@ -381,12 +399,23 @@ for (const width of LANDING) {
     ]) {
       await expect(footer).toContainText(text);
     }
-    await expect(footer).toHaveCSS("background-color", "rgb(244, 244, 244)");
-    // brand, links and credits side by side from 744px, one under another below
-    const columns = await footer
-      .locator(":scope > div > *")
-      .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().left)));
-    expect(new Set(columns).size).toBe(width >= 744 ? 3 : 1);
+    const at = async (one: Locator) => {
+      const box = (await one.boundingBox())!;
+      return { x: box.x, middle: box.y + box.height / 2, height: box.height };
+    };
+    const brand = await at(footer.getByText("FairRent", { exact: true }));
+    const links = await at(footer.getByRole("navigation"));
+    const owner = await at(footer.getByText(/^© 2026/));
+    const credits = await at(footer.getByText(/^© State of New South Wales/));
+    expect(credits.middle).toBeGreaterThan(owner.middle);
+    if (width >= 1440) {
+      // one row, then one small line
+      expect(Math.abs(brand.middle - links.middle)).toBeLessThanOrEqual(12);
+      expect(Math.abs(owner.middle - links.middle)).toBeLessThanOrEqual(12);
+      expect(links.x).toBeGreaterThan(brand.x);
+      expect(owner.x).toBeGreaterThan(links.x);
+      expect(credits.height).toBeLessThan(24);
+    }
 
     expect(await broken(page)).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);

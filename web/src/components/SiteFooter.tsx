@@ -11,37 +11,38 @@ import { useHowHref } from "@/lib/useHowHref";
 export function SiteFooter() {
   const how = useHowHref();
   return (
-    <footer className={`bg-surface-soft py-xl text-caption text-ink-muted ${GUTTER}`}>
-      <div className="mx-auto grid max-w-stage gap-lg md:grid-cols-4">
-        <div>
-          <p className="text-title text-ink">FairRent</p>
-          <p className="mt-xxs">Covers {COVERED}.</p>
+    <footer className={`text-caption text-ink-muted ${GUTTER}`}>
+      <div className="mx-auto max-w-stage border-t border-hairline py-md">
+        <div className="flex flex-col gap-base lg:flex-row lg:items-center lg:gap-md">
+          <p className="lg:flex-1">
+            <span className="text-title text-ink">FairRent</span> <span className="ml-xxs">Covers {COVERED}.</span>
+          </p>
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-md">
+            <a href={how} className={NAV_LINK}>
+              How it works
+            </a>
+            <Link href="/about" prefetch={false} className={NAV_LINK}>
+              About
+            </Link>
+            <a href={REPO_URL} rel="noreferrer" className={NAV_LINK}>
+              GitHub
+            </a>
+            <a href={LINKEDIN_URL} rel="noreferrer" className={NAV_LINK}>
+              LinkedIn
+            </a>
+          </nav>
+          <p className="lg:flex-1 lg:text-right">
+            © 2026 {AUTHOR} · {GENERAL_INFORMATION.replace(/\.$/, "")}
+          </p>
         </div>
-        <nav aria-label="Footer">
-          <a href={how} className={NAV_LINK}>
-            How it works
-          </a>
-          <Link href="/about" prefetch={false} className={NAV_LINK}>
-            About
-          </Link>
-          <a href={REPO_URL} rel="noreferrer" className={NAV_LINK}>
-            GitHub
-          </a>
-          <a href={LINKEDIN_URL} rel="noreferrer" className={NAV_LINK}>
-            LinkedIn
-          </a>
-        </nav>
-        <div className="md:col-span-2">
+        <p className="mt-base break-words">
           {CREDITS.map((line) => (
-            <p key={line} className="mt-xxs break-words">
+            <span key={line} className="mr-base">
               <Credit line={line} />
-            </p>
+            </span>
           ))}
-        </div>
+        </p>
       </div>
-      <p className="mx-auto mt-lg max-w-stage border-t border-hairline pt-md">
-        © 2026 {AUTHOR} · {GENERAL_INFORMATION.replace(/\.$/, "")}
-      </p>
     </footer>
   );
 }

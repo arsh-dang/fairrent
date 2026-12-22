@@ -17,8 +17,6 @@ colors:
   on-primary: "#FFFFFF"
   on-primary-disabled: "#4A5560"
   on-ink: "#FFFFFF"
-  on-ink-muted: "#CCCCCC"
-  ink-raised: "#3A3A3A"
   below-ink: "#1A6B35"
   below-surface: "#E6F4EA"
   above-ink: "#7D4A00"
@@ -108,7 +106,6 @@ spacing:
   xxl: 48px
   section: 64px
   band: 80px
-  breath: 120px
 shadows:
   raised: "0 0 0 1px rgba(0,0,0,0.04), 0 2px 8px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.08)"
 components:
@@ -125,19 +122,15 @@ components:
     textColor: "{colors.ink-muted}"
     typography: "{typography.lead}"
   step-band:
-    backgroundColor: "{colors.surface-soft}"
+    backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink}"
     typography: "{typography.step}"
   step-band-text:
-    backgroundColor: "{colors.surface-soft}"
+    backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.body}"
-  step-band-number:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.on-primary}"
-    typography: "{typography.label}"
   site-footer:
-    backgroundColor: "{colors.surface-soft}"
+    backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.caption}"
   focus-ring:
@@ -151,22 +144,6 @@ components:
     typography: "{typography.caption}"
     icon: none
     label: "Demo. Don't enter personal details."
-  trust-band:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.on-ink}"
-    typography: "{typography.step}"
-  trust-band-text:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.on-ink-muted}"
-    typography: "{typography.body}"
-  trust-band-tile:
-    backgroundColor: "{colors.ink-raised}"
-    textColor: "{colors.on-ink}"
-    typography: "{typography.body}"
-  step-card:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.ink}"
-    typography: "{typography.step}"
   flow-node:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink}"
@@ -457,8 +434,8 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 - **Disabled** is the tint `#CCE4F5` with `#4A5560` text, still readable.
 
 ### Surface
-- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the exceptions are the step band and the site footer, on the soft surface, and the trust band, on ink.
-- **Soft surface** `#F4F4F4`: neutral notices, skeletons, hover on quiet controls, the step band and the site footer.
+- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; there are no coloured bands: sections are separated by 80px of space and a hairline.
+- **Soft surface** `#F4F4F4`: neutral notices, skeletons, chips and hover on quiet controls.
 - **Selected tint** `#EAF5FD`: selected chips and rows, and row hover. Never a section or page background.
 
 ### Borders
@@ -499,7 +476,7 @@ Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothi
 Base 8px with a 4px half step: `xxs` 4, `base` 8, `sm` 12, `md` 16, `lg` 24, `xl` 32, `xxl` 48, `section` 64, `band` 80.
 
 ### Container
-One centred column: 720px for the report alone, at most 816px for the search pill, 1184px for two columns (a 320px panel). 24px inside cards, 32px between blocks, 64px between page sections.
+One centred column: 720px for the report alone, at most 816px for the search pill, 1184px for two columns (a 320px panel). 24px inside cards, 32px between blocks, 80px between page sections.
 
 ### Order and space
 Order on the run view: headline, verdict badge, gap to the median, comparables, nearby cheaper areas (cheapest first), what this means, caveats, data sources. One thing at a time: space, not boxes, separates them.
@@ -513,11 +490,10 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **Below the pill:** an example that fills the form without sending it.
 - **App bar:** every page, the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
 - **Hero:** spaced by padding (80px), at most about 640px tall on a wide screen. The headline, one line and the pill; a sample report card beside them from 1440px, below them otherwise. The picture of the product is the only decoration.
-- **Sample report:** a still report card labelled "Example", with made-up figures that say so. It is 480px wide, and its range bar is large, with the figures written on it.
+- **Sample report:** a still report card labelled "Example", with made-up figures that say so. It is 480px wide and as tall as the form column beside it, and its range bar is large, with the figures written on it.
 - **Range bar:** for individual records only: a soft track, the typical range as an outlined band (the outline is the 3:1 control border), a tick at the median and a round marker at the asking rent in the verdict's colour. The four figures are written under it and one sentence says where the rent sits; the drawing is hidden from screen readers.
-- **Step band:** "How it works" as three numbered cards with a line icon and a title, joined by a thin connector with an arrow, on the soft surface from edge to edge; stacked with vertical connectors below 744px.
-- **Trust band:** "Why trust it" on the ink surface, white headings, muted light text, each point with an icon in a raised dark tile. The one dark surface.
-- **Site footer:** every page, on the soft surface: "FairRent" and "Covers New South Wales."; links (How it works, About, GitHub, LinkedIn); the report's credit and licence lines; a last row, "© 2026 Arsh Dang · General information, not advice".
+- **How it works:** one section under a hairline on the white canvas: three columns, each a line icon, a title and one line; stacked below 744px. No cards, numbers or connectors, and it also says why the answer can be trusted.
+- **Site footer:** every page, on the white canvas under a hairline: one row ("FairRent" and "Covers New South Wales."; the links How it works, About, GitHub, LinkedIn; "© 2026 Arsh Dang · General information, not advice"), then the report's credit and licence lines as one small line. The row stacks below 1128px.
 - **Flow diagram:** About's agent graph in SVG: nodes outlined in the control border, card radius, with plain labels and the code name in the `code` style, curved loop-backs, the data server beside gathering, a person on approval (the node outlined in blue). Left to right from 1024px, top to bottom below; hidden from screen readers, which get the same steps as a list.
 - **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
 - **Links by role:** top-bar links in ink without underline (underlined and darker blue on hover); GitHub a quiet ghost button with an icon; the example a soft pill chip; "Check another rent" and "Try again" outlined buttons; links inside prose always underlined. All keep the focus ring.

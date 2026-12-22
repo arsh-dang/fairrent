@@ -108,7 +108,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
 
   return (
     // no field has a name and the method is post: before the script loads, nothing is sent
-    <form method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xl">
+    <form method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xxl">
       <div className="flex flex-col gap-xxs rounded-card border border-border-control bg-canvas shadow-raised max-md:p-base md:p-xxs md:flex-row md:items-center md:rounded-pill md:pr-base">
         <div className={`${SEGMENT} md:flex-1 lg:min-w-area`}>
           {label("area_text", "Area")}
@@ -173,14 +173,16 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
           <span className="sr-only lg:not-sr-only">Check rent</span>
         </button>
       </div>
-      <DemoNote />
+      <div className="mt-lg flex flex-wrap items-center gap-md">
       <button
         type="button"
         onClick={fillExample}
-        className="mt-md inline-flex min-h-touch items-center rounded-pill bg-surface-soft px-md text-left text-label text-ink hover:bg-selected-tint"
+        className="inline-flex min-h-touch items-center rounded-pill bg-surface-soft px-md text-left text-label text-ink hover:underline"
       >
         Try an example: 2-bed unit in 2300 at $650 a week
       </button>
+        <DemoNote />
+      </div>
       {FIELDS.map(
         (name) =>
           errors[name] && (

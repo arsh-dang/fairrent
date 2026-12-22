@@ -12,7 +12,7 @@ it.each([
   ["not found", NotFound],
 ])("the %s page has the three gutters and no inline style", (_name, Page) => {
   const { container } = render(<Page />);
-  // the landing page's bands run edge to edge, so there the gutters are on what is inside
+  // the landing page's sections run edge to edge, so there the gutters are on what is inside
   const main = screen.getByRole("main");
   const guttered = main.className.includes("px-md") ? main : main.firstElementChild!;
   expect(guttered.className).toMatch(/\bpx-md\b.*\bmd:px-xl\b.*\blg:px-xxl\b/);

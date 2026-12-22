@@ -21,9 +21,11 @@ const EMPTY: Values = {
   asking_weekly_rent_aud: "",
 };
 
+// the ring goes round the whole segment: round the input alone it would cut through the label
 const SEGMENT =
-  "group flex min-h-pill flex-col justify-center rounded-pill px-lg hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint";
-const INPUT = "min-h-touch w-full bg-transparent text-body text-ink placeholder:text-ink-muted";
+  "group flex min-h-pill flex-col justify-center rounded-pill px-lg hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
+const INPUT =
+  "min-h-touch w-full bg-transparent text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
 
 export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => void }) {
   const id = useId();
@@ -86,7 +88,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
   return (
     // no field has a name and the method is post: before the script loads, nothing is sent
     <form method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xl">
-      <div className="flex flex-col gap-xxs rounded-card border border-border-control bg-canvas shadow-raised max-md:p-base md:flex-row md:items-center md:rounded-pill md:pr-base">
+      <div className="flex flex-col gap-xxs rounded-card border border-border-control bg-canvas shadow-raised max-md:p-base md:p-xxs md:flex-row md:items-center md:rounded-pill md:pr-base">
         <div className={`${SEGMENT} md:flex-1`}>
           {label("area_text", "Area")}
           <input

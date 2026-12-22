@@ -23,7 +23,7 @@ We will run Next.js (App Router) as a proxy on 127.0.0.1, started by `fairrent w
 - Reversible: yes; the proxy and frontend can be replaced without changing the API.
 
 ## Stack (step 2, decision K31/K32)
-Next.js 16 App Router, TypeScript strict (5.9: version 7 has no JavaScript API for the build and lint tools), pnpm with exact versions and no dependency build scripts. Tailwind 4 with every default removed and the theme generated from DESIGN.md (a test fails if they differ). Inter is served from the app through `next/font/local`, so neither the build nor the browser calls a font service. Vitest for unit tests.
+Next.js 16 App Router, TypeScript strict (5.9: version 7 has no JavaScript API for the build and lint tools), pnpm with exact versions and no dependency build scripts. Tailwind 4 with every default removed and the theme generated from DESIGN.md (a test fails if they differ). Inter is served from the app through `next/font/local`, so neither the build nor the browser calls a font service. Vitest for unit tests; Playwright (dev only) for browser tests against the real API in replay mode (AC-105).
 
 ## Amendment 1 (2026-12-22, decision K36, user)
 `--dev` removed from the token-holding launcher after a DNS-rebinding path to the Node inspector was reproduced. Next's development server answers its own paths before `proxy.ts` runs, so our Host check cannot cover them.

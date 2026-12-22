@@ -5,3 +5,5 @@ next-env.d.ts
 # agent instruction files a dependency might write
 AGENTS.md
 CLAUDE.md
+test-results/
+playwright-report/

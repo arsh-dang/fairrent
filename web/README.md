@@ -21,3 +21,10 @@ its code, is disabled (`scripts/no-inspector.cjs`), and so is "open in editor". 
 
 `pnpm check`: lint, types, unit tests, a development-server check (inspector, MCP, agent files,
 token) and a build searched for the token. `pnpm tokens` regenerates the theme.
+
+`pnpm e2e`: builds, then drives the three screens in Chromium against the real API in replay mode.
+`../tests/e2e_stack.py` starts a throwaway Postgres with made-up rents, records scripted model
+replies for that data, and runs `fairrent serve` (port 8790) and `fairrent web` (port 3101) from an
+empty directory, so no settings file is read. No key, no network. It needs PostgreSQL's `initdb`,
+`pg_ctl` and `psql`, and `pnpm exec playwright install chromium` once. `pnpm screenshots` also
+rewrites `docs/screenshots/` (demo data).

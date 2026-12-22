@@ -1,0 +1,406 @@
+// The three screens in a real browser against the real API in replay mode (SPEC AC-105).
+// The values typed here are the ones tests/e2e_stack.py recorded replies for.
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+
+import { expect, type Page, test } from "@playwright/test";
+
+const ORIGIN = "http://127.0.0.1:3101";
+const WIDTHS = [390, 834, 1280];
+const NOTES = "Make the explanation shorter.";
+const FOLDER = fileURLToPath(new URL("../../docs/screenshots/", import.meta.url));
+const SHOTS = process.env.SCREENSHOTS === "1";
+
+const stack = () =>
+  JSON.parse(readFileSync(process.env.FAIRRENT_E2E_STATE!, "utf8")) as {
+    socket_dir: string;
+    database: string;
+    psql: string;
+    token: string;
+  };
+
+interface Seen {
+  violations: string[];
+  foreign: string[];
+  leaked: string[];
+  reads: Promise<void>[];
+  pages: Page[];
+  apiBodies: number;
+  streams: Map<Page, string>;
+}
+
+const blank = (): Seen => ({ violations: [], foreign: [], leaked: [], reads: [], pages: [],
+  apiBodies: 0,
+  streams: new Map(),
+});
+
+let seen = blank();
+
+async function watch(page: Page, token: string, into: Seen) {
+  into.pages.push(page);
+  await page.exposeFunction("reportViolation", (what: string) => into.violations.push(what));
+  // the event stream is copied as the app receives it: asking again later would get only its end
+  await page.exposeFunction("reportStream", (part: string) => {
+    into.streams.set(page, (into.streams.get(page) ?? "") + part);
+  });
+  await page.addInitScript(() => {
+    const host = window as unknown as {
+      reportViolation: (what: string) => void;
+      reportStream: (part: string) => void;
+    };
+    document.addEventListener("securitypolicyviolation", (event) => {
+      host.reportViolation(`${event.violatedDirective} ${event.blockedURI}`);
+    });
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await real(input, init);
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.endsWith("/events") || !response.body) return response;
+      const [theirs, ours] = response.body.tee();
+      void (async () => {
+        const reader = ours.pipeThrough(new TextDecoderStream()).getReader();
+        for (let part = await reader.read(); !part.done; part = await reader.read()) {
+          host.reportStream(part.value);
+        }
+      })().catch((error: Error) => {
+        // cancelled or left behind is fine; anything else means part of it went unchecked
+        if (error.name !== "AbortError") host.reportViolation(`event stream copy: ${error.name}`);
+      });
+      return new Response(theirs, { status: response.status, headers: response.headers });
+    };
+  });
+  page.on("console", (message) => {
+    if (message.text().includes(token)) into.leaked.push("console");
+  });
+  page.on("pageerror", (error) => {
+    if (String(error.stack ?? error).includes(token)) into.leaked.push("console (page error)");
+  });
+  page.on("request", (request) => {
+    if (!request.url().startsWith(ORIGIN)) into.foreign.push(request.url());
+    if (request.headers().authorization) into.leaked.push(`authorization on ${request.url()}`);
+    if (request.url().includes(token)) into.leaked.push("url of a request");
+    if (request.postData()?.includes(token)) into.leaked.push(`request body to ${request.url()}`);
+    into.reads.push(
+      request
+        .allHeaders()
+        .then((headers) => {
+          if (Object.values(headers).join("\n").includes(token)) {
+            into.leaked.push(`request header to ${request.url()}`);
+          }
+        })
+        .catch(() => {
+          into.leaked.push(`unread, so unchecked: request to ${request.url()}`);
+        }),
+    );
+  });
+  // API answers are read on their way through: the app leaves some bodies unread, and the
+  // browser cannot hand those over later
+  await page.route(
+    (url) => url.pathname.startsWith("/api/") && !url.pathname.endsWith("/events"),
+    async (route) => {
+      try {
+        const response = await route.fetch();
+        const body = await response.text();
+        into.apiBodies += 1;
+        const headers = Object.values(response.headers()).join("\n");
+        if (headers.includes(token)) into.leaked.push(`header of api ${response.url()}`);
+        if (body.includes(token)) into.leaked.push(`body of api ${response.url()}`);
+        await route.fulfill({ response });
+      } catch {
+        into.leaked.push(`unread, so unchecked: ${route.request().url()}`);
+        await route.abort().catch(() => {});
+      }
+    },
+  );
+  page.on("response", (response) => {
+    const url = response.url();
+    const read = async () => {
+      const headers = Object.values(await response.allHeaders()).join("\n");
+      if (headers.includes(token)) into.leaked.push(`header of page ${url}`);
+      // the event stream is checked from the copy above, API bodies on their way through
+      const status = response.status();
+      const bodiless = status === 204 || (status >= 300 && status < 400);
+      if (url.includes("/api/") || bodiless) return;
+      if ((await response.text()).includes(token)) into.leaked.push(`body of page ${url}`);
+    };
+    into.reads.push(
+      read().catch(() => {
+        into.leaked.push(`unread, so unchecked: ${url}`);
+      }),
+    );
+  });
+}
+
+/** Waits for every response to be read, then looks at everything the browser still holds. */
+async function settle(token: string, found: Seen) {
+  await Promise.all(found.reads);
+  for (const page of found.pages) {
+    if (page.isClosed() || !page.url().startsWith("http")) continue;
+    const held = await page.evaluate(() => {
+      const all = (store: Storage) => JSON.stringify(Object.entries(store));
+      return {
+        page: document.documentElement.outerHTML,
+        localStorage: all(localStorage),
+        sessionStorage: all(sessionStorage),
+      };
+    });
+    const stream = found.streams.get(page) ?? "";
+    if (stream.includes(token)) found.leaked.push("event stream");
+    // a run on screen came from a stream: nothing copied means nothing was checked
+    if (held.sessionStorage.includes("fairrent.run") && !stream.includes("data:")) {
+      found.leaked.push(`event stream unread, so unchecked, at ${page.url()}`);
+    }
+    for (const [place, text] of Object.entries(held)) {
+      if (text.includes(token)) found.leaked.push(`${place} at ${page.url()}`);
+    }
+    const cookies = JSON.stringify(await page.context().cookies());
+    if (cookies.includes(token)) found.leaked.push("cookie");
+  }
+}
+
+test.beforeEach(async ({ page }) => {
+  seen = blank();
+  await watch(page, stack().token, seen);
+});
+
+test.afterEach(async () => {
+  await settle(stack().token, seen);
+  expect(seen.violations).toEqual([]);
+  expect(seen.foreign).toEqual([]);
+  expect(seen.leaked).toEqual([]);
+});
+
+async function fill(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("Area").fill("2300");
+  await page.getByLabel("Bedrooms").selectOption("2");
+  await page.getByLabel("Type").selectOption("unit");
+  await page.getByLabel("Weekly rent").fill("560");
+}
+
+const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
+const submit = (page: Page) => press(page, "Check this rent");
+const says = (page: Page, text: string) =>
+  expect(page.getByRole("status")).toContainText(text, { timeout: 20_000 }); // a whole run
+const ready = (page: Page) => says(page, "The draft is ready for your review.");
+
+async function shot(page: Page, screen: string, width: number) {
+  if (!SHOTS) return;
+  await page.screenshot({
+    path: `${FOLDER}${screen}-${width}.png`,
+    fullPage: screen !== "review" || width >= 744, // narrow: show the bar where it sticks
+    animations: "disabled",
+  });
+}
+
+const overflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+/** Holds the rent table for a few seconds, so the check is still working while we look. */
+async function holdTheData() {
+  const { socket_dir, database, psql } = stack();
+  const held = spawn(psql, [
+    ...["-h", socket_dir, "-d", database, "-U", "admin", "-v", "ON_ERROR_STOP=1"],
+    ...["-c", "BEGIN", "-c", "LOCK TABLE rent.nsw_bond_lodgements IN ACCESS EXCLUSIVE MODE"],
+    ...["-c", "SELECT 'held'", "-c", "SELECT pg_sleep(3)", "-c", "COMMIT"],
+  ]);
+  await new Promise<void>((resolve, reject) => {
+    held.stdout.on("data", (chunk) => {
+      if (String(chunk).includes("held")) resolve();
+    });
+    held.on("error", reject);
+    held.on("exit", (code) => {
+      if (code) reject(new Error("could not hold the table"));
+    });
+  });
+}
+
+test("serves a per-request nonce policy", async ({ page }) => {
+  const first = (await page.goto("/"))!.headers()["content-security-policy"]!;
+  const second = (await page.reload())!.headers()["content-security-policy"]!;
+  expect(first).toMatch(/script-src [^;]*'nonce-/);
+  expect(first).not.toContain("unsafe-eval");
+  expect(first).not.toBe(second);
+});
+
+for (const width of WIDTHS) {
+  test(`ask, run and review at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await fill(page);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await shot(page, "ask", width);
+
+    await holdTheData();
+    await submit(page);
+    await says(page, "Your check has started.");
+    await shot(page, "run", width);
+
+    await ready(page);
+    if (width < 744) {
+      // narrow: the bar sticks to the bottom, on screen before any scrolling
+      const bar = page.getByRole("group", { name: "Your decision" });
+      await expect(bar).toBeInViewport({ ratio: 1 });
+    }
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await shot(page, "review", width);
+
+    await press(page, "Approve");
+    await says(page, "The report is approved.");
+    await expect(page.getByText("Demo Approver")).toBeVisible();
+  });
+}
+
+test("rejecting leaves no report", async ({ page }) => {
+  await fill(page);
+  await submit(page);
+  await ready(page);
+  await press(page, "Reject");
+  await says(page, "Rejected. No report was made");
+  expect(seen.apiBodies).toBeGreaterThanOrEqual(3); // start, read and decision were looked at
+});
+
+test("a change request brings a new draft, by keyboard", async ({ page }) => {
+  await fill(page);
+  await page.getByLabel("Weekly rent").press("Enter");
+  await ready(page);
+  await expect(page.getByText("what it includes")).toBeVisible();
+  await page.getByRole("button", { name: "Request changes" }).press("Enter");
+  await expect(page.getByLabel("What should change?")).toBeFocused();
+  await page.keyboard.type(NOTES);
+  await page.getByRole("button", { name: "Send changes" }).press("Enter");
+  await ready(page);
+  await expect(page.getByText("The figures come from the records")).toBeVisible();
+  await expect(page.getByText("what it includes")).toHaveCount(0);
+  await press(page, "Approve");
+  await says(page, "The report is approved.");
+});
+
+test("a draft changed in another tab cannot be approved unread", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fill(page);
+  await submit(page);
+  await ready(page);
+  const run = await page.evaluate(() => sessionStorage.getItem("fairrent.run"));
+
+  const other = await context.newPage();
+  await watch(other, stack().token, seen);
+  await other.addInitScript((id) => sessionStorage.setItem("fairrent.run", id), run!);
+  await other.goto("/");
+  await ready(other);
+  await press(other, "Request changes");
+  await other.getByLabel("What should change?").fill(NOTES);
+  await press(other, "Send changes");
+  await expect(other.getByText("what it includes")).toHaveCount(0);
+  await ready(other); // the redraft has finished, not just started
+
+  await press(page, "Approve");
+  const card = page.getByRole("alert").filter({ hasText: "changed since you read it" });
+  await expect(card).toBeInViewport({ ratio: 1 }); // a 390px screen: it must not be out of sight
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await press(page, "Review the new draft");
+  await expect(page.getByText("The figures come from the records")).toBeVisible();
+  await expect(page.getByText("what it includes")).toHaveCount(0);
+  await page.waitForTimeout(600); // a press sooner than this is taken for a double tap
+  await press(page, "Approve");
+  await says(page, "The report is approved.");
+});
+
+for (const width of WIDTHS) {
+  test(`each field's focus ring clears its label and stays in the pill at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await page.getByLabel("Area").focus();
+    for (let field = 0; field < 4; field++) {
+      const found = await page.evaluate(() => {
+        const input = document.activeElement as HTMLInputElement;
+        let ringed: HTMLElement = input;
+        while (getComputedStyle(ringed).outlineStyle === "none") ringed = ringed.parentElement!;
+        const style = getComputedStyle(ringed);
+        const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+        const ring = ringed.getBoundingClientRect();
+        const card = input.closest("form")!.firstElementChild!.getBoundingClientRect();
+        const label = input.labels![0]!.getBoundingClientRect();
+        return {
+          name: input.labels![0]!.textContent,
+          labelInside: label.top >= ring.top && label.bottom <= ring.bottom,
+          ringInCard:
+            ring.top - reach >= card.top &&
+            ring.bottom + reach <= card.bottom &&
+            ring.left - reach >= card.left &&
+            ring.right + reach <= card.right,
+        };
+      });
+      expect(found).toEqual({ name: found.name, labelInside: true, ringInCard: true });
+      await page.keyboard.press("Tab");
+    }
+  });
+}
+
+// a real server, so that the check is exercised on the same paths as the app
+function planted(canary: string) {
+  return createServer((request, response) => {
+    const headers = { "x-planted": canary };
+    if (request.url === "/api/runs/x/events") {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${canary}\n\n`);
+    } else if (request.url?.startsWith("/api/")) {
+      response.writeHead(200, { ...headers, "content-type": "application/json" });
+      response.end(JSON.stringify({ planted: canary }));
+    } else {
+      response.writeHead(200, { ...headers, "content-type": "text/html" });
+      response.end(`<p hidden>${canary}</p>`);
+    }
+  });
+}
+
+test("the token check finds a planted token wherever it is", async ({ context }) => {
+  const canary = "planted-canary-0123456789";
+  const server = planted(canary);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const page = await context.newPage();
+  const found = blank();
+  await watch(page, canary, found);
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.evaluate(async (value) => {
+    localStorage.setItem("planted", value);
+    sessionStorage.setItem("planted", value);
+    document.cookie = `planted=${value}`;
+    // eslint-disable-next-line no-console -- the planted leak the check must find
+    console.log(value);
+    setTimeout(() => {
+      throw new Error(value);
+    });
+    await fetch(`/api/url?t=${value}`, { headers: { authorization: value } });
+    await (await fetch("/api/planted")).text();
+    await fetch("/api/sent", { method: "POST", headers: { "x-sent": value }, body: value });
+    await (await fetch("/api/runs/x/events")).text();
+  }, canary);
+  await settle(canary, found);
+  server.close();
+  const leaks = found.leaked.join("\n");
+  for (const place of [
+    "header of page",
+    "body of page",
+    "header of api",
+    "body of api",
+    "event stream",
+    "request header",
+    "request body",
+    "console",
+    "console (page error)",
+    "url of a request",
+    "authorization on",
+    "page at",
+    "localStorage",
+    "sessionStorage",
+    "cookie",
+  ]) {
+    expect(leaks).toContain(place);
+  }
+});

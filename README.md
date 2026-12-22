@@ -8,7 +8,7 @@ Formerly named CompSight (a sales-comparables tool); renamed FairRent when the p
 
 **Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (`web/`, Ask, run and review screens built). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
 
-**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), a local HTTP API (`fairrent serve`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: browser end-to-end tests and screenshots for the web app, Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
+**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), a local HTTP API (`fairrent serve`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
 
 ## Data (v1; both licences verified by the project owner, 2026-12-21)
 
@@ -59,7 +59,15 @@ curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN
 ```
 
 ## Web frontend (in progress)
-So far: the scaffold, the demo banner, the loopback proxy, the Ask form, the run view and the review controls; no browser end-to-end tests yet. `pnpm --dir web install && pnpm --dir web build` once, then `uv run fairrent web` (http://127.0.0.1:3000) beside `uv run fairrent serve`. `fairrent web` needs `FAIRRENT_API_TOKEN`; the browser never receives it. Anyone on this machine who can reach the page can approve reports (ADR-0019). Checks: `pnpm --dir web check`. Needs Node 22 or newer and pnpm 10.
+Ask a question, watch the check run, then approve, change or reject the draft. `pnpm --dir web install && pnpm --dir web build` once, then `uv run fairrent web` (http://127.0.0.1:3000) beside `uv run fairrent serve`. `fairrent web` needs `FAIRRENT_API_TOKEN`; the browser never receives it. Anyone on this machine who can reach the page can approve reports (ADR-0019). Checks: `pnpm --dir web check`, and `pnpm --dir web e2e` for the browser tests (replay mode, no key; needs PostgreSQL's `initdb`, `pg_ctl` and `psql`, and `pnpm --dir web exec playwright install chromium` once). Needs Node 22 or newer and pnpm 10.
+
+The screenshots show **demo data**: made-up rents and scripted model text from the browser tests (`pnpm --dir web screenshots`).
+
+| Screen (demo data) | 390px | 834px | 1280px |
+|---|---|---|---|
+| Ask | ![Ask form, demo data, 390px](docs/screenshots/ask-390.png) | ![Ask form, demo data, 834px](docs/screenshots/ask-834.png) | ![Ask form, demo data, 1280px](docs/screenshots/ask-1280.png) |
+| Run | ![Check running, demo data, 390px](docs/screenshots/run-390.png) | ![Check running, demo data, 834px](docs/screenshots/run-834.png) | ![Check running, demo data, 1280px](docs/screenshots/run-1280.png) |
+| Review | ![Draft under review, demo data, 390px](docs/screenshots/review-390.png) | ![Draft under review, demo data, 834px](docs/screenshots/review-834.png) | ![Draft under review, demo data, 1280px](docs/screenshots/review-1280.png) |
 
 ## Run it without an API key (replay)
 

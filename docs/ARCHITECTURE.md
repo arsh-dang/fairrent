@@ -56,7 +56,7 @@ config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
 evals/                 tasks.json (40 tasks), run_evals.py (replay default, --live), recordings/
 data/                  local state, gitignored: raw/ (accepted files), quarantine/, drift/ (reports), manifest.json, .fetch.lock
-tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests; adapter contract suite
+tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests and the browser tests; e2e_stack.py starts the stack for web/e2e/ (Playwright; its request, notes and ports must match web/e2e/flows.spec.ts); adapter contract suite
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
 ```
 The repository, its directory and the Python package are all named `fairrent` (formerly CompSight).

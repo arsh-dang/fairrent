@@ -16,7 +16,7 @@ const config = [
   { files: ["scripts/**"], rules: { "no-console": "off" } },
   // a preload has to be CommonJS
   { files: ["**/*.cjs"], rules: { "@typescript-eslint/no-require-imports": "off" } },
-  { ignores: [".next/**", "next-env.d.ts"] },
+  { ignores: [".next/**", "next-env.d.ts", "test-results/**"] },
 ];
 
 export default config;

@@ -13,6 +13,8 @@
     "test:build": "node scripts/check-bundle.mjs",
     "test:dev": "node scripts/check-dev.mjs",
     "tokens": "node scripts/tokens.mjs",
+    "e2e": "pnpm build && playwright test",
+    "screenshots": "pnpm build && SCREENSHOTS=1 playwright test",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:dev && pnpm test:build"
   },
   "dependencies": {
@@ -22,6 +24,7 @@
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "4.3.5",
     "@testing-library/react": "16.3.3",
     "@types/node": "24.19.5",

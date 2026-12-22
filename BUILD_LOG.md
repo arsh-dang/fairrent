@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Unusually-low warning and code-written explanation (ADR-0023)
+- A live run showed a green "Below typical" badge for a rent far below typical, and the model's explanation restated figures wrongly. Code now writes the explanation; the model writes only negotiation points, which may hold no figure and no claim about other places. Review found ways past the word checks (invisible characters, emphasis, entities rebuilt after a removal); closed. The place check is a word list, so the human approval step stays the guard.
+- Decision: advisor brief for the new verdict, recommendation followed; later rules are the user's specification. Overridden: no.
+
 ## 2026-12-22: Eval runs stop at the first quota or rate limit
 - The graph swallows quota errors, so the runner recorded a stopped run as failed and complete, and kept calling the provider. It now reads the result codes and the client's record of an unanswered 429. The old test faked the whole task, which is why it passed.
 - Decision: user's specification; review gaps fixed before commit. Overridden: no.

@@ -44,7 +44,7 @@ export function Report({ view }: { view: View }) {
   const baseline = view.nearby_baseline ? `${view.nearby_baseline}'s median` : "this area's median";
   return (
     <article className="mt-lg rounded-card bg-canvas p-lg shadow-raised">
-      <h2 className="text-display">{view.subject}</h2>
+      <h2 className="text-headline">{view.subject}</h2>
       <p
         className={`mt-md inline-flex items-center gap-base rounded-pill px-md py-base text-label ${badge.surface}`}
       >

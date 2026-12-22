@@ -47,3 +47,11 @@ it("uses no zero spacing class, which this theme does not generate", () => {
     expect(readFileSync(new URL(file, root), "utf8"), file).not.toMatch(zero);
   }
 });
+
+it("uses no font weight class, which this theme does not generate: weight comes with the type token", () => {
+  const root = new URL("../src/", import.meta.url);
+  for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+    if (!file.endsWith(".tsx")) continue;
+    expect(readFileSync(new URL(file, root), "utf8"), file).not.toMatch(/\bfont-(medium|semibold|bold)\b/);
+  }
+});

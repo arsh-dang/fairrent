@@ -29,3 +29,7 @@ The token test adds `pyyaml` as a development dependency.
 ## Amendment 1 (2026-12-22, user)
 
 One exception to "one visible focus style everywhere": a `tabindex="-1"` heading that code focuses (the run view's title, so that a screen reader starts there) shows no ring. No keyboard can reach it by itself, and the ring read as a stray box. Every element a reader can focus keeps the ring.
+
+## Amendment 2 (2026-12-23, user)
+
+`axe-core` (development only, pinned, already in the lockfile through the lint plugin) is the browser accessibility check that the Consequences above call for: WCAG A and AA on the landing and review pages (SPEC AC-114).

@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { expect, type Page, test } from "@playwright/test";
+import axe from "axe-core";
 
 const ORIGIN = "http://127.0.0.1:3101";
 const WIDTHS = [390, 834, 1280];
@@ -182,7 +183,7 @@ async function fill(page: Page) {
 }
 
 const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
-const submit = (page: Page) => press(page, "Check this rent");
+const submit = (page: Page) => press(page, "Check rent");
 const says = (page: Page, text: string) =>
   expect(page.getByRole("status")).toContainText(text, { timeout: 20_000 }); // a whole run
 const ready = (page: Page) => says(page, "The draft is ready for your review.");
@@ -193,6 +194,77 @@ async function shot(page: Page, screen: string, width: number) {
     path: `${FOLDER}${screen}-${width}.png`,
     fullPage: screen !== "review" || width >= 744, // narrow: show the bar where it sticks
     animations: "disabled",
+  });
+}
+
+/** WCAG A and AA rules broken on the page as it stands (AC-114). `evaluate` is not subject to the
+ * page's script policy, so nothing about the policy is loosened for this. */
+async function broken(page: Page): Promise<string[]> {
+  await page.evaluate(axe.source);
+  return page.evaluate(async () => {
+    const run = (window as unknown as { axe: typeof import("axe-core") }).axe.run;
+    const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+    const found = await run(document, { runOnly: { type: "tag", values: tags } });
+    return found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`);
+  });
+}
+
+for (const width of WIDTHS) {
+  test(`the landing page is accessible and laid out at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    expect(await broken(page)).toEqual([]);
+    for (const [role, name] of [
+      ["textbox", "Area"],
+      ["combobox", "Bedrooms"],
+      ["combobox", "Type"],
+      ["textbox", "Weekly rent"],
+      ["button", "Check rent"],
+    ] as const) {
+      await expect(page.getByRole(role, { name, exact: true })).toHaveCount(1);
+    }
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", "32px");
+
+    // the button's words show on a wide screen only; below the wide breakpoint it is the icon
+    const words = await page.getByText("Check rent", { exact: true }).boundingBox();
+    expect(words!.width > 1).toBe(width >= 1128);
+
+    // narrow: one segment per row; wide: side by side
+    const tops = await page.locator("form input, form select").evaluateAll((all) =>
+      all.map((one) => Math.round(one.getBoundingClientRect().top)),
+    );
+    expect(new Set(tops).size).toBe(width < 744 ? 4 : 1);
+
+    await page.getByRole("button", { name: /^Try an example/ }).click();
+    await expect(page.getByLabel("Area")).toHaveValue("2300");
+    await expect(page.getByLabel("Bedrooms")).toHaveValue("2");
+    await expect(page.getByLabel("Type")).toHaveValue("unit");
+    await expect(page.getByLabel("Weekly rent")).toHaveValue("650");
+    expect(page.url()).not.toContain("650");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+    // nothing typed or hinted is cut off, here and at the narrowest width of each row layout
+    for (const at of width === 834 ? [width, 744] : width === 1280 ? [width, 1128] : [width]) {
+      await page.setViewportSize({ width: at, height: 844 });
+      await page.getByLabel("Weekly rent").fill("5000");
+      const cut = await page
+        .getByLabel("Weekly rent")
+        .evaluate((input) => input.scrollWidth - input.clientWidth);
+      expect(cut, `rent at ${at}px`).toBeLessThanOrEqual(0);
+      const short = await page.getByLabel("Area").evaluate((input: HTMLInputElement) => {
+        const pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = getComputedStyle(input).font;
+        const texts = [input.placeholder, "Newcastle East"];
+        return Math.max(...texts.map((one) => pen.measureText(one).width)) - input.clientWidth;
+      });
+      expect(short, `area at ${at}px`).toBeLessThanOrEqual(0);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    }
+
+    // with every field marked wrong
+    await page.goto("/");
+    await page.getByRole("button", { name: "Check rent" }).click();
+    expect(await broken(page)).toEqual([]);
   });
 }
 
@@ -246,6 +318,8 @@ for (const width of WIDTHS) {
     }
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await shot(page, "review", width);
+    await expect(page.locator("article h2")).toHaveCSS("font-size", "28px");
+    expect(await broken(page)).toEqual([]);
 
     await press(page, "Approve");
     await says(page, "The report is approved.");

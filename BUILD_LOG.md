@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Landing page review
+- Button named "Check rent", "$" and "/week", a form-filling example, "How it works", 32px h1 with a separate 28px report headline, axe checks in the browser tests. The reported missing name and labels did not reproduce. axe did not catch two clipped fields; width checks now do.
+- Decision: user's specification. The coverage-month line waits for a choice on its data path. Overridden: n/a.
+
 ## 2026-12-22: Real approved report in the README; "the same as the median"
 - A regional live check (2650) showed "$0 (0.0%) equal to the median". The README example was still in old wording; it is now the approved 2300 report.
 - Decision: user's specification. Overridden: n/a.

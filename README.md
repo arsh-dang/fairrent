@@ -21,7 +21,7 @@ A [live run](docs/examples/first-run.md) on real NSW bond lodgements, with a mad
 3. Code and SQL compute every median, range and percentile. Code also writes the explanation of the verdict. The model only reads a typed request and writes negotiation points, and the draft is checked against the figures.
 4. A human approves, asks for changes or rejects. Only an approved draft becomes a report.
 
-A percentile and a fair range are shown only with at least 20 matching records. With 8 to 19 there is a draft without them, and with fewer than 8 there is no report.
+A percentile and a typical range are shown only with at least 20 matching records. With 8 to 19 there is a draft without them, and with fewer than 8 there is no report.
 
 **Stack:** Python 3.12, uv, LangGraph, FastMCP, FastAPI, Postgres, Next.js. The model is one setting (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini's free tier (default) or a local model through Ollama. Paid tiers, Anthropic included, are refused until their costs are accounted for.
 

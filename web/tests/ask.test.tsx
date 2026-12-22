@@ -25,7 +25,7 @@ afterEach(() => {
 const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const type = (label: string, value: string) =>
   fireEvent.change(field(label), { target: { value } });
-const submit = () => fireEvent.click(screen.getByRole("button", { name: "Check this rent" }));
+const submit = () => fireEvent.click(screen.getByRole("button", { name: "Check rent" }));
 function fill(area = "2300") {
   type("Area", area);
   type("Bedrooms", "0");
@@ -71,7 +71,7 @@ it("shows every problem in words, linked to its field, and focuses the first", (
   submit();
   for (const label of ["Area", "Bedrooms", "Type", "Weekly rent"]) {
     expect(field(label).getAttribute("aria-invalid")).toBe("true");
-    const id = field(label).getAttribute("aria-describedby")!;
+    const id = field(label).getAttribute("aria-describedby")!.split(" ").at(-1)!; // the error
     expect(document.getElementById(id)!.textContent).not.toBe("");
   }
   expect(document.activeElement).toBe(field("Area"));
@@ -108,7 +108,7 @@ it("keeps the key while the same values are retried, and changes it with a value
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("can't be reached"));
     await waitFor(() => expect(send.mock.calls.length).toBe(calls));
     await waitFor(() =>
-      expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(false),
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Check rent" }).disabled).toBe(false),
     );
   }
   expect(sent(1).key).toBe(sent(0).key);
@@ -122,7 +122,7 @@ it("sends once while a request is in flight", async () => {
   fill();
   submit();
   fireEvent.submit(container.querySelector("form")!);
-  expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Check rent" }).disabled).toBe(true);
   expect(send).toHaveBeenCalledTimes(1);
   release(accepted());
   await screen.findByRole("status");
@@ -259,7 +259,7 @@ it("keeps hints readable and the segment label and tint right on focus", () => {
   render(<AskScreen />);
   for (const label of ["Area", "Weekly rent"]) {
     expect(field(label).className).toContain("placeholder:text-ink-muted");
-    const segment = field(label).parentElement!;
+    const segment = field(label).closest(".group")!;
     expect(segment.className).toContain("focus-within:hover:bg-selected-tint");
     expect(segment.querySelector("label")!.className).toContain("group-focus-within:text-ink");
   }
@@ -274,4 +274,31 @@ it("still moves on when the browser lets storage be read but not written", async
   submit();
   await screen.findByText(/has started/);
   vi.restoreAllMocks();
+});
+
+it("says how it works in three steps", () => {
+  render(<AskScreen />);
+  const steps = screen.getByRole("list", { name: "How it works" });
+  expect(steps.querySelectorAll("li")).toHaveLength(3);
+});
+
+it("fills the form from the example, sending nothing and putting nothing in the URL", () => {
+  render(<AskScreen />);
+  fireEvent.click(screen.getByRole("button", { name: /^Try an example/ }));
+  expect(
+    ["Area", "Bedrooms", "Type", "Weekly rent"].map((label) => field(label).value),
+  ).toEqual(["2300", "2", "unit", "650"]);
+  expect(posts()).toBe(0);
+  expect(window.location.href).not.toMatch(/2300|650/);
+});
+
+it("shows the rent's units beside the field and describes the field with them", () => {
+  render(<AskScreen />);
+  const rent = field("Weekly rent");
+  const described = rent.getAttribute("aria-describedby")!.split(" ");
+  expect(described.map((id) => document.getElementById(id)!.textContent)).toContain(
+    "in dollars per week",
+  );
+  expect(screen.getByText("$")).toBeTruthy();
+  expect(screen.getByText("/week")).toBeTruthy();
 });

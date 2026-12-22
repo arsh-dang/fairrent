@@ -26,6 +26,11 @@ colors:
 typography:
   display:
     fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 32px
+    fontWeight: 600
+    lineHeight: 1.25
+  headline:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
     fontSize: 28px
     fontWeight: 600
     lineHeight: 1.25
@@ -144,7 +149,7 @@ components:
   report-headline:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink}"
-    typography: "{typography.display}"
+    typography: "{typography.headline}"
   verdict-badge-below:
     backgroundColor: "{colors.below-surface}"
     textColor: "{colors.below-ink}"
@@ -390,7 +395,8 @@ Inter, self-hosted, with a system stack behind it. One family for everything.
 ### Hierarchy
 | Token | Size | Weight | Line height | Use |
 |---|---|---|---|---|
-| `display` | 28px | 600 | 1.25 | Page question and report headline |
+| `display` | 32px | 600 | 1.25 | Page question and page title |
+| `headline` | 28px | 600 | 1.25 | Report headline |
 | `title` | 20px | 600 | 1.3 | Section headings and key figures |
 | `body` | 16px | 400 | 1.5 | Running text and inputs |
 | `label` | 14px | 600 | 1.4 | Buttons, badges, segment labels |
@@ -415,7 +421,8 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 
 ## Components
 - **Demo banner:** top of every screen, always visible, not dismissible.
-- **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent) and a round blue search button with an accessible name. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
+- **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") and a blue pill button named "Check rent": icon and words on wide screens (1128px and over), icon only below. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
+- **Below the pill:** an example that fills the form without sending it, then "How it works" in three numbered steps, side by side from 744px.
 - **Step stream:** the run's steps in plain words with done, current and waiting marks; a polite live region.
 - **Report card:** the headline written by code (verdict, median and gap, percentile, typical range, recent leases), then the sections listed under Layout, ending with negotiation points when the report has them.
 - **Verdict badge:** icon and words. "No verdict" appears only when the data cannot support one (thin record data, or a median area with fewer than two adjacent suburbs or no matching bedrooms or type); median areas otherwise get a verdict against the indicative range. It never guesses.
@@ -440,7 +447,7 @@ Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` 
 At least 44px by 44px; the search button and the approval buttons are 48px high.
 
 ### Collapsing
-- The search pill becomes a stacked card below 744px: one segment per row, then a full-width search button.
+- The search pill becomes a stacked card below 744px: one segment per row, then a full-width icon-only search button.
 - The approval bar is fixed to the bottom on narrow screens and sits after the report otherwise.
 - Comparables stack into one column; nearby rows never scroll sideways.
 
@@ -448,4 +455,4 @@ At least 44px by 44px; the search button and the approval buttons are 48px high.
 - No dark theme.
 - Icons are named by meaning; the drawing set is chosen with the frontend.
 - No tokens for charts, tables beyond the nearby list, dialogs or toasts.
-- Contrast is tested for declared token pairs only, not for rendered pages.
+- axe checks the rendered landing and review pages at three widths (AC-114); other states rest on the declared token pairs only.

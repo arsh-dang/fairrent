@@ -21,11 +21,18 @@ const EMPTY: Values = {
   asking_weekly_rent_aud: "",
 };
 
+const EXAMPLE: Values = {
+  area_text: "2300",
+  bedrooms: "2",
+  dwelling_type: "unit",
+  asking_weekly_rent_aud: "650",
+};
+
 // the ring goes round the whole segment: round the input alone it would cut through the label
 const SEGMENT =
-  "group flex min-h-pill flex-col justify-center rounded-pill px-lg hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
+  "group flex min-h-pill flex-col justify-center rounded-pill px-lg md:px-sm lg:px-lg hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
 const INPUT =
-  "min-h-touch w-full bg-transparent text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
+  "min-h-touch bg-transparent text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
 
 export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => void }) {
   const id = useId();
@@ -41,6 +48,13 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
     setErrors(found);
     const first = FIELDS.find((name) => found[name]);
     if (first) inputs.current[first]?.focus();
+  }
+
+  // fills only: nothing is sent until the button is pressed, and nothing goes in the URL
+  function fillExample() {
+    setValues(EXAMPLE);
+    setErrors({});
+    setRefusal(null);
   }
 
   async function submit(event: FormEvent) {
@@ -68,9 +82,15 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
   const control = (name: Field) => ({
     id: `${id}-${name}`,
     value: values[name],
-    className: INPUT,
+    className: `${INPUT} w-full`,
     "aria-invalid": errors[name] ? true : undefined,
-    "aria-describedby": errors[name] ? `${id}-${name}-error` : undefined,
+    "aria-describedby":
+      [
+        name === "asking_weekly_rent_aud" && `${id}-rent-unit`,
+        errors[name] && `${id}-${name}-error`,
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined,
     ref: (element: HTMLInputElement | HTMLSelectElement | null) => {
       inputs.current[name] = element;
     },
@@ -118,27 +138,47 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             <option value="other">Other</option>
           </select>
         </div>
-        <div className={`${SEGMENT} md:flex-1`}>
+        <div className={`${SEGMENT} lg:flex-1`}>
           {label("asking_weekly_rent_aud", "Weekly rent")}
-          <input
-            {...control("asking_weekly_rent_aud")}
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="Dollars a week"
-          />
+          <div className="flex items-center gap-xxs">
+            <span aria-hidden="true" className="text-ink-muted">
+              $
+            </span>
+            {/* sized in characters, so the units beside it cannot squeeze the figure out of sight */}
+            <input
+              {...control("asking_weekly_rent_aud")}
+              size={4}
+              inputMode="numeric"
+              autoComplete="off"
+              className={`${INPUT} w-auto grow`}
+            />
+            <span aria-hidden="true" className="text-ink-muted">
+              /week
+            </span>
+            <span id={`${id}-rent-unit`} className="sr-only">
+              in dollars per week
+            </span>
+          </div>
         </div>
         <button
           type="submit"
           disabled={sending}
-          className="flex h-control w-full shrink-0 items-center justify-center gap-base rounded-pill bg-primary text-label text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-disabled disabled:text-on-primary-disabled md:w-control"
+          className="flex h-control w-full shrink-0 items-center justify-center gap-base rounded-pill bg-primary text-label text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-disabled disabled:text-on-primary-disabled md:w-control lg:w-auto lg:px-lg"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" width="20" height="20">
             <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M10.5 10.5 14 14" fill="none" stroke="currentColor" strokeWidth="2" />
           </svg>
-          <span className="md:sr-only">Check this rent</span>
+          <span className="sr-only lg:not-sr-only">Check rent</span>
         </button>
       </div>
+      <button
+        type="button"
+        onClick={fillExample}
+        className="mt-base min-h-touch text-left text-body text-primary underline"
+      >
+        Try an example: 2-bed unit in 2300 at $650 a week
+      </button>
       {FIELDS.map(
         (name) =>
           errors[name] && (

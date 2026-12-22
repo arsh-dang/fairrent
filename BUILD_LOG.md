@@ -2,6 +2,13 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Local HTTP API and five fixes before it (K28, ADR-0017)
+- Decision: decision-advisor gave five recommendations and an endpoint design; the user approved all. Overridden: no.
+- Fixed first, each with a failing test: paid tiers loaded with no prices (dollar caps could never fire); no draft version, so a decision could land on a newer draft; a killed run stayed `running`; `reason` quoted model figures after two failed drafts; the run deadline was not rechecked after a rate-limit wait.
+- K29 (user, overriding my choice): an undecided run that expires ends `expired`, not `rejected_by_human`; migration 008.
+- Review (four reviewers), user K30: fixed 13 findings. Main ones: revise notes were cleaned before redaction, so a secret with `_` reached the model; `serve` had no log redaction; dropped event streams leaked their slot; settling spend overwrote other reservations (migration 009); endings had no `reason_code`. Skipped two module-split suggestions (ownership noted in ARCHITECTURE).
+- Built: `fairrent serve`, `src/fairrent/api.py`, migration 007 (spend). Allowlist gains the API token and approver name. `uvicorn` is now a direct dependency.
+
 ## 2026-12-22: Review fixes for the checkpoint store (K26, K27) and a review stopping rule
 - First round (9 findings): a stuck run ends `error`; a persistent checkpointer needs a run store; a `run_id` is never reused; the raw message is scrubbed then capped; unexpected node exceptions become fixed text; `langgraph-checkpoint` pinned; migrate reports committed work first.
 - Second round (6 findings): LangGraph writes checkpoints in the background, so "no next node" did not mean finished, and a cut run was recorded as finished; only a real end status now counts. Provider error text was stored in checkpoints; state now holds the code, the detail goes to `.fairrent/fairrent.log`. `finished_at` is no longer rewritten.

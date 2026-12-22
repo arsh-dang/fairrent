@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Eval runs stop at the first quota or rate limit
+- The graph swallows quota errors, so the runner recorded a stopped run as failed and complete, and kept calling the provider. It now reads the result codes and the client's record of an unanswered 429. The old test faked the whole task, which is why it passed.
+- Decision: user's specification; review gaps fixed before commit. Overridden: no.
+
 ## 2026-12-22: Keep the draft when a redraft fails (ADR-0022)
 - A failed revise threw away a draft the human could have approved. Listed failures now return to review with it; provider quota and rate limits share the limit card. The kept draft let the evals pass a failed redraft, so they now record and fail it.
 - Decision: advisor recommended option C, user chose it. Overridden: no.

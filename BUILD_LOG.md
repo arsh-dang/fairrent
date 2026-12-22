@@ -2,6 +2,16 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Review findings on frontend step 1 (K33, K34, ADR-0020)
+- Fixed 16 findings: exact CC BY credits in every report (they were never printed, and the URL stripper would have removed the NSW one), launcher replaces its own process, plain-string `view`.
+- Security re-review: nested brackets got a link into the final report, and the post-approval clean-up could delete caveats. Interview note: "Replaced pattern-based link stripping with character removal after a reviewer bypassed it with nested brackets."
+- Decision: user's choice (remove `< > [ ]`, approved report equals reviewed draft). Overridden: no.
+- Second re-review found two Lows (paired markdown marks could rebuild a URL in `view`; bare emails autolink). Fixed under the stopping rule; `@` removed too. Commits ef7e7cf, 53ba813.
+
+## 2026-12-22: Frontend step 1, API and launcher (K32, ADR-0019)
+- Decision: decision-advisor recommended a code-built `view`, a token-holding loopback proxy, nonce CSP and no primitives; the user approved, accepting local-process approval as a risk. Overridden: no.
+- Built: `view`, `revisions_left` and `approval_stamp` on `GET /runs/{id}`, `Retry-After` on every 429, `fairrent web`. The `web/` app itself is step 2.
+
 ## 2026-12-22: FairRent design system (K31, ADR-0018)
 - `docs/design/DESIGN.md` (tokens and rules) and a token contrast test (AC-93), written before the frontend. `pyyaml` added as a test dependency. The named reference file was not on disk, so it was built from the user's stated rules.
 

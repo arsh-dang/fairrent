@@ -85,6 +85,7 @@ class AgentState(TypedDict, total=False):
     approval_error: str | None
     revise_notes: str | None
     draft_problems: list[str]
+    redraft_error: str | None  # why the last redraft was dropped and this draft kept (ADR-0022)
     awaiting_since: str | None
     status: Status
     reason: str | None

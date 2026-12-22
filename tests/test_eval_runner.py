@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from test_graph import Model, client, parse_reply
+from test_graph import Model, client, good_writer, parse_reply
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evals"))
@@ -449,3 +449,21 @@ def test_a_pooled_suburb_report_says_group_not_suburb_only() -> None:
     single = {**cmp, "matched": {**cmp["matched"], "pooled": False}}
     out2 = rules.caveats({"comparison": single, "request": {}, "as_of": "2026-12-01"})
     assert any("not the wider local government area" in c for c in out2)
+
+
+def test_a_redraft_that_failed_fails_the_task_even_after_it_was_approved() -> None:
+    """The kept draft (ADR-0022) must not hide a redraft that no longer works."""
+
+    def writer(prompt: str) -> str:
+        if "shorten verdict" in prompt:
+            return "## Verdict\nIt is $999 above the median."
+        return good_writer(prompt)
+
+    task = BY_ID["E6"]
+    model = Model()
+    model.parse = lambda _p: parse_reply(area="Toronto", bedrooms=3, dwelling="house", asking=560)
+    model.writer = writer
+    rec = run_task(task, client(model), load_fixture(SNAPSHOT, "E6"), AS_OF)
+    assert rec["status"] == "approved"  # the old draft, which is why the judge must look
+    assert rec["redraft_errors"] == ["DRAFT_FAILED"]
+    assert any("redraft failed" in failure for failure in judges.judge(task, rec))

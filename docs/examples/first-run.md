@@ -1,8 +1,8 @@
-# First live run (2026-12-22), with a before/after after the data backfill
+# Live runs of one synthetic request, latest first
 
-Two runs of the same synthetic request: **Before** (one month of data) and **After** (24 months backfilled, K13 step A and K15). Everything below the second heading is the Before run, unchanged.
+Newest first: with geography loaded, then with 24 months of data, then the first run. The last section is history, kept unchanged.
 
-## After K2: geography loaded (2026-12-22, fourth live run, same request)
+## Latest: geography loaded (2026-12-22, fourth live run, same request)
 
 Same command, same data (179 leases), after the ABS boundaries were loaded (K16: 7,486 NSW and VIC suburbs, 7,579 suburb-to-postcode overlaps, 7,112 adjacent-postcode pairs). Nothing in the numbers changed; what changed is that nearby areas now exist.
 
@@ -40,9 +40,9 @@ Step B (same day) then fixed the wording problems seen above; the report below i
 - the Verdict section is the fixed sentence only: the model's extra sentence ("a substantial saving compared to typical local rates") is no longer allowed, and the gap to the median is stated once;
 - the CLI prints the report once, then one line of what it was checked against, and after approval only the stamp.
 
-Closed by K2 (see the section above): nearby areas are now compared; the model varies its layout of "Where this rent sits".
+Closed by K2 (see the latest run above): nearby areas are now compared; the model varies its layout of "Where this rent sits".
 
-Final report (After, step B, as printed):
+Last full report printed (step B). It was run before the geography load, so it lists no nearby areas; the latest run above lists two:
 
 ```
 ## Subject
@@ -78,7 +78,7 @@ Checked against the data: 179 leases, median $740, asking $520, 6 months to Nov 
 
 ---
 
-# Before: one month loaded
+# Before the data backfill and geography (Dec 22)
 
 A real run, not a recording: `fairrent ask "2-bed unit in postcode 2300, asking $520/week" --live --synthetic --approver arsh`.
 Model `gemini-3.5-flash-lite` (free tier, synthetic input only). Data: NSW rental bond lodgements, **one month loaded** (2026-11, 23,722 rows) into the local dev database, read through the MCP data server.

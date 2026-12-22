@@ -236,6 +236,7 @@ class Service:
             "run_id": run_id,
             "status": status,
             "reason_code": None if status in ("running", "awaiting_approval") else code,
+            "redraft_error": values.get("redraft_error") if awaiting else None,
             "missing": values.get("missing") or [],
             "usage": {
                 key: values.get(key, 0)
@@ -354,7 +355,8 @@ class Service:
             try:
                 with self._agent(self.make_client(), self.make_tools()) as made:
                     result = work(made)
-                if result.get("reason_code") not in COST_UNKNOWN:  # else the hold stays
+                codes = (result.get("reason_code"), result.get("redraft_error"))
+                if not any(code in COST_UNKNOWN for code in codes):  # else the hold stays
                     cost = float(result.get("cost_usd") or 0.0) - spent_before
                     self.store.settle_spend(reservation, max(cost, 0.0))
             except Exception:  # noqa: BLE001  the reservation stays: cost unknown, fail closed

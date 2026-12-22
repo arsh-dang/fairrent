@@ -72,7 +72,7 @@ The repository, its directory and the Python package are all named `fairrent` (f
 6. No comparison or ranking across bases or states.
 7. Every figure in a report comes from that run's tool results or a deterministic field derived from them (`nearby_summary`). Final reports contain no URLs, images or HTML.
 8. User text and data text are never followed as instructions. Negotiation points are general information, not legal advice.
-9. `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
+9. A redraft that fails for a listed reason leaves the reviewed draft, version and expiry as they were (ADR-0022). `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
 10. No personal data is stored. Every row carries source and licence; no source loads before the user confirms its licence.
 11. Loaders, tools and the API use different DB roles; the MCP process gets a minimal environment. `envfile.py` (imported only by `cli.py`, ADR-0011) is the only reader of the env file; it returns a merged mapping and never modifies `os.environ`. Secrets live only in `.env`; never logged or put in tool errors or traces.
 12. Tests use synthetic fixtures; no network, no real data files.
@@ -101,7 +101,8 @@ flowchart TD
     C -- "median unavailable" --> E1
     C -- "retryable error, retries used" --> E3([END error])
     D -- "draft check failed, once" --> D
-    D -- "draft check failed twice" --> E3
+    D -- "first draft: check failed twice" --> E3
+    D -- "redraft failed: old draft kept (ADR-0022)" --> H
     D --> H{{human_approval<br/>interrupt}}
     H -- approve --> F[final_report]
     H -- "revise, revise<2" --> D

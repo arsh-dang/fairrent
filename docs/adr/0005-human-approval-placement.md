@@ -27,3 +27,7 @@ A terminal approval loop (`fairrent ask`) runs the same graph in one process wit
 
 ## Amendment 2 (2026-12-22, decision K29, user)
 A run that expires undecided ends with its own final status, `expired`. It was `rejected_by_human` with reason `expired`, which recorded a human decision that nobody made. Migration 008 adds the status to `checkpoints.runs`. Expiry is recorded when something finds it (a late decision, an API read or the start-up sweep); no timer runs.
+
+## Amended by ADR-0022
+
+A redraft that fails for a listed reason, a replay gap included, no longer ends the run: it returns to approval with the reviewed draft ([ADR-0022](0022-keep-reviewed-draft-when-redraft-fails.md)).

@@ -29,14 +29,18 @@ const MESSAGES: Record<string, string> = {
   INTERNAL: "Something went wrong on our side.",
 };
 
-const AFTER_REVISE: Record<string, string> = {
+// a redraft that could not run: the reader's note, not their request, has no recording
+const REDRAFT: Record<string, string> = {
   NO_RECORDING: "This demo can't redraft that note. Try running live.",
 };
 
-/** `afterRevise`: the run ended while redrafting on the renter's note. */
-export function reasonMessage(code: string, { afterRevise = false } = {}): string {
-  const special = afterRevise ? AFTER_REVISE[code] : undefined;
-  return special ?? MESSAGES[code] ?? "The check could not be completed.";
+export function reasonMessage(code: string): string {
+  return MESSAGES[code] ?? "The check could not be completed.";
+}
+
+/** The run is back at review with the draft it had (ADR-0022). */
+export function redraftMessage(code: string): string {
+  return `Your draft is unchanged. ${REDRAFT[code] ?? reasonMessage(code)}`;
 }
 
 function wait(header: string | null): string {

@@ -886,6 +886,49 @@ def test_an_unrecorded_replay_request_says_so(web: Harness) -> None:
     assert web.get(message)["reason_code"] == "NO_RECORDING"
 
 
+def test_a_redraft_that_cannot_run_returns_the_same_draft_for_review(web: Harness) -> None:
+    run_id = str(uuid.uuid4())
+    assert ask_form(web, run_id).status_code == 202
+    web.jobs.run()
+    before = web.get(run_id)
+
+    def gap(prompt: str) -> str:
+        raise MissingRecording("no recording for this prompt")
+
+    web.model.writer = gap
+    assert web.decide(run_id, "revise", 1, notes="Shorter.").status_code == 202
+    web.jobs.run()
+    after = web.get(run_id)
+    assert (after["status"], after["reason_code"]) == ("awaiting_approval", None)
+    assert after["redraft_error"] == "NO_RECORDING" and before["redraft_error"] is None
+    for key in ("draft", "draft_version", "view", "expires_at"):
+        assert after[key] == before[key], key
+    assert after["revisions_left"] == before["revisions_left"] - 1
+    assert web.decide(run_id, "approve", 1).status_code == 200
+    done = web.get(run_id)
+    assert done["status"] == "approved" and done["redraft_error"] is None
+
+
+def test_a_kept_draft_after_an_unknown_cost_keeps_its_reservation(
+    web: Harness, migrated: Path
+) -> None:
+    from dataclasses import replace
+
+    web.service.cfg = replace(web.service.cfg, tier="paid")
+    run_id = web.paused()
+    before = rows(migrated, "SELECT usd::text, is_open FROM checkpoints.spend ORDER BY 1, 2")
+
+    def broken(prompt: str) -> str:
+        raise RuntimeError("the call may have been billed")
+
+    web.model.writer = broken
+    assert web.decide(run_id, "revise", 1, notes="Shorter.").status_code == 202
+    web.jobs.run()
+    assert web.get(run_id)["redraft_error"] == "MODEL_UNAVAILABLE"
+    after = rows(migrated, "SELECT usd::text, is_open FROM checkpoints.spend ORDER BY 1, 2")
+    assert len(after) == len(before) + 1 and any(is_open for _usd, is_open in after)
+
+
 @pytest.mark.parametrize("area", ["Brighton-Le-Sands", "O'Sullivan's Beach (North)", "2300"])
 def test_real_area_names_and_a_studio_are_accepted(web: Harness, area: str) -> None:
     assert ask_form(web, area_text=area, bedrooms=0).status_code == 202
@@ -899,3 +942,18 @@ def test_a_secret_typed_as_the_area_never_reaches_state_or_tools(web: Harness) -
     state, _ = web.service._snapshot(run_id)
     assert state["request"] and "abc123secretarea" not in str(state)
     assert web.tools.calls and "abc123secretarea" not in str(web.tools.calls)
+
+
+def test_a_providers_limit_holds_no_spend_reservation(web: Harness, migrated: Path) -> None:
+    from dataclasses import replace
+
+    def limited(prompt: str) -> str:
+        error = Exception("429 GenerateRequestsPerDay exceeded")
+        error.status_code = 429  # type: ignore[attr-defined]
+        raise error
+
+    web.service.cfg = replace(web.service.cfg, tier="paid")
+    web.model.writer = limited
+    assert web.get(web.paused())["reason_code"] == "MODEL_QUOTA"
+    held = rows(migrated, "SELECT is_open FROM checkpoints.spend")
+    assert held == [(False,)]

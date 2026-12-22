@@ -32,3 +32,7 @@ The API is the first network entry point and the only way to approve a report ou
 
 ## Amendment 2 (2026-12-22, DECISION K37)
 `POST /runs` takes exactly one of `message` or `request` ([ADR-0021](0021-structured-request-input.md)). Every started run counts towards the hourly limit; a 422 does not. `NO_RECORDING` is added to the reason codes.
+
+## Amended by ADR-0022
+
+A redraft that fails for a listed reason, a replay gap included, no longer ends the run: it returns to approval with the reviewed draft ([ADR-0022](0022-keep-reviewed-draft-when-redraft-fails.md)).

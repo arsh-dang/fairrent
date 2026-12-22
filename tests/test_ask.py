@@ -304,3 +304,34 @@ def test_an_existing_log_is_made_private_and_a_link_is_not_followed(
     link.symlink_to(target)
     Terminal().run(recorded, log_file=link)
     assert target.read_text() == "untouched"
+
+
+def test_the_terminal_says_when_the_draft_is_the_one_from_before() -> None:
+    said: list[str] = []
+    ask_module._decide(
+        {"draft": "Old draft.", "redraft_error": "DRAFT_FAILED"},
+        "Ada",
+        lambda _question: "reject",
+        said.append,
+    )
+    assert any("DRAFT_FAILED" in line and "unchanged" in line for line in said)
+
+
+def test_a_providers_limit_still_shows_its_code_and_the_log_path(
+    recorded: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def limited(prompt: str) -> str:
+        error = Exception("429 GenerateRequestsPerDay exceeded")
+        error.status_code = 429  # type: ignore[attr-defined]
+        raise error
+
+    monkeypatch.setattr(
+        ask_module,
+        "build_client",
+        lambda *a, **k: LLMClient(limited, "m", Redactor(), UNMETERED),
+    )
+    log_file = tmp_path / "logs" / "fairrent.log"
+    term = Terminal()
+    assert term.run(recorded, log_file=log_file) == ask_module.EXIT_ERROR
+    shown = "\n".join(term.errors + term.said)
+    assert "DAILY_QUOTA" in shown and f"details in the log: {log_file}" in shown

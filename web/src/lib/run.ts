@@ -23,6 +23,8 @@ export type View = {
 export type Run = {
   status: string;
   reason_code: string | null;
+  /** set when the last redraft failed and this is still the draft from before it */
+  redraft_error?: string | null;
   missing: string[];
   draft: string | null;
   draft_version: number | null;

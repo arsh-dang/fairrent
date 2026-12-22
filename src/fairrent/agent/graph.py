@@ -50,6 +50,25 @@ NOTES_MAX = 500
 INTERNAL_ERROR = "an internal error stopped the run"
 MODEL_UNAVAILABLE = "language model unavailable"
 DRAFT_FAILED = "the draft failed the check twice"
+QUOTA_REACHED = "daily model quota reached; try later or switch provider"
+RATE_NOT_CLEARED = "the model rate limit did not clear in time; try again"
+# the provider's own limits, as the client names them: a renter sees them like ours (SPEC 8)
+PROVIDER_LIMITS = {
+    "DAILY_QUOTA": ("MODEL_QUOTA", QUOTA_REACHED),
+    "RATE_LIMITED": ("MODEL_RATE_LIMITED", RATE_NOT_CLEARED),
+}
+# A redraft that fails for one of these keeps the reviewed draft (ADR-0022). Anything else, a
+# run limit or an unexpected error included, still ends the run.
+REDRAFT_KEEPS = frozenset(
+    {
+        "NO_RECORDING",
+        "DRAFT_FAILED",
+        "MODEL_QUOTA",
+        "MODEL_RATE_LIMITED",
+        "MODEL_UNAVAILABLE",
+        "MODEL_BUDGET_UNREADABLE",
+    }
+)
 END_STATUSES = (
     "approved",
     "rejected_request",
@@ -216,16 +235,14 @@ def build_graph(
                 }
             # the message can quote the request, so only the code goes into state (AC-85)
             log.error("model call failed: %s", llm.redactor.scrub(str(exc.args[0])))
-            return None, {
-                **usage(),
-                **_end("error", f"{MODEL_UNAVAILABLE} ({code})", "MODEL_UNAVAILABLE"),
-            }
+            fixed, what = PROVIDER_LIMITS.get(code, ("MODEL_UNAVAILABLE", MODEL_UNAVAILABLE))
+            return None, {**usage(), **_end("error", f"{what} ({code})", fixed)}
         except DailyQuotaExceeded:
             return None, {
                 **usage(),
                 **_end(
                     "error",
-                    "daily model quota reached; try later or switch provider",
+                    QUOTA_REACHED,
                     "MODEL_QUOTA",
                 ),
             }
@@ -234,7 +251,7 @@ def build_graph(
                 **usage(),
                 **_end(
                     "error",
-                    "the model rate limit did not clear in time; try again",
+                    RATE_NOT_CLEARED,
                     "MODEL_RATE_LIMITED",
                 ),
             }
@@ -406,6 +423,27 @@ def build_graph(
     # ---- draft_report ----------------------------------------------------------------------
 
     def draft_report(state: AgentState) -> dict[str, Any]:
+        redraft = bool(state.get("draft_version"))  # a reviewed draft is in hand
+        try:
+            out = write_draft(state)
+        except MissingRecording:
+            if not (redraft and end_on_replay_gap):
+                raise
+            out = _end("error", "no recording for this request", "NO_RECORDING")
+        code = out.get("reason_code")
+        if not (redraft and code in REDRAFT_KEEPS):
+            return out
+        # back to review: the draft, its version and its expiry are left exactly as they were
+        kept = {k: v for k, v in out.items() if k not in ("status", "reason", "reason_code")}
+        return {
+            **kept,
+            "status": "awaiting_approval",
+            "redraft_error": code,
+            "draft_problems": [],
+            "draft_checks": 0,
+        }
+
+    def write_draft(state: AgentState) -> dict[str, Any]:
         facts = rules.build_facts(dict(state))
         problems = list(state.get("draft_problems") or [])
         prompt = prompts.draft_prompt(facts, notes=state.get("revise_notes"), problems=problems)
@@ -488,6 +526,7 @@ def build_graph(
                 "approval": {"decision": "revise", "notes": notes},
                 "approval_error": None,
                 "revise_notes": notes,
+                "redraft_error": None,
                 "revise_count": int(state.get("revise_count", 0)) + 1,
                 "draft_checks": 0,
                 "draft_problems": [],

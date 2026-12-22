@@ -278,6 +278,19 @@ test("a change request brings a new draft, by keyboard", async ({ page }) => {
   await says(page, "The report is approved.");
 });
 
+test("a redraft that cannot run leaves the draft to be decided", async ({ page }) => {
+  await fill(page);
+  await submit(page);
+  await ready(page);
+  await press(page, "Request changes");
+  await page.getByLabel("What should change?").fill("Something nobody recorded.");
+  await press(page, "Send changes");
+  await says(page, "Your draft is unchanged.");
+  await expect(page.getByText("what it includes")).toBeVisible();
+  await press(page, "Approve");
+  await says(page, "The report is approved.");
+});
+
 test("a draft changed in another tab cannot be approved unread", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fill(page);

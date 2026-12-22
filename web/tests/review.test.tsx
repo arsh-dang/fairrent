@@ -115,15 +115,6 @@ it("sends the notes, then follows the redraft", async () => {
   expect(screen.queryByLabelText("What should change?")).toBeNull();
 });
 
-it("says the note could not be redrafted when the redraft has no recording", async () => {
-  decision = answer(202, { run_id: ID, status: "running" });
-  reads = [answer(200, run()), answer(200, run({ status: "error", reason_code: "NO_RECORDING" }))];
-  await ready();
-  writeNotes("Shorter.");
-  press("Send changes");
-  expect((await screen.findAllByText(/can't redraft that note/)).length).toBeGreaterThan(0);
-});
-
 it("offers no more changes once none are left", async () => {
   reads = [answer(200, run({ revisions_left: 0 }))];
   await ready();
@@ -364,4 +355,59 @@ it("brings a refusal into view", async () => {
   press("Approve");
   await screen.findByRole("alert");
   expect(into).toHaveBeenCalled();
+});
+
+const kept = (over: object = {}) =>
+  answer(200, run({ redraft_error: "NO_RECORDING", revisions_left: 1, ...over }));
+
+it("says the draft is unchanged when the redraft could not run, and lets it be decided", async () => {
+  decision = answer(202, { run_id: ID, status: "running" });
+  reads = [answer(200, run()), kept()];
+  await ready();
+  writeNotes("Shorter.");
+  press("Send changes");
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toContain(
+      "Your draft is unchanged. This demo can't redraft that note. Try running live.",
+    ),
+  );
+  expect(screen.getByText("First draft.")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  press("Approve");
+  await waitFor(() => expect(posts()).toHaveLength(2));
+  expect(JSON.parse(String(posts()[1]![1]!.body))).toEqual({
+    decision: "approve",
+    draft_version: 1,
+  });
+});
+
+it("gives the other reasons in the usual words, after a reload too", async () => {
+  reads = [kept({ redraft_error: "DRAFT_FAILED" })];
+  await ready();
+  expect(screen.getByRole("status").textContent).toContain(
+    "Your draft is unchanged. A report that passes our checks could not be written.",
+  );
+});
+
+it("keeps what was written when the redraft fails", async () => {
+  decision = answer(202, { run_id: ID, status: "running" });
+  reads = [answer(200, run()), kept()];
+  await ready();
+  writeNotes("Shorter.");
+  press("Send changes");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("unchanged"));
+  press("Request changes");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("What should change?").value).toBe("Shorter.");
+});
+
+it("drops the doubt when the run shows the lost request was tried", async () => {
+  decision = () => {
+    throw new TypeError("network");
+  };
+  reads = [answer(200, run()), kept()];
+  await ready();
+  writeNotes("Shorter.");
+  press("Send changes");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("unchanged"));
+  expect(screen.queryByText(/may not have been recorded/)).toBeNull();
 });

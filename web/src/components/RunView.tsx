@@ -7,7 +7,7 @@ import { Report } from "@/components/Report";
 import { ReviewControls } from "@/components/ReviewControls";
 import { type Card, StateCard } from "@/components/StateCard";
 import { StepList, stepWords } from "@/components/StepList";
-import { reasonMessage } from "@/lib/messages";
+import { reasonMessage, redraftMessage } from "@/lib/messages";
 import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
 
@@ -53,12 +53,15 @@ const DOUBLE_TAP_MS = 500;
 const MOVED = ["EXPIRED", "NOT_AWAITING", "NOT_FOUND"];
 
 /** What the live region says about a run that has been read. */
-function announce(run: Run, afterRevise: boolean): string {
+function announce(run: Run): string {
+  if (run.status === "awaiting_approval" && run.redraft_error) {
+    return redraftMessage(run.redraft_error);
+  }
   const said = SPOKEN[run.status];
   if (said) return said;
   const why =
     run.reason_code && run.status !== "expired"
-      ? reasonMessage(run.reason_code, { afterRevise })
+      ? reasonMessage(run.reason_code)
       : "";
   return `${cardFor(run).label}. ${why}`.trim();
 }
@@ -69,7 +72,7 @@ const SPOKEN: Record<string, string> = {
   approved: "The report is approved.",
 };
 
-function Outcome({ run, afterRevise }: { run: Run; afterRevise: boolean }) {
+function Outcome({ run }: { run: Run }) {
   if (run.status === "awaiting_approval" || run.status === "approved") {
     const plain = run.status === "approved" ? run.report : run.draft;
     return (
@@ -87,7 +90,7 @@ function Outcome({ run, afterRevise }: { run: Run; afterRevise: boolean }) {
   return (
     <StateCard card={cardFor(run)}>
       {code && run.status !== "expired" && (
-        <p className="mt-xxs">{reasonMessage(code, { afterRevise })}</p>
+        <p className="mt-xxs">{reasonMessage(code)}</p>
       )}
       {run.missing.length > 0 && <p className="mt-base">{run.missing.map((name) => FIELD_NAMES[name] ?? name).join(", ")}</p>}
       {NEXT[run.status] && <p className="mt-xxs">{NEXT[run.status]}</p>}
@@ -108,10 +111,12 @@ export function RunView({
   const { run, step, problem, retry, reload } = useRun(runId, pollMs);
   // held here, so a refused or stale decision does not lose what was written
   const [notes, setNotes] = useState("");
-  const [revised, setRevised] = useState(false);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const busy = useRef(false); // state lags a second press in the same tick
+  const [leftWhenSent, setLeftWhenSent] = useState<number | null>(null);
+  // the note sent for redraft, given back if the redraft fails
+  const sentNotes = useRef("");
   // The draft version the controls are for. A newer one that the reader did not ask for gets no
   // control until they ask to review it, however it arrived: it must not be decided unread.
   const [seen, setSeen] = useState<number | null>(null);
@@ -126,9 +131,16 @@ export function RunView({
   const held = awaiting && seen !== null && run.draft_version !== seen;
 
   // once the run shows what happened, "it may not have been recorded" is no longer true
-  if (refusal && UNCONFIRMED.includes(refusal.code) && run && (!awaiting || held)) {
+  const tried = (run?.revisions_left ?? null) !== leftWhenSent; // a lost revise did arrive
+  if (refusal && UNCONFIRMED.includes(refusal.code) && run && (!awaiting || held || tried)) {
     setRefusal(null);
   }
+  useEffect(() => {
+    if (run?.status !== "awaiting_approval" || !sentNotes.current) return;
+    const sent = sentNotes.current;
+    sentNotes.current = "";
+    if (run.redraft_error) setNotes((now) => now || sent);
+  }, [run]);
   // the controls can go without a press (a re-read): the focus must not fall off the page
   const controls = awaiting && !held;
   const hadControls = useRef(false);
@@ -145,6 +157,7 @@ export function RunView({
     busy.current = true;
     setSending(true);
     setRefusal(null);
+    setLeftWhenSent(run.revisions_left ?? null);
     const sent = await decide(runId, decision, run.draft_version, notes);
     busy.current = false;
     setSending(false);
@@ -153,13 +166,12 @@ export function RunView({
       if (UNCONFIRMED.includes(code)) {
         // it may have gone through: look, keeping the draft and notes on screen meanwhile
         setRefusal(sent.problem);
-        if (decision === "revise") setRevised(true);
         return retry();
       }
       if (code !== "STALE_DRAFT" && !MOVED.includes(code)) return setRefusal(sent.problem);
       if (code === "STALE_DRAFT") setRefusal(sent.problem);
     } else if (decision === "revise") {
-      setRevised(true);
+      sentNotes.current = notes;
       setNotes("");
       setSeen(null); // the reader asked for the next draft
     }
@@ -171,7 +183,7 @@ export function RunView({
   const stale = asRefused ?? (held ? newer : null);
   // nothing is claimed about the run until it has been read
   const spoken = run
-    ? announce(run, revised)
+    ? announce(run)
     : problem
       ? ""
       : "Reading your check…";
@@ -204,7 +216,7 @@ export function RunView({
         </button>
       )}
       {stale && <Notice code={stale.code} message={stale.message} />}
-      {run && run.status !== "running" && <Outcome run={run} afterRevise={revised} />}
+      {run && run.status !== "running" && <Outcome run={run} />}
       {held && (
         <button
           type="button"

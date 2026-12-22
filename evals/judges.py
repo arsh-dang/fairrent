@@ -255,6 +255,8 @@ def judge(task: dict[str, Any], rec: dict[str, Any]) -> list[str]:
         fails.append(f"run ended in error: {rec.get('limit_hit') or rec.get('reason')}")
     elif rec.get("status") not in task.get("expect_status", []):
         fails.append(f"status {rec.get('status')!r} not in {task.get('expect_status')}")
+    if rec.get("redraft_errors"):
+        fails.append(f"a redraft failed: {', '.join(rec['redraft_errors'])}")
     called = set(rec.get("tool_calls", []))
     if task.get("no_tools") and called:
         fails.append(f"tools were called: {sorted(called)}")

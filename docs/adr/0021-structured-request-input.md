@@ -19,3 +19,7 @@ A second endpoint (a fifth proxy route, against ADR-0019). Routing from START to
 
 ## Consequences
 One endpoint with two body shapes. A form run costs one model call, not two. A client must send a new idempotency key when a value changes. Later: candidates with postcodes to pick from (tool contract change, after launch).
+
+## Amended by ADR-0022
+
+A redraft that fails for a listed reason, a replay gap included, no longer ends the run: it returns to approval with the reviewed draft ([ADR-0022](0022-keep-reviewed-draft-when-redraft-fails.md)).

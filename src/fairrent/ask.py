@@ -136,6 +136,8 @@ def _decide(
         say(facts + "\n")
     if result.get("approval_error"):
         say(f"(last answer refused: {result['approval_error']})")
+    if result.get("redraft_error"):
+        say(f"(the redraft failed: {result['redraft_error']}; this draft is unchanged)")
     choice = ask("Decision [approve / revise / reject]: ").strip().lower()
     if choice == "approve":
         return {"decision": "approve"}, approver or ask("Approver name: ").strip()
@@ -217,7 +219,9 @@ def run_ask(
             agent_graph.INTERNAL_ERROR,
             agent_graph.DRAFT_FAILED,
         )
-        if status == "error" and reason.startswith(logged):
+        # a provider's limit is logged too; the same words from the local budget are not
+        provider = tuple(f"({name})" for name in agent_graph.PROVIDER_LIMITS)
+        if status == "error" and (reason.startswith(logged) or reason.endswith(provider)):
             err(f"details in the log: {log_file}")
         if status == "rejected_by_human":
             return EXIT_REJECTED_BY_HUMAN

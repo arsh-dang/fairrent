@@ -82,12 +82,18 @@ def run_task(
     result = agent_graph.start_run(agent, str(task["input"]), as_of=as_of, run_id=run_id)
     at_first_pause = len(tools.calls) if result.get("awaiting") else None
     steps = list(task.get("human") or [])
+    # a failed redraft keeps the old draft and can then be approved, so each step is recorded
+    redraft_errors: list[str] = []
     for _ in range(MAX_STEPS):
         if not result.get("awaiting") or not steps:
             break
         result = agent_graph.resume_run(
             agent, run_id, _answer(steps.pop(0)), approver=EVAL_APPROVER
         )
+        code = result.get("redraft_error")
+        if code and result.get("approval_error") is None and result.get("awaiting"):
+            redraft_errors.append(str(code))
+    result["redraft_errors"] = redraft_errors
     result["tool_calls"] = [name for name, _args in tools.calls]
     result["tool_args"] = [args for _name, args in tools.calls]
     result["calls_at_first_pause"] = at_first_pause

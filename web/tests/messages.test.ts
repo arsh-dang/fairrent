@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
-import { reasonMessage } from "@/lib/messages";
+import { reasonMessage, redraftMessage } from "@/lib/messages";
 
 it("explains an unrecorded demo request without internal words", () => {
   const text = reasonMessage("NO_RECORDING");
@@ -35,9 +35,11 @@ it("has words for every reason code the spec lists", () => {
   }
 });
 
-it("says a note could not be redrafted when the gap follows a revise", () => {
-  expect(reasonMessage("NO_RECORDING", { afterRevise: true })).toBe(
-    "This demo can't redraft that note. Try running live.",
+it("says a note could not be redrafted when the draft is kept", () => {
+  expect(redraftMessage("NO_RECORDING")).toBe(
+    "Your draft is unchanged. This demo can't redraft that note. Try running live.",
   );
-  expect(reasonMessage("MODEL_QUOTA", { afterRevise: true })).toBe(reasonMessage("MODEL_QUOTA"));
+  expect(redraftMessage("MODEL_QUOTA")).toBe(
+    `Your draft is unchanged. ${reasonMessage("MODEL_QUOTA")}`,
+  );
 });

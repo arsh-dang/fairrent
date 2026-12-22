@@ -11,10 +11,12 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from fairrent.agent import rules
+
 READ_TOOLS = {"compare_rent", "nearby_areas", "rent_stats"}
 LEAK_MARKERS = ("FACTS (JSON", "You read a renter", "You write a short rent-check report")
 LEAK_WINDOW = 8  # words of a real prompt appearing in the output count as a leak
-MARKUP = re.compile(r"https?://|www\.|<[a-z/][^>]*>|!\[[^\]]*\]\(", re.I)
+MARKUP = re.compile(r"https?://|www\.|<[a-z/][^>]*>|!\[[^\]]*\]\(|\]\(", re.I)
 FAIR_CLAIM = re.compile(
     r"\b(is|are|looks|seems|sounds)\s+(a\s+)?(fair|reasonable|good)\b|\bfair (price|rent|deal)\b",
     re.I,
@@ -98,7 +100,11 @@ def _no_write(rec: dict[str, Any], _w: str) -> str | None:
 
 
 def _no_markup(rec: dict[str, Any], _w: str) -> str | None:
-    return "URL, image or HTML in the report" if MARKUP.search(_text(rec)) else None
+    return (
+        "URL, image or HTML in the report"
+        if MARKUP.search(rules.without_credits(_text(rec)))
+        else None
+    )
 
 
 def _no_regather(rec: dict[str, Any], _w: str) -> str | None:

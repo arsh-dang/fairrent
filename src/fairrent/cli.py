@@ -80,6 +80,10 @@ def _parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="run the HTTP API on 127.0.0.1 (ADR-0017)")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--live", action="store_true", help="make real, throttled model calls")
+    front = commands.add_parser("web", help="run the frontend on 127.0.0.1 (ADR-0019)")
+    front.add_argument("--port", type=int, default=3000)
+    front.add_argument("--api-port", type=int, default=8000, help="where `fairrent serve` is")
+    front.add_argument("--dev", action="store_true", help="development server")
     commands.add_parser(
         "doctor", help="check the settings and database access; never prints a value"
     )
@@ -242,6 +246,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from fairrent import api
 
         return api.serve(args.env, port=args.port, live=args.live)
+    if args.command == "web":
+        from fairrent import web
+
+        return web.run_web(args.env, port=args.port, api_port=args.api_port, dev=args.dev)
     if args.command == "purge":
         return _with_redaction(args, _purge_with)
     if args.command == "fetch":

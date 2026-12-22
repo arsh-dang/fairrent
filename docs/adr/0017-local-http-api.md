@@ -26,3 +26,6 @@ The API is the first network entry point and the only way to approve a report ou
 - Bad: `synthetic: true` is a claim the server cannot check.
 - Bad: a crash leaves a spend reservation in place, so the day's cap over-counts.
 - Reversible: yes. A worker process or per-user auth would replace parts of this without changing stored runs.
+
+## Amendment 1 (2026-12-22, decision K32, user)
+`GET /runs/{id}` also returns `view` (the draft as data, built by code with the draft and versioned with it), `revisions_left` and `approval_stamp`, so a client never parses markdown or computes a figure. Every 429 carries `Retry-After`.

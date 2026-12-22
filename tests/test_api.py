@@ -10,6 +10,7 @@ import json
 import logging
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -682,3 +683,97 @@ def test_a_job_whose_cost_is_unknown_keeps_its_reservation(
     assert web.get(web.paused())["status"] == "error"
     held = rows(migrated, "SELECT usd::text, is_open FROM checkpoints.spend")
     assert held == [("0.25", True)]
+
+
+# ---- the draft as data, for the frontend (AC-94, AC-95) ------------------------------------------
+
+
+def test_the_view_is_the_draft_as_data_and_follows_its_version(web: Harness) -> None:
+    run_id = web.paused()
+    first = web.get(run_id)
+    view = first["view"]
+    assert set(view) == {
+        "subject", "asking", "basis", "basis_label", "records", "median", "gap", "verdict",
+        "verdict_text", "percentile", "fair_range", "nearby_cheaper", "nearby_compared",
+        "sections", "caveats", "sources",
+    }  # fmt: skip
+    assert view["asking"] == "$520" and view["verdict"] in ("below", "within", "above")
+    for text in (view["verdict_text"], view["median"], view["gap"], *view["caveats"]):
+        assert text in first["draft"]
+    assert view["sections"][0]["title"] == "What this means"
+    assert all(view["sources"]) and first["revisions_left"] == 2
+    assert first["approval_stamp"] is None
+
+    for version, left in ((1, 1), (2, 0)):
+        assert web.decide(run_id, "revise", version, notes="shorter").status_code == 202
+        assert web.get(run_id)["view"] is None  # redrafting: nothing to show
+        web.jobs.run()
+        assert web.get(run_id)["revisions_left"] == left
+
+    assert web.decide(run_id, "approve", 3).status_code == 200
+    done = web.get(run_id)
+    assert done["view"]["asking"] == "$520" and "Approved by" in done["approval_stamp"]
+    assert done["revisions_left"] is None
+
+
+def test_a_rejected_run_shows_no_view(web: Harness) -> None:
+    run_id = web.paused()
+    assert web.decide(run_id, "reject", 1).status_code == 200
+    found = web.get(run_id)
+    assert found["view"] is None and found["revisions_left"] is None
+
+
+def retry_after(response: Any) -> int:
+    assert response.status_code == 429, response.text
+    return int(response.headers["retry-after"])
+
+
+def test_every_429_says_when_to_retry(web: Harness) -> None:
+    run_id = web.paused()
+    web.service.streams = api.MAX_STREAMS
+    assert retry_after(web.client.get(f"/runs/{run_id}/events", headers=AUTH)) > 0
+    web.service.streams = 0
+    assert [web.create().status_code for _ in range(2)] == [202, 202]
+    assert retry_after(web.create()) > 0  # busy
+    web.jobs.run()
+    web.service.store.admit("big", amount=5.0, cap=10.0)
+    assert 0 < retry_after(web.create()) <= 86_400  # spend, until the day turns
+
+
+def test_the_hourly_limit_says_when_the_oldest_run_drops_out(web: Harness) -> None:
+    for _ in range(10):
+        web.paused()
+    assert 3500 < retry_after(web.create()) <= 3600
+
+
+def test_the_view_and_the_report_carry_the_data_credits(web: Harness) -> None:
+    from fairrent.agent import rules
+
+    run_id = web.paused()
+    found = web.get(run_id)
+    for credit in rules.CREDITS["NSW"]:
+        assert credit in found["draft"]
+        assert any(credit in line for line in found["view"]["sources"])
+    assert web.decide(run_id, "approve", 1).status_code == 200
+    done = web.get(run_id)
+    assert done["approval_stamp"].startswith("Approved by ") and "*" not in done["approval_stamp"]
+    assert all(credit in done["report"] for credit in rules.CREDITS["NSW"])
+
+
+def test_an_expired_run_shows_no_view(web: Harness) -> None:
+    run_id = web.paused()
+    web.service.clock = lambda: datetime.now(UTC) + timedelta(days=8)
+    found = web.get(run_id)
+    assert found["status"] == "expired"
+    assert found["view"] is None and found["revisions_left"] is None
+
+
+def test_a_browser_on_the_allowed_origin_can_read_retry_after(
+    store: PostgresStore,  # noqa: F811
+) -> None:
+    made = Harness(store, settings={"cors_origin": "http://localhost:3000"})
+    made.service.streams = api.MAX_STREAMS
+    found = made.client.get(
+        f"/runs/{uuid.uuid4()}/events", headers={**AUTH, "Origin": "http://localhost:3000"}
+    )
+    assert "retry-after" in found.headers.get("access-control-expose-headers", "").lower()

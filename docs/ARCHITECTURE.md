@@ -6,7 +6,7 @@ Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built 
 
 A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGraph agent turns the request into a validated query, calls a read-only MCP server for rental data, checks the results, drafts a one-page report, and pauses for a human to approve, revise or reject it. The MCP server exposes three common tools. Behind them, one adapter per state hides how that state's data is shaped: NSW publishes record-level bond lodgements by postcode, Victoria publishes suburb medians. Every result carries a `basis` (`record` or `median`) so the report never treats a median as a distribution. The agent never touches the database directly.
 
-Three processes: the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
+Four processes: the **web server** (Next.js on 127.0.0.1, holds the API token and adds it to the requests it forwards, ADR-0019; not built yet), the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
 
 ## Codemap (built so far: redact, config, cli, fetch/, loaders/nsw_bond, dbconfig, db, adapters/nsw_bond, mcp/server, migrate, budget, replay, llm client, evals; the rest is planned)
 
@@ -30,7 +30,9 @@ src/fairrent/
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
   ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic, prints a run summary (calls, tokens, time) on every exit (built)
-  cli.py               `fairrent` console script (fetch, import, ask, doctor, migrate, purge); never imported by mcp/ or agent/ (it prints to stdout)
+  apitoken.py          the API token rule, shared by the server and the launcher
+  web.py               `fairrent web`: starts the frontend on loopback with only the token and ports (ADR-0019) (built; web/ itself not yet)
+  cli.py               `fairrent` console script (fetch, import, ask, serve, web, doctor, migrate, purge); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
     server.py          FastMCP app (built): tool registration, structured errors, stdio entrypoint `python -m fairrent.mcp.server`; reads only the FAIRRENT_DB_* and FAIRRENT_TOOLS_PASSWORD settings
@@ -38,7 +40,7 @@ src/fairrent/
     tools/             reserved (the three tools are registered in server.py until they grow)
   agent/
     state.py           Request (validated) and the JSON-able graph state (built)
-    rules.py           deterministic rules: retry ladder, check_results, nearby_summary, facts, draft check, sanitise (built; no LLM, no I/O)
+    rules.py           deterministic rules: retry ladder, check_results, nearby_summary, facts, draft check, sanitise, the client `view` and the data credits (built; no LLM, no I/O)
     graph.py           the six nodes, routing, interrupt for approval, start_run/resume_run (built; one file until it needs splitting into nodes/)
     tools.py           Tools protocol + McpTools: the only way the graph reaches rent data (built)
     prompts.py         the two prompt templates (built)
@@ -111,7 +113,8 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    User((Renter / approver)) -->|HTTP| API[FastAPI<br/>LangGraph runtime]
+    User((Renter / approver)) -->|HTTP, loopback| WEB[Next.js proxy<br/>holds the API token]
+    WEB -->|HTTP + bearer, loopback| API[FastAPI<br/>LangGraph runtime]
     API -->|stdio MCP client| MCP[FastMCP server<br/>rent_stats, compare_rent, nearby_areas]
     MCP --> REG[adapter registry]
     REG --> NSW[nsw_bond adapter<br/>basis: record]

@@ -26,3 +26,6 @@ CLAUDE.md says secrets live only in the env file at the repo root, but nothing i
 - Real downside: the loader is about 120 lines we own and must keep correct.
 - DECISION K8: nobody reads the file any other way (no ad-hoc scripts importing the loader). `fairrent doctor` diagnoses settings instead: per key absent / empty / ok / too short, the file check, and per-role database reachability, never a value.
 - Reversible: yes. Only `cli.py` calls it.
+
+## Amendment (2026-12-22, decision K32, user)
+`fairrent web` passes `FAIRRENT_API_TOKEN` to one child process, the frontend server (ADR-0019), with `PATH`, `HOME` and two port numbers. No other setting reaches it.

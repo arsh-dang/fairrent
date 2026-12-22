@@ -599,9 +599,10 @@ def test_the_final_report_is_sanitised_even_if_a_draft_slips_through() -> None:
     model.writer = lambda p: good_writer(p) + "\n<script>alert()</script> [x](http://evil.test)"
     graph, _tools = fake_graph(model)
     out = agent_graph.start_run(graph, ASK, as_of=AS_OF, run_id="s1")
-    assert "<script" not in out["draft"] and "http" not in out["draft"]
+    assert "<script" not in out["draft"] and "http" not in rules.without_credits(out["draft"])
     done = approve(graph, "s1", who="Sam <b>Reviewer</b> [x](http://a)")
-    assert "<" not in done["final_report"] and "http" not in done["final_report"]
+    assert "<" not in done["final_report"]
+    assert "http" not in rules.without_credits(done["final_report"])
     assert (
         "Approved by Sam bReviewerb" in done["final_report"]
         or "Approved by Sam" in done["final_report"]

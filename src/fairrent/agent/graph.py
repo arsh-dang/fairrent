@@ -406,7 +406,7 @@ def build_graph(
         reply, update = call_llm(state, prompt)
         if reply is None:
             return update
-        written = rules.sanitise(reply)
+        written = rules.model_text(reply)
         body = rules.assemble_draft(facts, written)
         found = rules.body_problems(written) + rules.draft_problems(body, facts)
         if found:
@@ -421,18 +421,26 @@ def build_graph(
                 return {**update, **_end("error", DRAFT_FAILED, "DRAFT_FAILED")}
             return {**update, "draft_checks": checks, "draft_problems": found}
         cmp = state["comparison"] or {}
+        if rules.credit_state(cmp) is None:  # no report without the credit its licence needs
+            log.error("run %s: no data credit for this state", state.get("run_id"))
+            return {**update, **_end("error", "no data credit for this area", "DATA_UNAVAILABLE")}
         caveats = rules.caveats(dict(state))
-        full = "\n\n".join(
-            [
-                body,
-                "## Caveats\n" + "\n".join(f"- {line}" for line in caveats),
-                "## Data sources\n" + "\n".join(f"- {line}" for line in rules.sources_lines(cmp)),
-            ]
+        sources = rules.sources_lines(cmp)
+        # cleaned here, before anyone reviews it: nothing may change after approval (AC-98)
+        full = rules.sanitise_report(
+            "\n\n".join(
+                [
+                    body,
+                    "## Caveats\n" + "\n".join(f"- {line}" for line in caveats),
+                    "## Data sources\n" + "\n".join(f"- {line}" for line in sources),
+                ]
+            )
         )
         since = state.get("awaiting_since") or clock().isoformat()
         return {
             **update,
             "draft": full,
+            "draft_view": rules.build_view(facts, written, caveats, sources),
             "draft_version": int(state.get("draft_version", 0)) + 1,
             "caveats": caveats,
             "draft_problems": [],
@@ -494,10 +502,10 @@ def build_graph(
             # Belt and braces: routing already guarantees this; a future edit must not skip it.
             return _end("error", "no approval on record", "INTERNAL")
         when = rules.local_stamp(str(approval["at"]), timezone)
-        stamp = f"*Approved by {approval['approver']} on {when}.*"
+        stamp = rules.model_text(f"Approved by {approval['approver']} on {when}.")
         return {
-            "final_report": rules.sanitise(str(state["draft"]) + "\n\n" + stamp),
-            "approval_stamp": rules.sanitise(stamp),
+            "final_report": f"{state['draft']}\n\n*{stamp}*",
+            "approval_stamp": stamp,
             "status": "approved",
         }
 

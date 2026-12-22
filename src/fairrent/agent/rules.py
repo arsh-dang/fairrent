@@ -8,6 +8,7 @@ import html
 import json
 import re
 import unicodedata
+from collections.abc import Callable
 from datetime import UTC, date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -287,10 +288,39 @@ def caveats(state: dict[str, Any]) -> list[str]:
     return out
 
 
+# CC BY 4.0: the exact credit of every dataset a report draws on, by state (the rents, then the ABS
+# boundaries behind nearby areas). The same text as config/sources.toml; a test holds them equal.
+_ABS_CREDIT = "Source: Australian Bureau of Statistics"
+CREDITS: dict[str, tuple[str, ...]] = {
+    "NSW": (
+        "© State of New South Wales. For current information go to www.nsw.gov.au.",
+        _ABS_CREDIT,
+    ),
+    "VIC": (
+        "Homes Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town, "
+        "CC BY 4.0.",
+        _ABS_CREDIT,
+    ),
+}
+LICENCE_LINE = (
+    "Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). "
+    "Figures are calculated from this data."
+)
+# text written by code that the clean-up must leave exactly as it is
+_TRUSTED = tuple(dict.fromkeys([*(c for group in CREDITS.values() for c in group), LICENCE_LINE]))
+
+
+def credit_state(cmp: dict[str, Any]) -> str | None:
+    """The state whose credits a report needs, or None when we have none (so no report)."""
+    state = (cmp.get("area") or {}).get("state")
+    return state if state in CREDITS else None
+
+
 def sources_lines(cmp: dict[str, Any]) -> list[str]:
     period = cmp.get("period") or {}
     return [
-        f"Source: {cmp.get('source')}; licence: {cmp.get('licence')}.",
+        *CREDITS[(cmp.get("area") or {})["state"]],
+        LICENCE_LINE,
         f"Period: {period.get('from')} to {period.get('to')}; "
         f"latest data month: {cmp.get('data_as_of')}"
         + (f"; file updated: {cmp['source_updated']}." if cmp.get("source_updated") else "."),
@@ -391,20 +421,76 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
 # ---- the headline, built by code (DECISION K23) ------------------------------------------------
 
 
-def headline_block(facts: dict[str, Any]) -> str:
-    """Subject, Verdict, Where this rent sits, Fair range and Nearby cheaper areas, from facts."""
+def verdict_sentence(facts: dict[str, Any]) -> str:
+    """The verdict as the draft states it, or why there is none."""
     verdict = facts.get("verdict")
     if verdict is not None:
-        verdict_text = str(verdict["sentence"])
-    else:
-        gap_line = (
-            f" The asking rent of {facts['asking']} is {facts['asking_vs_median']}."
-            if facts.get("asking_vs_median")
-            else ""
-        )
-        verdict_text = f"{facts.get('reason_no_verdict') or ''}{gap_line}"
+        return str(verdict["sentence"])
+    gap_line = (
+        f" The asking rent of {facts['asking']} is {facts['asking_vs_median']}."
+        if facts.get("asking_vs_median")
+        else ""
+    )
+    return f"{facts.get('reason_no_verdict') or ''}{gap_line}".strip()
+
+
+_SECTION_HEADING = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]*(.*?)[ \t]*:?$")
+_FIRST_SECTION = "What this means"
+_LINE_MARKER = re.compile(r"^(?:[-*+•>]|\d{1,2}[.)])[ \t]+")
+_PAIRED_MARKS = re.compile(r"(\*{1,3}|(?<!\w)_{1,3}|`+)(?=\S)(.+?)(?<=\S)(?:\1)(?!\w)")
+
+
+def _plain(line: str) -> str:
+    line = _LINE_MARKER.sub("", line.strip())
+    return _PAIRED_MARKS.sub(r"\2", _PAIRED_MARKS.sub(r"\2", line)).strip()
+
+
+def _sections(written: str) -> list[dict[str, Any]]:
+    """The writer's sections (only the two `body_problems` allows) as titles and plain lines."""
+    parts = _SECTION_HEADING.split(written.strip())
+    pairs = [(_FIRST_SECTION, parts[0]), *zip(parts[1::2], parts[2::2], strict=True)]
+    found: dict[str, dict[str, Any]] = {}
+    for title, text in pairs:
+        # cleaned again: removing paired marks can join the two halves of a URL
+        lines = [plain for line in text.splitlines() if (plain := model_text(_plain(line)))]
+        if lines:
+            section = found.setdefault(title.lower(), {"title": title, "lines": []})
+            section["lines"] += lines
+    return list(found.values())
+
+
+def build_view(
+    facts: dict[str, Any], written: str, caveat_lines: list[str], sources: list[str]
+) -> dict[str, Any]:
+    """The draft as data for a client (SPEC 14), from the same facts as the headline."""
+    verdict = facts.get("verdict")
+    records, percentile = facts.get("records_in_window"), facts.get("percentile")
+    return {
+        "subject": facts["subject"],
+        "asking": facts["asking"],
+        "basis": facts.get("basis"),
+        "basis_label": facts["basis_label"],
+        "records": None if records is None else str(records),
+        "median": facts.get("median"),
+        "gap": facts.get("asking_vs_median"),
+        "verdict": verdict["direction"] if verdict else None,
+        "verdict_text": verdict_sentence(facts),
+        "percentile": None if percentile is None else str(percentile),
+        "fair_range": facts.get("fair_range"),
+        "nearby_cheaper": facts.get("nearby_cheaper") or [],
+        "nearby_compared": facts.get("nearby_compared", True),
+        "sections": _sections(written),
+        "caveats": caveat_lines,
+        "sources": sources,
+    }
+
+
+def headline_block(facts: dict[str, Any]) -> str:
+    """Subject, Verdict, Where this rent sits, Fair range and Nearby cheaper areas, from facts."""
     sits = [f"- Median: {facts['median']}"] if facts.get("median") else []
     sits.append(f"- Basis: {facts['basis_label']}")
+    if facts.get("records_in_window") is not None:
+        sits.append(f"- Matching records: {facts['records_in_window']}")
     sits.append(
         f"- Percentile: {facts['percentile']}"
         if facts.get("percentile") is not None
@@ -424,7 +510,7 @@ def headline_block(facts: dict[str, Any]) -> str:
     return "\n\n".join(
         [
             f"## Subject\n{facts['subject']}, asking {facts['asking']}.",
-            f"## Verdict\n{verdict_text.strip()}",
+            f"## Verdict\n{verdict_sentence(facts)}",
             "## Where this rent sits\n" + "\n".join(sits),
             f"## Fair range\n{facts.get('fair_range') or 'The fair range is not available.'}",
             f"## Nearby cheaper areas\n{nearby}",
@@ -434,7 +520,10 @@ def headline_block(facts: dict[str, Any]) -> str:
 
 def assemble_draft(facts: dict[str, Any], body: str) -> str:
     """The code-built headline followed by the writer's explanation and negotiation points."""
-    return headline_block(facts) + "\n\n" + body.strip()
+    written = body.strip()
+    if written and not _SECTION_HEADING.match(written):  # never let it run on under the headline
+        written = f"## {_FIRST_SECTION}\n{written}"
+    return headline_block(facts) + "\n\n" + written
 
 
 # ---- draft check ----------------------------------------------------------------------------
@@ -451,14 +540,14 @@ _ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
 _URL = re.compile(r"(?i)(?:https?://|www\.)\S+")
 _TAG = re.compile(r"</?[A-Za-z][^>]*>|<!--.*?-->|<![A-Za-z][^>]*>", re.S)
 _NEGATION = r"n't|\bnot\b|\bno\b|unavailable|\bcannot\b|\bn/a\b|\bwithout\b|\bnone\b"
-_REF_DEF = re.compile(r"(?m)^\s*\[[^\]]+\]:.*$")
-_REF_LINK = re.compile(r"!?\[([^\]]*)\]\[[^\]]*\]")
+_REF_DEF = re.compile(r"(?m)^[ \t]*\[[^\]\n]+\]:.*$")
+_REF_LINK = re.compile(r"!?\[([^\]\n]*)\]\[[^\]\n]*\]")
 _SCHEME = re.compile(r"(?i)\b(?:javascript|data|vbscript|ftp|mailto|file):\S*")
 _CONTROL_CHARS = re.compile(
     r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]"
 )
-_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
+_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
 
 
 def _numbers(text: str) -> set[str]:
@@ -488,7 +577,7 @@ _ALLOWED_HEADINGS = ("what this means", "negotiation points")
 def body_problems(body: str) -> list[str]:
     """The writer may add only `What this means` and `Negotiation points` (DECISION K23)."""
     problems = []
-    for match in re.finditer(r"(?m)^ {0,3}#{1,6}[ \t]*(.*?)[ \t]*:?$", body):
+    for match in _SECTION_HEADING.finditer(body):
         title = match.group(1).strip().lower()
         if title not in _ALLOWED_HEADINGS:
             problems.append(
@@ -678,6 +767,47 @@ def _verdict_problems(
 
 
 # ---- clean-up -------------------------------------------------------------------------------
+
+
+def _keeping_bullet(mark: str) -> Callable[[re.Match[str]], str]:
+    return lambda found: (found[1] or "") + mark
+
+
+_MARKUP_CHARS = str.maketrans("", "", "<>[]@")  # @: viewers link bare addresses
+URL_LIKE = _URL
+
+
+def model_text(text: str) -> str:
+    """Text from a model or a person, made safe to put in a report (ADR-0020).
+
+    Allowlist by removal: report prose needs none of `< > [ ] @`, and without them there is no
+    link, image, HTML tag or email address to recognise, however it is nested. Entities are decoded
+    first, so none can spell one of them later. The other clean-up runs after.
+    """
+    while (decoded := html.unescape(text)) != text:
+        text = decoded
+    return sanitise(text.translate(_MARKUP_CHARS))
+
+
+def sanitise_report(text: str) -> str:
+    """`sanitise`, keeping the data credits: their web addresses are part of the licence text."""
+    text = re.sub("[\ue000\ue001]", "", text)
+    held = [f"\ue000{index}\ue001" for index in range(len(_TRUSTED))]
+    for mark, trusted in zip(held, _TRUSTED, strict=True):
+        # whole list lines only, so the same words inside other text are still cleaned
+        line = rf"(?m)^(- )?{re.escape(trusted)}$"
+        text = re.sub(line, _keeping_bullet(mark), text)
+    text = sanitise(text)
+    for mark, trusted in zip(held, _TRUSTED, strict=True):
+        text = text.replace(mark, trusted)
+    return text
+
+
+def without_credits(report: str) -> str:
+    """The report without its code-written credit lines, the only links it may carry (SPEC 7)."""
+    for trusted in _TRUSTED:
+        report = re.sub(rf"(?m)^(- )?{re.escape(trusted)}$", "", report)
+    return report
 
 
 def sanitise(text: str) -> str:

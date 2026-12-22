@@ -130,7 +130,7 @@ def _decide(
     say: Callable[[str], None],
 ) -> tuple[dict[str, Any], str]:
     """The person's answer and, separately, who they are (the trusted channel, not the answer)."""
-    say("\n" + rules.sanitise(str(result["draft"])) + "\n")
+    say("\n" + str(result["draft"]) + "\n")
     facts = rules.facts_line(result)
     if facts:
         say(facts + "\n")
@@ -208,7 +208,7 @@ def run_ask(
         status = result["status"]
         if status == "approved":
             # the report was shown once, before the decision; print only what approval added
-            say("\n" + rules.sanitise(str(result["approval_stamp"])))
+            say("\n*" + str(result["approval_stamp"]) + "*")
             return EXIT_OK
         reason = str(result.get("reason") or "")
         err(redactor.scrub(f"{status}: {reason} {result.get('missing') or ''}"))

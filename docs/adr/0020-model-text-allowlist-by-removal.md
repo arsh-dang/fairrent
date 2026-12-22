@@ -1,0 +1,20 @@
+# 20. Model text: allowlist by removal
+Date: 2026-12-22
+Status: Accepted (decision K34, user)
+
+## Context
+Reports are markdown and part of each one is written by a model. Pattern-based stripping of links and HTML was bypassed by nested brackets (`[[x]](//host)`), and a second pass after approval could delete code-written caveats across lines.
+
+## Options considered
+- Better patterns: each new nesting or encoding is another bypass to find.
+- A markdown parser and HTML sanitiser: a new dependency, and the result depends on the renderer agreeing with the parser.
+- Allowlist by removal: report prose needs none of `< > [ ]`.
+
+## Decision
+We will remove `< > [ ]` from all model text before any other sanitising. Allowlist by removal: report prose needs none of these characters. The same applies to `@` (viewers link bare email addresses), and HTML entities are decoded first so none can spell a removed character. Lines of the client view are cleaned again after markdown marks are removed. Bare domains without a scheme (`evil.example/pay`) remain as plain text. The whole draft is cleaned once, before review, and approval only appends the stamp. Link patterns, kept as a second layer, do not match across lines.
+
+## Consequences
+- Good: no link, image or tag syntax can be formed, however it is nested or encoded.
+- Good: what the approver reads is what is published.
+- Bad: model text that used these characters reads slightly oddly.
+- Reversible: yes; no stored data depends on it.

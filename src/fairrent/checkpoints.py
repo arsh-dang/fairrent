@@ -187,6 +187,26 @@ class PostgresStore:
             conn.execute("INSERT INTO checkpoints.runs (thread_id) VALUES (%s)", (run_id,))
         return "new", held
 
+    def retry_after_s(self) -> int:
+        """Seconds until a new run fits under the hourly limit."""
+        with self._connect() as conn:
+            row: Any = conn.execute(
+                "SELECT ceil(extract(epoch FROM created_at + interval '1 hour' - now())) AS s "
+                "FROM checkpoints.runs WHERE created_at > now() - interval '1 hour' "
+                "ORDER BY created_at DESC OFFSET %s LIMIT 1",
+                (RUNS_PER_HOUR - 1,),
+            ).fetchone()
+        return max(int(row["s"]), 1) if row else 1
+
+    def next_day_s(self) -> int:
+        """Seconds until the spend cap's day (UTC) turns."""
+        with self._connect() as conn:
+            row: Any = conn.execute(
+                "SELECT ceil(extract(epoch FROM date_trunc('day', now() AT TIME ZONE 'UTC') "
+                "+ interval '1 day' - (now() AT TIME ZONE 'UTC'))) AS s"
+            ).fetchone()
+        return max(int(row["s"]), 1)
+
     def reserve(self, run_id: str, *, amount: float, cap: float) -> int | None:
         """Hold money for another job of an existing run; None if the day's cap forbids it."""
         with self._connect() as conn, conn.transaction():

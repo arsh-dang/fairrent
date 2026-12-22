@@ -42,6 +42,7 @@ from fairrent.agent.limits import DEFAULT_LIMITS
 from fairrent.agent.llm import UNMETERED, LLMClient, client_from_config
 from fairrent.agent.state import MAX_REVISES, RAW_INPUT_MAX
 from fairrent.agent.tools import Tools
+from fairrent.apitoken import ApiConfigError, check_token
 from fairrent.checkpoints import PostgresStore
 from fairrent.config import Config, ConfigError, load_config
 from fairrent.redact import Redactor, forbidden_debug_settings, install_logging_redaction
@@ -51,7 +52,6 @@ log = logging.getLogger(__name__)
 HOST = "127.0.0.1"  # not configurable (ADR-0017)
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_LOG = Path(".fairrent/api.log")
-MIN_TOKEN_LENGTH = 32
 MAX_BODY_BYTES = 4096
 MAX_ACTIVE_RUNS = 2
 MAX_STREAMS = 8
@@ -59,6 +59,7 @@ MAX_STREAM_S = 600.0
 # Requests that may use the database at once. Each holds up to 3 connections and each of the 2 jobs
 # about 4, so the role's limit of 20 (migration 001) is never reached by request traffic.
 MAX_DB_REQUESTS = 3
+BUSY_RETRY_S = 15  # a slot or a stream frees when a run or a page finishes
 DEFAULT_DAILY_SPEND_USD = 2.0
 # Endings after which a billed model call may be missing from the run's usage.
 COST_UNKNOWN = ("INTERNAL", "MODEL_UNAVAILABLE")
@@ -66,14 +67,13 @@ _ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?")
 _FIELD_NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
-class ApiConfigError(Exception):
-    """A setting is missing or unsafe. The message names the variable, never its value."""
-
-
 class ApiError(Exception):
-    def __init__(self, http: int, code: str, **extra: Any) -> None:
+    def __init__(
+        self, http: int, code: str, *, retry_after: int | None = None, **extra: Any
+    ) -> None:
         super().__init__(code)
         self.http, self.code, self.extra = http, code, extra
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -85,11 +85,7 @@ class ApiSettings:
 
 
 def load_api_settings(env: Mapping[str, str]) -> ApiSettings:
-    token = env.get("FAIRRENT_API_TOKEN", "")
-    if len(token) < MIN_TOKEN_LENGTH or not token.isascii() or any(c.isspace() for c in token):
-        raise ApiConfigError(
-            f"FAIRRENT_API_TOKEN must be at least {MIN_TOKEN_LENGTH} ASCII characters, no spaces"
-        )
+    token = check_token(env)
     approver = agent_graph.clean_label(env.get("FAIRRENT_APPROVER", ""), agent_graph.APPROVER_MAX)
     if not approver:
         raise ApiConfigError("FAIRRENT_APPROVER is not set")
@@ -238,6 +234,11 @@ class Service:
             "expires_at": expires.isoformat() if expires else None,
             "draft": values.get("draft") if awaiting else None,
             "draft_version": values.get("draft_version") if awaiting else None,
+            "revisions_left": (
+                max(MAX_REVISES - int(values.get("revise_count", 0)), 0) if awaiting else None
+            ),
+            "view": values.get("draft_view") if awaiting or status == "approved" else None,
+            "approval_stamp": values.get("approval_stamp") if status == "approved" else None,
             "report": values.get("final_report") if status == "approved" else None,
         }
 
@@ -272,7 +273,7 @@ class Service:
             self._row(run_id)
         with self._mutex:
             if self.streams >= MAX_STREAMS:
-                raise ApiError(429, "TOO_MANY_STREAMS")
+                raise ApiError(429, "TOO_MANY_STREAMS", retry_after=BUSY_RETRY_S)
             self.streams += 1
 
     # ---- starting and deciding ---------------------------------------------------------------
@@ -284,7 +285,7 @@ class Service:
     def _take_slot(self, run_id: str) -> None:
         """Call while holding the mutex."""
         if len(self._active) >= MAX_ACTIVE_RUNS:
-            raise ApiError(429, "SERVER_BUSY")
+            raise ApiError(429, "SERVER_BUSY", retry_after=BUSY_RETRY_S)
         self._active.add(run_id)
 
     def _release(self, run_id: str) -> None:
@@ -312,9 +313,9 @@ class Service:
                 run_id, amount=self._reservation(), cap=self.settings.daily_spend_usd
             )
             if outcome == "rate":
-                raise ApiError(429, "RATE_LIMITED")
+                raise ApiError(429, "RATE_LIMITED", retry_after=self.store.retry_after_s())
             if outcome == "spend":
-                raise ApiError(429, "SPEND_LIMIT")
+                raise ApiError(429, "SPEND_LIMIT", retry_after=self.store.next_day_s())
             if reservation is not None:  # only a new run gets one
                 message = body.message
                 self._submit(
@@ -408,7 +409,7 @@ class Service:
                 run_id, amount=self._reservation(used), cap=self.settings.daily_spend_usd
             )
             if reservation is None:
-                raise ApiError(429, "SPEND_LIMIT")
+                raise ApiError(429, "SPEND_LIMIT", retry_after=self.store.next_day_s())
             version = body.draft_version
             self._submit(
                 run_id,
@@ -442,8 +443,9 @@ class Service:
             raise ApiError(409, "NOT_AWAITING", status=status) from None
 
 
-def _error(http: int, code: str, **extra: Any) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, **extra}}, status_code=http)
+def _error(http: int, code: str, *, retry_after: int | None = None, **extra: Any) -> JSONResponse:
+    headers = None if retry_after is None else {"Retry-After": str(retry_after)}
+    return JSONResponse({"error": {"code": code, **extra}}, status_code=http, headers=headers)
 
 
 class _Door:
@@ -531,7 +533,7 @@ def create_app(service: Service) -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def refused(_: Request, exc: ApiError) -> JSONResponse:
-        return _error(exc.http, exc.code, **exc.extra)
+        return _error(exc.http, exc.code, retry_after=exc.retry_after, **exc.extra)
 
     @app.exception_handler(HTTPException)
     async def no_route(_: Request, exc: HTTPException) -> JSONResponse:
@@ -576,6 +578,7 @@ def create_app(service: Service) -> FastAPI:
             allow_origins=[service.settings.cors_origin],
             allow_methods=["GET", "POST"],
             allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+            expose_headers=["Retry-After"],
         )
     return app
 

@@ -58,6 +58,7 @@ class AgentState(TypedDict, total=False):
     caveats: list[str]
     draft: str | None
     draft_version: int  # goes up with every accepted draft; a decision must name it (AC-87)
+    draft_view: dict[str, Any] | None  # the draft as data, for clients (rules.build_view)
     final_report: str | None
     approval_stamp: str | None
     approval: dict[str, Any] | None

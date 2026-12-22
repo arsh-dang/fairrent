@@ -73,6 +73,7 @@ def test_approve_prints_the_final_report_and_exits_zero(recorded: Path) -> None:
     assert term.run(recorded, approver="Sam Reviewer") == 0
     text = "\n".join(term.said)
     assert "## Caveats" in text and "Approved by Sam Reviewer" in text
+    assert "© State of New South Wales. For current information go to www.nsw.gov.au." in text
 
 
 def test_the_approver_is_asked_for_when_not_given(recorded: Path) -> None:

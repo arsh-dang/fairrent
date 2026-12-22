@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Real approved report in the README; "the same as the median"
+- A regional live check (2650) showed "$0 (0.0%) equal to the median". The README example was still in old wording; it is now the approved 2300 report.
+- Decision: user's specification. Overridden: n/a.
+
 ## 2026-12-22: Second live-run fixes; v1 is all of NSW (ADR-0024)
 - "Cheaper by" read as against the asking rent; it now names the home median and is hidden below typical. Gapped hyphens were tabular figures set on the whole card, not a missing glyph. One message for an uncovered area, naming the state. E5 moved into the typical range and its judge reads the report.
 - Decision: user's specification, including widening the scope rather than restricting the code. No advisor brief. Overridden: n/a.

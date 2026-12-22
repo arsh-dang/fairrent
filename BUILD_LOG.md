@@ -2,6 +2,13 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Step 2 review (K36)
+- `fairrent web --dev` let a rebinding website open the Node inspector in the token-holding process (reproduced). `--dev` removed from the token-holding launcher after a DNS-rebinding path to the Node inspector was reproduced. The tokenless dev server also has the inspector disabled, and Next's agent-file writers and MCP endpoint are off. Re-review found two Lows (any page could open a local file in the editor; an inherited `NODE_ENV` skipped the token guard), both reproduced and fixed under the stopping rule.
+- Decision: user's choice, decision-advisor brief skipped by the user. Overridden: no.
+
+## 2026-12-22: Frontend step 2, `web/` scaffold (K35)
+- Built the loopback proxy, nonce CSP, theme generated from the design tokens and the demo banner; no screens yet. `@` removal and entity decoding confirmed by the user.
+
 ## 2026-12-22: Review findings on frontend step 1 (K33, K34, ADR-0020)
 - Fixed 16 findings: exact CC BY credits in every report (they were never printed, and the URL stripper would have removed the NSW one), launcher replaces its own process, plain-string `view`.
 - Security re-review: nested brackets got a link into the final report, and the post-approval clean-up could delete caveats. Interview note: "Replaced pattern-based link stripping with character removal after a reviewer bypassed it with nested brackets."

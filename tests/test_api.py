@@ -431,7 +431,7 @@ def events(web: Harness, run_id: str) -> str:
     return found.text
 
 
-def test_events_carry_only_status_and_step(web: Harness) -> None:
+def test_events_carry_status_step_and_code_built_facts(web: Harness) -> None:
     run_id = str(uuid.uuid4())
     web.create(run_id, message=ASK + " RAWMARKER")
     web.service.sleep = lambda _s: web.jobs.run()  # the run moves while the stream is open
@@ -439,9 +439,14 @@ def test_events_carry_only_status_and_step(web: Harness) -> None:
     text = events(web, run_id)
     sent = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
     assert [e["status"] for e in sent] == ["running", "awaiting_approval"]
-    assert all(set(e) == {"status", "step"} for e in sent)
+    keys = {"status", "step", "subject", "asking", "records", "widening", "range"}
+    assert all(set(e) == keys | {"rewriting", "checks"} for e in sent)
     assert sent[-1]["step"] == "human_approval"
-    assert "RAWMARKER" not in text and "$520" not in text
+    assert sent[-1]["asking"] == "$520" and sent[-1]["checks"]["figures"] is True
+    # nothing the renter or the model wrote (AC-91)
+    assert "RAWMARKER" not in text
+    draft_lines = [s for s in web.get(run_id)["view"]["sections"] for s in s["lines"]]
+    assert draft_lines and not any(line in text for line in draft_lines)
 
 
 def test_too_many_streams_are_refused(web: Harness) -> None:
@@ -981,3 +986,44 @@ def test_a_providers_limit_holds_no_spend_reservation(web: Harness, migrated: Pa
     assert web.get(web.paused())["reason_code"] == "MODEL_QUOTA"
     held = rows(migrated, "SELECT is_open FROM checkpoints.spend")
     assert held == [(False,)]
+
+
+# ---- what the facts say at the steps a real run sends (AC-121) -----------------------------------
+
+
+def watch_model(web: Harness, run_id: str) -> list[dict[str, Any]]:
+    """The event as it stands each time the model is asked, from inside the run."""
+    seen: list[dict[str, Any]] = []
+    parse, writer = web.model.parse, web.model.writer
+
+    def spy(answer: Callable[[str], str]) -> Callable[[str], str]:
+        def asked(prompt: str) -> str:
+            seen.append(web.service.progress(run_id))
+            return answer(prompt)
+
+        return asked
+
+    web.model.parse, web.model.writer = spy(parse), spy(writer)
+    return seen
+
+
+def test_the_range_and_count_reach_the_stream_while_the_draft_is_written(web: Harness) -> None:
+    run_id = str(uuid.uuid4())
+    seen = watch_model(web, run_id)
+    web.create(run_id)
+    web.jobs.run()
+    reading, writing = seen[0], seen[-1]
+    assert reading["step"] == "understand_request" and reading["subject"] is None
+    assert writing["step"] == "draft_report" and writing["status"] == "running"
+    assert writing["records"] > 0 and writing["range"]["asking"] == "$520"
+
+
+def test_a_redraft_is_never_shown_as_ready_before_it_is_written(web: Harness) -> None:
+    run_id = web.paused()
+    web.decide(run_id, "revise", 1, notes="shorter")
+    # the job has not started: the saved state still waits at the approval step
+    first = web.service.progress(run_id)
+    assert (first["status"], first["step"], first["checks"]) == ("running", "draft_report", None)
+    web.jobs.run()
+    done = web.service.progress(run_id)
+    assert (done["status"], done["step"]) == ("awaiting_approval", "human_approval")

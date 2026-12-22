@@ -95,7 +95,7 @@
   --spacing-xxl: 48px;
   --spacing-section: 64px;
   --spacing-band: 80px;
-  --spacing-block: 88px;
+  --spacing-chapter: 88px;
   --spacing-snug: 28px;
   --spacing-roomy: 40px;
   --spacing-broad: 56px;
@@ -115,6 +115,7 @@
   --container-page: 1184px;
   --container-stage: 1344px;
   --container-shell: 1120px;
+  --container-column: 1072px;
   --container-sample: 480px;
   --container-area: 200px;
 }

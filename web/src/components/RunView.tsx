@@ -7,7 +7,7 @@ import { Notice, STATES } from "@/components/Notice";
 import { Report } from "@/components/Report";
 import { ReviewControls } from "@/components/ReviewControls";
 import { type Card, StateCard } from "@/components/StateCard";
-import { StepList, stepWords } from "@/components/StepList";
+import { ProgressView, progressWords } from "@/components/ProgressView";
 import { reasonMessage, redraftMessage } from "@/lib/messages";
 import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
@@ -117,7 +117,7 @@ export function RunView({
   onDone: () => void;
   pollMs?: number;
 }) {
-  const { run, step, problem, retry, reload } = useRun(runId, pollMs);
+  const { run, progress, problem, retry, reload } = useRun(runId, pollMs);
   // held here, so a refused or stale decision does not lose what was written
   const [notes, setNotes] = useState("");
   const [sending, setSending] = useState(false);
@@ -201,22 +201,22 @@ export function RunView({
     run && (run.status === "awaiting_approval" || run.status === "approved") ? run.view : null;
   const wide = useWide();
   return (
-    <div className={`mx-auto ${view ? "max-w-report split:max-w-page" : "max-w-report"}`}>
+    <div className={`mx-auto ${view ? "max-w-report split:max-w-page" : working ? "max-w-column" : "max-w-report"}`}>
       <h1 ref={heading} tabIndex={-1} className="text-display">
-        Your rent check
+        {working ? "Checking your rent" : "Your rent check"}
       </h1>
       {/* the one live region: always present, so that changes in it are read out */}
       <p
         role="status"
         aria-atomic="true"
-        // the card below shows it: read out here, not shown twice
-        className={run && notCovered(run) ? "sr-only" : "mt-md"}
+        // the card or the steps below show it: read out here, not shown twice
+        className={working || (run && notCovered(run)) ? "sr-only" : "mt-md"}
       >
         {spoken}
-        {working && stepWords(step) && <span className="sr-only"> Now: {stepWords(step)}.</span>}
+        {working && progressWords(progress) && <span className="sr-only"> {progressWords(progress)}</span>}
         {sending && <span className="sr-only"> Sending your decision…</span>}
       </p>
-      {working && <StepList step={step} />}
+      {working && <ProgressView progress={progress} />}
       {!run && !problem && (
         <div aria-hidden="true" className="mt-lg h-control rounded-card bg-surface-soft" />
       )}

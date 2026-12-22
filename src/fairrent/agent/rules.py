@@ -11,11 +11,12 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any
+from typing import Any, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fairrent.agent.state import MAX_RETRIES
 from fairrent.areanames import SUBURBS_SHOWN, plain_name
+from fairrent.models import Dwelling, State
 
 # SPEC 5.5: bedrooms and dwelling type are never widened.
 LADDER: tuple[dict[str, Any], ...] = (
@@ -581,6 +582,56 @@ def range_bar(cmp: dict[str, Any], asking: int) -> dict[str, Any] | None:
         "median_at": at(median),
         "asking_at": at(asking),
     }
+
+
+# ---- what a progress event may say (ADR-0017 amendment 4, AC-121) ------------------------------
+
+_WAITING = ("running", "awaiting_approval")
+
+
+def progress_facts(state: dict[str, Any], status: str) -> dict[str, Any]:
+    """The run so far, for a client to show while it waits. Every value is built here from
+    numbers, fixed words and checked shapes: nothing the renter, the model or a data note wrote
+    can pass. Nothing is said about a run that is over."""
+    facts: dict[str, Any] = dict.fromkeys(
+        ("subject", "asking", "records", "widening", "range", "checks")
+    )
+    facts["rewriting"] = False
+    if status not in _WAITING:
+        return facts
+    facts["rewriting"] = bool(state.get("draft_problems"))
+    req = state.get("request") or {}
+    cmp = state.get("comparison") or {}
+    if state.get("widening_step"):  # the search came back from check_results at least once
+        # "areas" only once neighbours really were pooled; a longer period alone is "months"
+        pooled = (cmp.get("matched") or {}).get("pooled")
+        facts["widening"] = "areas" if pooled else "months"
+    beds, kind = req.get("bedrooms"), req.get("dwelling_type")
+    asking = req.get("asking_weekly_rent_aud")
+    if isinstance(beds, int) and kind in get_args(Dwelling) and isinstance(asking, int):
+        area = cmp.get("area") or {}
+        place = {
+            "postcode": area["postcode"]
+            if re.fullmatch(r"\d{4}", str(area.get("postcode")))
+            else None,
+            "state": area["state"] if area.get("state") in get_args(State) else None,
+        }
+        facts["subject"] = _subject({"bedrooms": beds, "dwelling_type": kind}, place)
+        facts["asking"] = money(asking)
+        # individual records only: medians have no lease count and no range to draw
+        if cmp.get("basis") == "record":
+            facts["records"] = cmp.get("n") if isinstance(cmp.get("n"), int) else None
+            if (state.get("check") or {}).get("decision") in ("ok", "thin"):
+                facts["range"] = range_bar(cmp, asking)
+    view = state.get("draft_view")
+    if status == "awaiting_approval" and view and not state.get("redraft_error"):
+        # a draft is stored only once it has passed `body_problems` and `draft_problems`
+        facts["checks"] = {
+            "figures": True,
+            "verdict": view.get("verdict") is not None,
+            "points": state.get("revisable") is True,
+        }
+    return facts
 
 
 def build_view(

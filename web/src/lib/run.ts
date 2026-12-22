@@ -51,11 +51,23 @@ export type Run = {
   approval_stamp: string | null;
 };
 
-export type Progress = { status: string; step: string | null };
+/** One event: where the run is, and the facts code built about it so far (AC-121). */
+export type Progress = {
+  status: string;
+  step: string | null;
+  subject?: string | null;
+  asking?: string | null;
+  /** individual leases found; null for median data and before the data step ends */
+  records?: number | null;
+  widening?: "months" | "areas" | null;
+  range?: Range | null;
+  rewriting?: boolean;
+  checks?: { figures: boolean; verdict: boolean; points: boolean } | null;
+};
 export type Problem = { code: string; message: string };
 export type Read = { run: Run } | { problem: Problem };
 
-// an event is under 100 bytes; more than this with no end is not our API
+// an event is under 1 KB; more than this with no end is not our API
 const MAX_PENDING = 4096;
 const NOT_READ = "The check could not be read. Try again.";
 

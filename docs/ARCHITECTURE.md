@@ -51,7 +51,7 @@ src/fairrent/
     replay.py          record/replay of LLM responses (hash keys, scrubbed, clean text only, no prompt text; forwards usage)
     pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     (nodes/ is planned: split graph.py by node when it grows)
-  api.py               local HTTP API: bearer auth, background runs, status-only SSE, /runs endpoints (SPEC 14, ADR-0017) (built); shares tool, replay-client and log wiring with `ask.py`, which owns it
+  api.py               local HTTP API: bearer auth, background runs, SSE with status, step and code-built progress facts, /runs endpoints (SPEC 14, ADR-0017) (built); shares tool, replay-client and log wiring with `ask.py`, which owns it
   tracing.py           Langfuse hooks (planned, not built)
 (repo root) .github/workflows/ci.yml  every check with no key or secret: python (PostGIS service, replay evals, pip-audit), web (check, pnpm audit), browser (Playwright)
 config/sources.toml    per-source verified licence entries (loader gate)

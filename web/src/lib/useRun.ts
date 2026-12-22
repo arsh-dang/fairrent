@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { getRun, type Problem, type Run, watchSteps } from "@/lib/run";
+import { getRun, type Problem, type Progress, type Run, watchSteps } from "@/lib/run";
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
@@ -17,7 +17,7 @@ const pause = (ms: number, signal: AbortSignal) =>
 /** Follows a run until it stops running or cannot be read; stops when the caller goes away. */
 export function useRun(runId: string, pollMs: number) {
   const [run, setRun] = useState<Run | null>(null);
-  const [step, setStep] = useState<string | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -30,8 +30,9 @@ export function useRun(runId: string, pollMs: number) {
         if (signal.aborted) return;
         if ("problem" in read) return setProblem(read.problem);
         setRun(read.run);
-        if (read.run.status !== "running") return;
-        await watchSteps(runId, (progress) => !signal.aborted && setStep(progress.step), signal);
+        // a stopped run has no progress: the next one must not start from this one's
+        if (read.run.status !== "running") return setProgress(null);
+        await watchSteps(runId, (event) => !signal.aborted && setProgress(event), signal);
         // the stream ended or never began: ask again, but not in a tight loop
         await pause(pollMs, signal);
       }
@@ -46,8 +47,8 @@ export function useRun(runId: string, pollMs: number) {
   /** Read the run afresh, showing nothing of what was read before. */
   const reload = () => {
     setRun(null);
-    setStep(null);
+    setProgress(null);
     retry();
   };
-  return { run, step, problem, retry, reload };
+  return { run, progress, problem, retry, reload };
 }

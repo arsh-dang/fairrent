@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { RunView } from "@/components/RunView";
 import { watchSteps } from "@/lib/run";
+import { useRun } from "@/lib/useRun";
 
 const ID = "6f1c2f0e-8a57-4b8e-9b0c-2c2f4b1f7a11";
 const view = {
@@ -103,8 +104,8 @@ it("shows the steps in a polite live region while the run works, then the draft"
   // one region, and it says the step's words
   expect(screen.getByRole("status").textContent).toContain("Writing the draft");
   expect(container.querySelectorAll("[aria-live], [role='status']")).toHaveLength(1);
-  expect(current.closest("ol")!.textContent).toMatch(/Waiting.*Preparing your review/);
-  expect(current.closest("ol")!.textContent).toMatch(/Done.*Gathering rent records/);
+  expect(current.closest("ol")!.textContent).toMatch(/Waiting.*Ready for your review/);
+  expect(current.closest("ol")!.textContent).toMatch(/Done.*Gathering lease records/);
   expect(send.mock.calls.map(([url]) => url)).toEqual([
     `/api/runs/${ID}`,
     `/api/runs/${ID}/events`,
@@ -461,4 +462,22 @@ it.each([
   expect(screen.getAllByText(message)).toHaveLength(2); // one seen, one read out
   expect(screen.queryByText(/Not something this tool answers/)).toBeNull();
   expect(screen.queryByText(/try again or change the details/)).toBeNull();
+});
+
+it("drops the last run's progress once the run has stopped", async () => {
+  let reads = 0;
+  const states = ["running", "awaiting_approval"];
+  events = () =>
+    reads > 1
+      ? refused(429, "TOO_MANY_STREAMS")
+      : stream({ status: "awaiting_approval", step: "human_approval", checks: { figures: true, verdict: true, points: true } });
+  const { result, unmount } = renderHook(() => useRun(ID, 5));
+  send.mockImplementation(async (url) =>
+    String(url).endsWith("/events")
+      ? events()
+      : Response.json({ status: states[reads++] ?? "awaiting_approval", missing: [] }),
+  );
+  await waitFor(() => expect(result.current.run?.status).toBe("awaiting_approval"));
+  expect(result.current.progress).toBeNull();
+  unmount();
 });

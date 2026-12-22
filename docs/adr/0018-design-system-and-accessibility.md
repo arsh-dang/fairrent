@@ -36,4 +36,4 @@ One exception to "one visible focus style everywhere": a `tabindex="-1"` heading
 
 ## Amendment 3 (2026-12-23, user)
 
-"Pale tint only for selection and row hover" no longer covers the landing page: following the user's mockup it has a pale `hero-tint` panel behind the hero and behind the preview card, and one dark call to action. `selected-tint` keeps its old rule. Every pair on the new surfaces is declared, so the contrast test covers it.
+"Pale tint only for selection and row hover" no longer covers the landing page: following the user's mockup it has a pale `hero-tint` panel behind the hero and behind the preview card (and behind the progress page's steps), and one dark call to action. `selected-tint` keeps its old rule. Every pair on the new surfaces is declared, so the contrast test covers it.

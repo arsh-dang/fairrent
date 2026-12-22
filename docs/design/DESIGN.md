@@ -125,6 +125,7 @@ containers:
   page: 1184px
   stage: 1344px
   shell: 1120px
+  column: 1072px
   sample: 480px
   area: 200px
 touch-target: 44px
@@ -146,7 +147,7 @@ spacing:
   xxl: 48px
   section: 64px
   band: 80px
-  block: 88px
+  chapter: 88px
   snug: 28px
   roomy: 40px
   broad: 56px
@@ -570,6 +571,7 @@ One shadow, `raised`, for the form box, the report and landing cards and the app
 - **Call to action:** the one dark surface: a heading, a line and a button that brings the reader back to the form.
 - **Top bar:** sticks to the top, slightly see-through; its links give way to the footer's below 744px.
 - **Site footer:** every page, under a hairline: one row (mark and "FairRent"; How it works, About, GitHub, LinkedIn; "© 2026 Arsh Dang · General information, not advice"), then the report's credit and licence lines in small type.
+- **Progress page:** on a pale-tint panel, five numbered steps with a line that fills as events arrive, beside a white stage: falling dots with no figures; the lease count and range bar marked "Not a report yet" over skeleton lines; then ticks for the checks that ran. Stacked below 1024px; still under reduced motion.
 - **Flow diagram:** About's agent graph in SVG: nodes outlined in the control border, card radius, with plain labels and the code name in the `code` style, curved loop-backs, the data server beside gathering, a person on approval (the node outlined in blue). Left to right from 1024px, top to bottom below; hidden from screen readers, which get the same steps as a list.
 - **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
 - **Links by role:** top-bar links in ink without underline (underlined and darker blue on hover); GitHub a quiet ghost button with an icon; the example a soft pill chip; "Check another rent" and "Try again" outlined buttons; links inside prose always underlined. All keep the focus ring.
@@ -594,7 +596,7 @@ Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` 
 | Narrow | under 744px | 16px page gutter |
 | Medium | 744px to 1127px | 32px gutter; from 1024px (`split`) a report has its decision panel beside it |
 | Wide | 1128px and over | Column at its maximum width; 48px gutter |
-| Extra wide | 1440px and over (`xl`) | The sample report sits beside the form |
+| Extra wide | 1440px and over (`xl`) | No change: the sample report already sits beside the form from 1024px |
 
 ### Touch targets
 At least 44px by 44px; the search button and the approval buttons are 48px high.

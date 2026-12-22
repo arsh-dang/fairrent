@@ -379,6 +379,58 @@ for (const width of LANDING) {
   });
 }
 
+// the scenes a real run passes too quickly to catch: the API's replies are given here
+const RANGE = {
+  label: "Typical range",
+  text: "Asking $600 is above the typical range of $480 to $560; the median is $520.",
+  low: "$480",
+  high: "$560",
+  median: "$520",
+  asking: "$600",
+  low_at: 8,
+  high_at: 64,
+  median_at: 36,
+  asking_at: 92,
+};
+
+for (const width of WIDTHS) {
+  test(`progress scenes at ${width}px, still under reduced motion`, async ({ page }) => {
+    const run_id = "6f1c2f0e-8a57-4b8e-9b0c-2c2f4b1f7a11";
+    let event: object = { status: "running", step: "gather_data", subject: "2-bedroom unit", asking: "$600", widening: "months" };
+    await page.route("**/api/runs", (route) => route.fulfill({ status: 202, json: { run_id, status: "running" } }));
+    await page.route(`**/api/runs/${run_id}`, (route) => route.fulfill({ json: { status: "running", missing: [] } }));
+    await page.route("**/events", (route) =>
+      route.fulfill({ contentType: "text/event-stream", body: `data: ${JSON.stringify(event)}\n\n` }),
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await fill(page);
+    await submit(page);
+
+    await expect(page.getByText("Looking back further", { exact: true })).toBeVisible();
+    await expect(page.locator(".fall").first()).toHaveCSS("animation-name", "none");
+    await expect(page.locator(".ring-now")).toHaveCSS("animation-name", "none");
+    // side by side from two columns, stacked below
+    const list = (await page.getByRole("list", { name: "Progress" }).boundingBox())!;
+    const scene = (await page.getByText("Gathering lease records").last().boundingBox())!;
+    if (width >= 1024) expect(scene.x).toBeGreaterThan(list.x + list.width);
+    else expect(scene.y).toBeGreaterThan(list.y + list.height);
+
+    // what a real run sends next: the figures, as the draft is being written
+    event = { ...event, step: "draft_report", records: 179, range: RANGE, widening: "areas" };
+    await expect(page.getByText("Widening to nearby areas", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not a report yet")).toBeVisible();
+    await expect(page.getByText("179 lease records, nearby areas included")).toBeVisible();
+    expect(await broken(page)).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await shot(page, "writing", width);
+
+    event = { ...event, step: "human_approval", status: "awaiting_approval", checks: { figures: true, verdict: true, points: true } };
+    await expect(page.getByRole("list", { name: "Checks on the draft" }).getByRole("listitem")).toHaveCount(3);
+    expect(await broken(page)).toEqual([]);
+  });
+}
+
 test("the about page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("banner").getByRole("link", { name: "About" }).click();
@@ -501,7 +553,12 @@ for (const width of WIDTHS) {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
         await holdTheData();
     await submit(page);
-    await says(page, "Your check has started.");
+    await says(page, "Now: Gathering lease records");
+    // the dots fall one after another, not as a row
+    const delays = await page.locator(".fall").evaluateAll((all) => all.map((one) => getComputedStyle(one).animationDelay));
+    expect(new Set(delays).size).toBe(delays.length);
+    expect(await broken(page)).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
     await shot(page, "progress", width);
 
     await ready(page);

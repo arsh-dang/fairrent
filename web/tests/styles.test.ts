@@ -55,3 +55,8 @@ it("uses no font weight class, which this theme does not generate: weight comes 
     expect(readFileSync(new URL(file, root), "utf8"), file).not.toMatch(/\bfont-(medium|semibold|bold)\b/);
   }
 });
+
+it("names no size after a display class: a `block` size turns `inline-block` into a width", () => {
+  const theme = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
+  expect(theme).not.toMatch(/--(spacing|container)-(block|flex|grid|table|none|contents):/);
+});

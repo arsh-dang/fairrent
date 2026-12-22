@@ -12,7 +12,7 @@ import { useHowHref } from "@/lib/useHowHref";
 export function SiteFooter() {
   const how = useHowHref();
   return (
-    <footer className="mt-block border-t border-hairline text-caption">
+    <footer className="mt-chapter border-t border-hairline text-caption">
       <div className={`${WRAP} pt-roomy pb-xl`}>
         <div className="flex flex-wrap items-center justify-between gap-lg">
           <Link href="/" prefetch={false} className="flex min-h-touch items-center gap-base text-subtitle">

@@ -1,4 +1,4 @@
-# 17. Local API: bearer auth, background runs, status-only SSE, limits in Postgres
+# 17. Local API: bearer auth, background runs, SSE progress, limits in Postgres
 Date: 2026-12-22
 Status: Accepted (decision K28, user). Amends ADR-0011.
 
@@ -15,7 +15,7 @@ The API is the first network entry point and the only way to approve a report ou
 ## Decision
 - We will start the API with `fairrent serve`, loopback hard-coded. **Amendment to ADR-0011:** `FAIRRENT_API_TOKEN` and `FAIRRENT_APPROVER` join the allowed keys; the token is registered with the redactor.
 - `POST /runs` returns 202 and runs the graph in a thread, at most 2 at once, no queue.
-- Progress is SSE carrying only status and step; the client uses `fetch()`, so the token stays out of URLs.
+- Progress is SSE carrying only status and step (since widened: Amendment 4); the client uses `fetch()`, so the token stays out of URLs.
 - Run and spend counters live in Postgres (`checkpoints.runs`, `checkpoints.spend`).
 - Every request states `synthetic: true` unless real user data is allowed; the frontend shows a demo banner (since replaced: Amendment 3).
 
@@ -40,4 +40,15 @@ A redraft that fails for a listed reason, a replay gap included, no longer ends 
 ## Amendment 3 (2026-12-23): a quiet demo line instead of the banner
 
 Accepted by the user. The banner on every screen is replaced by one muted line under the search bar, "Demo. Don't enter personal details." The landing page no longer says that requests go to a free-tier AI model, and other screens carry no demo line. From the web app, the only free text that reaches the model is the change-request note, and its box still says "Sent to a free-tier AI model. No personal details." The `synthetic: true` rule is unchanged.
+
+## Amendment 4 (2026-12-23, user): code-built progress facts in events
+
+Events carried only `{status, step}`. So that the web app can show what a run has found while it waits, they now also carry `subject`, `asking`, `records`, `widening`, `range`, `rewriting` and `checks` (SPEC AC-121).
+
+- Every value is built by code (`rules.progress_facts`) from numbers, fixed words, and a postcode or state only in their checked shapes. No text from the renter, the model or a data note can pass; a test fills every text field of the state with a marker and finds none of it in the facts.
+- Figures are sent only while the run is running or awaiting approval, so the renter can see the range before reading the draft. The page marks it "Not a report yet".
+- Median data gives no lease count and no range.
+- Considered and not chosen: the same fields on `GET /runs/{id}` (more polling), or none (no count, range or checks).
+
+The agent graph is unchanged: the facts are read from the saved state.
 

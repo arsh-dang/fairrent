@@ -9,7 +9,7 @@ const STEPS = [
 
 export function HowItWorks() {
   return (
-    <section id="how" aria-labelledby="how-title" className={`${WRAP} py-section md:py-block`}>
+    <section id="how" aria-labelledby="how-title" className={`${WRAP} py-section md:py-chapter`}>
       <h2 id="how-title" className="text-heading">
         How it works
       </h2>

@@ -29,6 +29,57 @@ body {
   box-shadow: none;
 }
 
+/* the progress page's small movements; all of them stop under reduced motion, below */
+@keyframes fall {
+  from {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(115px);
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes ring {
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-primary) 8%, transparent);
+  }
+}
+.fall {
+  animation: fall 1.4s ease-in infinite;
+}
+.fall:nth-of-type(2) {
+  animation-delay: 1s;
+}
+.fall:nth-of-type(3) {
+  animation-delay: 0.4s;
+}
+.fall:nth-of-type(4) {
+  animation-delay: 1.2s;
+}
+.fall:nth-of-type(5) {
+  animation-delay: 0.2s;
+}
+.fall:nth-of-type(6) {
+  animation-delay: 0.8s;
+}
+.rise {
+  animation: rise 0.4s ease both;
+}
+.ring-now {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-primary) 12%, transparent);
+  animation: ring 1.6s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

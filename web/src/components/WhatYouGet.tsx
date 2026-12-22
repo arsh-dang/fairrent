@@ -11,7 +11,7 @@ const POINTS = [
 
 export function WhatYouGet() {
   return (
-    <section aria-labelledby="get-title" className={`${WRAP} grid gap-section pb-section split:grid-cols-2 split:items-center md:pb-block`}>
+    <section aria-labelledby="get-title" className={`${WRAP} grid gap-section pb-section split:grid-cols-2 split:items-center md:pb-chapter`}>
       <div>
         <h2 id="get-title" className="text-heading">
           What you get

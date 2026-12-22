@@ -163,6 +163,7 @@ class Service:
         self._db = threading.BoundedSemaphore(MAX_DB_REQUESTS)
         self._mutex = threading.Lock()
         self._active: set[str] = set()  # runs with a background job
+        self._redrafting: dict[str, int] = {}  # run -> the draft version a redraft replaces
         self._deciding: set[str] = set()  # runs whose decision is being checked or delivered
 
     # ---- graphs ------------------------------------------------------------------------------
@@ -264,8 +265,19 @@ class Service:
     def progress(self, run_id: str) -> dict[str, Any]:
         with self._db:
             row = self._current_row(run_id)
-            _, step = self._snapshot(run_id)
-            return {"status": self._status(run_id, row), "step": step}
+            values, step = self._snapshot(run_id)
+            status = self._status(run_id, row)
+            # until the redraft job writes a checkpoint, the run still reads as waiting at the
+            # approval step: say what is in fact being done (AC-121)
+            replacing = self._redrafting.get(run_id)
+            if (
+                status == "running"
+                and step == "human_approval"
+                and replacing is not None
+                and replacing == values.get("draft_version")
+            ):
+                step = "draft_report"
+            return {"status": status, "step": step, **rules.progress_facts(values, status)}
 
     async def events(self, run_id: str) -> AsyncIterator[str]:
         last: dict[str, Any] | None = None
@@ -310,6 +322,7 @@ class Service:
     def _release(self, run_id: str) -> None:
         with self._mutex:
             self._active.discard(run_id)
+            self._redrafting.pop(run_id, None)
 
     def create(self, run_id: str, body: CreateRun) -> dict[str, str]:
         with self._db:
@@ -432,6 +445,7 @@ class Service:
             if reservation is None:
                 raise ApiError(429, "SPEND_LIMIT", retry_after=self.store.next_day_s())
             version = body.draft_version
+            self._redrafting[run_id] = version
             self._submit(
                 run_id,
                 reservation,

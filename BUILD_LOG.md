@@ -7,6 +7,11 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Review caught: turning line breaks into spaces in change requests would have weakened secret redaction; reverted.
 - Open: the model can still assume things about the renter in other words.
 
+## 2026-12-23: Draft check for points about the renter
+- The redraft still offered references, on-time payments and a move-in date; now refused (AC-124), and the writer's prompt states every refused kind.
+- First live run with the checks alone: 3 of 11 lost their draft. With the rules in the prompt: 11 of 11.
+- Overridden: relying on the checks alone to steer the model.
+
 ## 2026-12-23: Progress page from the user's mockup
 - Events carry code-built facts (ADR-0017 amendment 4, AC-121); five steps with a filling line and a stage. Search form on one row from 1280px.
 - Decision: option A, user's choice, with their wording. Overridden: status-and-step-only events. Figures show mostly while the draft is written, since the check is instant.

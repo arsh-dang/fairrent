@@ -117,7 +117,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Deferred (security review, low): add `defusedxml` so openpyxl uses it (expat already limits entity expansion); stream loader inserts if a month ever exceeds ~250k rows (MAX_ROWS refuses beyond that).
 
 ## Next steps
-- NEXT: user re-runs 2000 and the not-covered page (3216) in a fresh tab (2000/2650 shots looked like old web code), pushes, then public. Polish: at 390px the decision bar's Reject wraps. See Go-public checklist.
+- NEXT: user pushes, then public (live checks passed 2026-12-23: 2000 unusually low, 2300 above, 2650 regional, 3216 not covered; 2000 and 2650 first ran in old web code). Polish: at 390px the decision bar's Reject wraps. See Go-public checklist.
 - Backlog: show suburb names beside nearby postcodes (user, second live run).
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.

@@ -236,11 +236,12 @@ for (const width of LANDING) {
     const form = page.locator("#check");
     expect((await form.getByText("Check rent", { exact: true }).boundingBox())!.width).toBeGreaterThan(1);
 
-    // one field per row on a phone, two by two above
+    // one field per row on a phone, two by two above, one row from 1280px
     const tops = await page.locator("form input, form select").evaluateAll((all) =>
       all.map((one) => Math.round(one.getBoundingClientRect().top)),
     );
-    expect(new Set(tops).size).toBe(width < 744 ? 4 : 2);
+    // one row from 1280px
+    expect(new Set(tops).size).toBe(width < 744 ? 4 : width >= 1280 ? 1 : 2);
 
     await page.getByRole("button", { name: /^Try: / }).click();
     await expect(page.getByLabel("Area")).toHaveValue("2300");
@@ -251,7 +252,7 @@ for (const width of LANDING) {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
     // nothing typed or hinted is cut off, here and at the narrowest width of each row layout
-    for (const at of width === 834 ? [width, 744] : width === 1280 ? [width, 1024] : [width]) {
+    for (const at of width === 834 ? [width, 744, 1024, 1279] : [width]) {
       await page.setViewportSize({ width: at, height: 844 });
       await page.getByLabel("Weekly rent").fill("5000");
       const cut = await page

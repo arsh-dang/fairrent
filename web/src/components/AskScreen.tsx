@@ -21,7 +21,7 @@ export function AskScreen() {
     return (
       <>
         <div className={`${WRAP} pt-xl`}>
-          <div data-hero className="grid gap-xxl rounded-panel bg-hero-tint px-lg py-roomy split:grid-cols-[1.15fr_0.85fr] split:items-center split:px-broad split:py-section">
+          <div data-hero className="grid gap-xxl rounded-panel bg-hero-tint px-lg py-roomy split:grid-cols-[1.15fr_0.85fr] wide:grid-cols-[1.75fr_1fr] wide:gap-xl wide:px-xl split:items-center split:px-broad split:py-section">
             <div className="min-w-0">
               <p className="inline-flex items-center gap-base rounded-pill bg-canvas px-sm py-xxs text-label text-primary-active">
                 <span aria-hidden="true">●</span>

@@ -31,9 +31,9 @@ const EXAMPLE: Values = {
 
 // the ring goes round the whole segment: round the input alone it would cut through the label
 const SEGMENT =
-  "group flex min-h-pill min-w-0 flex-col justify-center border-b border-hairline px-md md:odd:border-r hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
+  "group flex min-h-pill min-w-0 flex-col justify-center border-b border-hairline px-md md:odd:border-r wide:shrink-0 wide:first:rounded-l-pill wide:border-r wide:border-b-0 wide:px-base wide:first:shrink wide:first:grow hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
 const INPUT =
-  "min-h-touch bg-transparent text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
+  "min-h-touch bg-transparent wide:text-caption text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
 
 export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => void }) {
   const id = useId();
@@ -109,7 +109,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
   return (
     // no field has a name and the method is post: before the script loads, nothing is sent
     <form id="check" method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xl">
-      <div className="grid grid-cols-1 gap-xxs rounded-feature border border-border-control bg-canvas p-base shadow-raised md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-xxs rounded-feature border border-border-control bg-canvas p-base shadow-raised md:grid-cols-2 wide:flex wide:items-center wide:rounded-pill">
         <div className={SEGMENT}>
           {label("area_text", "Area")}
           <input
@@ -135,7 +135,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
           <select {...control("dwelling_type")}>
             <option value="">Choose</option>
             <option value="house">House</option>
-            <option value="unit">Unit or apartment</option>
+            <option value="unit">Unit</option>
             <option value="other">Other</option>
           </select>
         </div>
@@ -164,9 +164,9 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
         <button
           type="submit"
           disabled={sending}
-          className="col-span-full mt-xxs flex h-control w-full items-center justify-center gap-base rounded-pill bg-primary text-label text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-disabled disabled:text-on-primary-disabled"
+          className="col-span-full mt-xxs flex h-control w-full wide:mt-[0px] wide:ml-base wide:w-auto wide:shrink-0 wide:px-md items-center justify-center gap-base rounded-pill bg-primary text-label text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-disabled disabled:text-on-primary-disabled"
         >
-          <svg aria-hidden="true" viewBox="0 0 16 16" width="20" height="20">
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="20" height="20" className="wide:hidden">
             <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M10.5 10.5 14 14" fill="none" stroke="currentColor" strokeWidth="2" />
           </svg>

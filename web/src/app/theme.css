@@ -106,6 +106,7 @@
   --breakpoint-md: 744px;
   --breakpoint-split: 1024px;
   --breakpoint-lg: 1128px;
+  --breakpoint-wide: 1280px;
   --breakpoint-xl: 1440px;
   --container-report: 720px;
   --container-search: 960px;

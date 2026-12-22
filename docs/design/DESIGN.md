@@ -115,6 +115,7 @@ breakpoints:
   md: 744px
   split: 1024px
   lg: 1128px
+  wide: 1280px
   xl: 1440px
 containers:
   report: 720px
@@ -557,7 +558,7 @@ One shadow, `raised`, for the form box, the report and landing cards and the app
 
 ## Components
 - **Demo note:** "Demo. Don't enter personal details." in muted caption beside the example button, not dismissible.
-- **Rent-check box:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") in a rounded box, two by two from 744px and one per row below, with hairlines between, and under them a full-width blue pill button, icon and "Check rent" at every width. An invalid field shows red text below, linked to its input, and takes focus on submit.
+- **Rent-check box:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") in a rounded box, one row in a pill with the button at its end from 1280px (14px values, the hero columns at 1.75 to 1), two by two from 744px and one per row below; a blue pill button, "Check rent" at every width (with its icon below 1280px), full width under the fields when they stack. An invalid field shows red text below, linked to its input, and takes focus on submit.
 - **Below the pill:** an example that fills the form without sending it.
 - **App bar:** every page, the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
 - **Sample report:** a still report card labelled "Example", with made-up figures that say so: the verdict badge, the gap as its large figure, a range bar with the figures on it, three counts.

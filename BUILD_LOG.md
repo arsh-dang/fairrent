@@ -2,6 +2,20 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Review fixes for the checkpoint store (K26, K27) and a review stopping rule
+- First round (9 findings): a stuck run ends `error`; a persistent checkpointer needs a run store; a `run_id` is never reused; the raw message is scrubbed then capped; unexpected node exceptions become fixed text; `langgraph-checkpoint` pinned; migrate reports committed work first.
+- Second round (6 findings): LangGraph writes checkpoints in the background, so "no next node" did not mean finished, and a cut run was recorded as finished; only a real end status now counts. Provider error text was stored in checkpoints; state now holds the code, the detail goes to `.fairrent/fairrent.log`. `finished_at` is no longer rewritten.
+- Stopping rule added to the review-commit skill (user): if a re-review finds only Low findings that are tests, docs or narrow fixes, apply them, run the checks and commit without another full round; re-run reviewers only when a fix touches security, data handling or behaviour beyond its own finding.
+
+## 2026-12-22: Postgres checkpoint store and 30-day purge (K25, ADR-0016)
+- Decision: decision-advisor recommended option A (library `setup()` as `fairrent_api`, our `runs` table, `fairrent purge`), confidence medium; the user chose A, adding the `runs` table now. Overridden: no. Accepted trade-off: the API role can delete everything; a separate purge role before real users.
+- Built: `src/fairrent/checkpoints.py`, migration 006, `fairrent purge`, `setup()` in `fairrent migrate`, a strict serializer, a per-run advisory lock, cleaning of the resume value. `langgraph-checkpoint-postgres==3.3.0`.
+- Both flagged issues were real: without the lock two simultaneous resumes both approved; the raw resume value (uncapped, unredacted notes) was checkpointed.
+- Not wired: `fairrent ask` still uses the in-memory checkpointer.
+
+## 2026-12-22: Renamed CompSight to FairRent in repo text (K24)
+- README, docs, ADRs, SPEC, ARCHITECTURE and CLAUDE.md now say FairRent. Why: the product changed from sales comps (CompSight) to a rental fair-rent checker (see the 2026-12-20 pivot entry below); the package, CLI and pyproject were already `fairrent`. Historical entries below are unchanged. The local folder and GitHub repo were renamed by the user afterwards.
+
 ## 2026-12-21: Decisions A-D, ADR-0009 and review fixes for the fetcher (user decisions)
 - A (user): reject bad rent rows, quarantine only if more than 5% of rows are bad, `U` unknown via config (`rent_unknown_values`), report shows rejected counts by reason. Why: the literal rule would have quarantined every real NSW file (31 of 24,222 rents outside $50-$5,000, 142 `U`). ADR-0008 amended, SPEC 9.1/AC-40.
 - B (user): `www.dffh.vic.gov.au` is a download host only for file URLs returned by the DataVic CKAN listing (`resource_hosts`), never for pages, API or link discovery; licence from the DataVic dataset (CC BY 4.0, CKAN `license_id`). Reasoning in ADR-0008 amendment.

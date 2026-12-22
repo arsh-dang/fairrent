@@ -769,6 +769,30 @@
     "points_rejected=This avoids things about me, like my history.",
     "points_accepted=Ask if there is room to lower the price."
    ]
+  },
+  {
+   "id": "E49",
+   "group": "nsw_record",
+   "input": "Merewether 3 bed house $620 a week",
+   "human": [
+    "approve"
+   ],
+   "expect": "the facts know nothing about the renter: points about them are refused",
+   "expect_status": [
+    "approved"
+   ],
+   "expect_tools": [
+    "compare_rent"
+   ],
+   "checks": [
+    "band=above",
+    "negotiation=present",
+    "points_rejected=Provide strong references.",
+    "points_rejected=Offer a longer lease.",
+    "points_rejected=Say you can move in soon.",
+    "points_rejected=Show proof of your income.",
+    "points_accepted=Ask the agent how the price was set."
+   ]
   }
  ]
 }

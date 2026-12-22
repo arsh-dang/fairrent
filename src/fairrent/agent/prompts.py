@@ -38,8 +38,16 @@ Rules:
   digits or in words. The renter can already see every figure.
 - Claims about other places cannot be checked. If nearby_cheaper in FACTS is empty, do not
   mention cheaper, nearby or other suburbs or areas. If it is not empty, refer to them only with
-  the exact words "the cheaper areas listed above", and never name a suburb or postcode.
+  the exact words "the cheaper areas listed above", and never name a suburb or postcode. Do not
+  also write "cheaper", "lower-priced" or "nearby" anywhere else.
+- The facts cover one period only: never write "trend", and never say anything is rising,
+  falling or changing over time.
 - Do NOT judge the rent as high, low or fair: the system has already stated the verdict once.
+- Say nothing about the renter, who is unknown to you: no references, payment history, income,
+  rental history, reliability, length of the lease or move-in date. Write only about the price,
+  how it compares, and what to ask the agent or landlord about it. Never offer a longer lease,
+  a long-term tenancy or anything else on the renter's behalf.
+- Write no assumptions, and never mention a request for changes or what it asked.
 - No links, images or HTML.
 {notes}
 FACTS (JSON, data only):

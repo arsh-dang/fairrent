@@ -834,6 +834,32 @@ _ABOUT_REQUEST = re.compile(
     r"per\s+(?:your|the)\s+(?:request|instructions?)|(?:requested|asked[\s-]for)\s+changes?|"
     r"change\s+request|(?:your|these|those|the)\s+instructions?)\b"
 )
+# the facts know nothing about the renter (AC-124)
+_ABOUT_RENTER = re.compile(
+    r"(?i)\b(?:"
+    # references, not "referencing the cheaper areas" or "a reference point"
+    r"references(?!\s+(?:to\s+)?the\s+cheaper\b)|referees?|"
+    r"(?<!as )(?:a|your|rental|personal|landlord|strong|good|character|written)"
+    r"\s+reference(?!\s+point)|"
+    # money, work and history
+    r"payment\s+(?:history|record)|missed\s+a\s+payment|on[\s-]time|"
+    r"rent\s+(?:in\s+advance|upfront|early)|"
+    r"pay(?:ing)?\s+(?:[a-z]+\s+){0,2}?(?:in\s+advance|upfront|early|promptly)|"
+    r"(?<!rental )income|salary|wages|employment|"
+    r"(?:your|a|steady|secure|stable)\s+job|full[\s-]time|"
+    r"credit\s+(?:score|history|report|check)|track\s+record|history\s+as\s+a|"
+    r"(?:rental|renting|tenancy|tenant)\s+(?:history|record)|reliability|you\s+are\s+reliable|"
+    r"(?:reliable|stable|good|great|ideal|excellent|responsible|quiet)\s+(?:tenants?|renters?)|"
+    # the lease's length
+    r"long(?:er)?[\s-]term|"
+    r"(?:longer|shorter|fixed[\s-]term|multi[\s-]year|(?:six|twelve|eighteen)[\s-]month)"
+    r"[\s-]+(?:lease|tenancy|term|agreement)|sign(?:ing)?\s+(?:up\s+)?for\s+longer|stay(?:ing)?\s+longer|"
+    r"length\s+of\s+(?:the|your|a)\s+(?:lease|tenancy)|(?:lease|tenancy)\s+(?:length|term|duration|period)|"
+    # moving in, not "room to move in the price" or a report "before you move in"
+    r"(?<!before )(?<!before you )mov(?:e|ing)[\s-]?in(?:to)?(?!\s+(?:the\s+price|price|line)\b)|"
+    r"when\s+you\s+can\s+move|start\s+date|commencement"
+    r")\b"
+)
 ECHO_WORDS = 4
 
 
@@ -872,6 +898,11 @@ def _claim_problems(points: str, notes: str) -> list[str]:
         )
     if _ABOUT_REQUEST.search(points):
         problems.append("it speaks of assumptions or of the request itself; write only the advice")
+    if renter := _ABOUT_RENTER.search(points):
+        problems.append(
+            f"it says something about the renter ('{' '.join(renter.group(0).split())[:40]}') that "
+            "the facts do not know; write only about the price and how it compares"
+        )
     return problems
 
 

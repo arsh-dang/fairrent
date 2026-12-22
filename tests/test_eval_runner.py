@@ -56,7 +56,7 @@ def results_of(fixture: dict[str, Any], name: str) -> list[dict[str, Any]]:
 
 
 def test_forty_tasks_and_fifteen_wait_for_victoria() -> None:
-    assert len(BY_ID) == 48 and len(VICTORIA) == 15
+    assert len(BY_ID) == 49 and len(VICTORIA) == 15
     assert {"E9", "E14", "E19", "E21", "E22", "E31", "E36"} <= VICTORIA
 
 

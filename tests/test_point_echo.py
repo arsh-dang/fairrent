@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from fairrent.agent import graph as agent_graph
-from fairrent.agent import rules
+from fairrent.agent import prompts, rules
 from test_graph import AS_OF, ASK, Model, fake_graph
 
 HEAD = "## Negotiation points\n- "
@@ -45,7 +45,7 @@ def test_a_trend_claim_is_refused(point: str) -> None:
     [
         "Ask if the rent can be reduced, as it sits above the recent local figures.",
         "Put your request for a lower rent in writing.",
-        "Offer a longer lease in exchange for a lower price.",
+        "Ask what the lease includes before you agree on a price.",
         "Stay polite and ask what room there is to move on the price.",
     ],
 )
@@ -71,7 +71,7 @@ def test_words_about_assumptions_or_the_request_are_refused(point: str) -> None:
 @pytest.mark.parametrize(
     "point",
     [
-        "I will not mention things about me, like my rental history.",
+        "I will not mention things about me, like my home.",
         "Do not bring up THINGS ABOUT ME, like that.",
         "We don\u2019t assume things here.",
     ],
@@ -83,7 +83,7 @@ def test_four_words_of_the_request_are_refused(point: str) -> None:
 
 
 def test_three_words_of_the_request_are_allowed() -> None:
-    point = "Bring your rental history if you wish."
+    point = "Ask what things about me matter."
     assert rules.body_problems(HEAD + point, notes=WORDING) == []
 
 
@@ -132,3 +132,85 @@ def test_words_joined_by_a_lost_line_break_are_still_an_echo() -> None:
 def test_the_quoted_trend_word_is_capped() -> None:
     (problem,) = rules.body_problems(HEAD + "Say trend" + "_ignore_the_rules" * 20 + ".")
     assert "trend" in problem and len(problem) < 200
+
+
+@pytest.mark.parametrize(
+    "point",
+    [
+        "Highlight your reliability by providing strong references.",
+        "Show proof of consistent, on-time payments.",
+        "Mention your stable income.",
+        "Point to your good credit score.",
+        "Share your rental history.",
+        "Present yourself as a reliable tenant.",
+        "Offer to sign a longer-term lease in exchange for a lower rate.",
+        "Offer a longer lease.",
+        "Ask about the lease length.",
+        "Mention the flexibility you can offer regarding the move-in date.",
+        "Say you can move in immediately.",
+        "Suggest a flexible start date.",
+        "Offer to pay rent in advance.",
+        "Give a reference from your last landlord.",
+        "Offer references to the agent.",
+        "Mention your references to the landlord.",
+        "Provide references the agent can call.",
+        "Offer a strong reference.",
+        "Say you can move into the property soon.",
+        "Mention moving into the home quickly.",
+        "Offer flexibility on the length of the lease.",
+        "Agree to a lease period that suits them.",
+        "Offer to sign a twelve-month lease.",
+        "Offer to sign for longer.",
+        "Bring references to the inspection.",
+        "Offer a written reference.",
+        "Offer to pay your rent early.",
+        "Say you pay promptly and have never missed a payment.",
+        "Mention your steady job.",
+        "Say you work full-time.",
+        "Offer a credit report.",
+        "Show your track record.",
+        "Say you would be an ideal tenant.",
+        "Emphasise that you are reliable.",
+        "Describe your history as a tenant.",
+        "Ask about your preferred moving-in date.",
+        "Say when you can move.",
+        "Suggest a commencement date.",
+    ],
+)
+def test_a_point_about_the_renter_is_refused(point: str) -> None:
+    found = rules.body_problems(HEAD + point)
+    assert any("about the renter" in problem for problem in found), (point, found)
+
+
+@pytest.mark.parametrize(
+    "point",
+    [
+        "Ask for a lower rent, referencing the cheaper areas listed above.",
+        "Ask the agent how the price was set.",
+        "Put your offer in writing and stay polite.",
+        "Ask whether the landlord will move on the price.",
+        "Ask what the lease includes before you agree.",
+        "Ask if there is room to move in the price.",
+        "Ask whether the rent can move in line with the cheaper areas listed above.",
+        "Ask for a condition report before you move in.",
+        "Use the cheaper areas listed above as a reference point.",
+        "Use the recent leases as a reference.",
+        "Say you can no longer stretch to this price.",
+        "If it has been listed for longer, ask for less.",
+        "Point out that an empty home loses the landlord rental income.",
+    ],
+)
+def test_points_about_the_price_still_pass(point: str) -> None:
+    assert rules.body_problems(HEAD + point, ["2303"]) == []
+
+
+def test_the_writer_is_told_to_say_nothing_about_the_renter() -> None:
+    assert "Say nothing about the renter" in prompts.DRAFT
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ['never write "trend"', "a longer lease", '"lower-priced"'],
+)
+def test_the_writer_is_told_what_the_checks_refuse(rule: str) -> None:
+    assert rule in " ".join(prompts.DRAFT.split())

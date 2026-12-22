@@ -135,7 +135,7 @@ Icon designed with Claude.
 <!-- run-agent-evals updates this table -->
 | Date | Provider | Model | Tier | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost | Run |
 |------|----------|-------|------|-----|-----------|---------|---------------|---------|--------|------|
-| 2026-12-23 | gemini | gemini-3.5-flash-lite | free | 33/33 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.5 | 0.0s | not reported | $0 (free tier) | complete |
+| 2026-12-23 | gemini | gemini-3.5-flash-lite | free | 34/34 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.5 | 0.0s | not reported | $0 (free tier) | complete |
 | 2026-12-22 | gemini | gemini-3.5-flash-lite | free | 31/31 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.4 | 0.0s | not reported | $0 (free tier) | complete |
 | 2026-12-22 | gemini | gemini-3.5-flash-lite | free | 25/25 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.8 | 0.0s | not reported | $0 (free tier) | complete |
 

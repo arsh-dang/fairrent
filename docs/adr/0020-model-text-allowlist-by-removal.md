@@ -35,3 +35,12 @@ A live redraft said "align with the wider trend" (the facts hold no time series)
 - "Assume" and "trend" are refused even in harmless advice.
 - A redraft refused twice keeps the reviewed draft and uses up one revision (ADR-0022); a first draft refused twice ends the run as a failed draft.
 
+## Amendment 3 (2026-12-23, user): nothing about the renter
+
+The redraft that answered "Don't assume things about me" still offered references, on-time payments and a move-in date. The facts know nothing about the renter, so such points are refused (SPEC AC-124). The writer's prompt now states this and the trend, echo and other-places rules: with the checks alone, 3 of 11 live evals lost their draft; with the rules in the prompt, 11 of 11 passed.
+
+### Known limits
+- A word list: "show you look after a home" passes, as does an offer to do maintenance.
+- "On time" and "full-time" are refused even when they are not about the renter.
+- With the renter left out, the points are fewer and plainer.
+

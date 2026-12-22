@@ -109,7 +109,7 @@ def test_the_model_may_write_only_points_that_restate_nothing(written: str) -> N
 
 
 def test_plain_numbered_points_are_fine() -> None:
-    written = "## Negotiation points\n1. Ask about a longer lease.\n2. Ask what is included."
+    written = "## Negotiation points\n1. Ask how the price was set.\n2. Ask what is included."
     assert rules.body_problems(written) == []
 
 

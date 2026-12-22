@@ -623,6 +623,7 @@ dependencies = [
 dev = [
     { name = "mypy" },
     { name = "pytest" },
+    { name = "pyyaml" },
     { name = "respx" },
     { name = "ruff" },
     { name = "types-openpyxl" },
@@ -651,6 +652,7 @@ requires-dist = [
 dev = [
     { name = "mypy" },
     { name = "pytest" },
+    { name = "pyyaml" },
     { name = "respx", specifier = ">=0.23.1" },
     { name = "ruff" },
     { name = "types-openpyxl", specifier = ">=3.1.5.20261220" },

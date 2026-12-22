@@ -2,6 +2,9 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: FairRent design system (K31, ADR-0018)
+- `docs/design/DESIGN.md` (tokens and rules) and a token contrast test (AC-93), written before the frontend. `pyyaml` added as a test dependency. The named reference file was not on disk, so it was built from the user's stated rules.
+
 ## 2026-12-22: Local HTTP API and five fixes before it (K28, ADR-0017)
 - Decision: decision-advisor gave five recommendations and an endpoint design; the user approved all. Overridden: no.
 - Fixed first, each with a failing test: paid tiers loaded with no prices (dollar caps could never fire); no draft version, so a decision could land on a newer draft; a killed run stayed `running`; `reason` quoted model figures after two failed drafts; the run deadline was not rechecked after a rate-limit wait.

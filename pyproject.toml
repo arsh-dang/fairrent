@@ -29,6 +29,7 @@ dev = [
     "mypy",
     "respx>=0.23.1",
     "types-openpyxl>=3.1.5.20261220",
+    "pyyaml",  # reads the design tokens in tests
 ]
 
 [build-system]

@@ -1,20 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
 
 import { REPO_URL } from "@/lib/credits";
 import { GUTTER } from "@/lib/gutter";
 import { GHOST, NAV_LINK } from "@/lib/styles";
-import { readRunId, watchRunId } from "@/lib/runId";
-
-const onServer = () => null;
+import { useHowHref } from "@/lib/useHowHref";
 
 export function SiteHeader() {
-  const runId = useSyncExternalStore(watchRunId, readRunId, onServer);
-  // the section is on the landing page only; anywhere else the About page answers
-  const landing = usePathname() === "/" && runId === null;
+  const how = useHowHref();
   return (
     <header className={`flex flex-wrap items-center justify-between gap-x-md border-b border-hairline py-xxs ${GUTTER}`}>
       {/* no prefetch: nothing is fetched until it is asked for */}
@@ -25,7 +19,7 @@ export function SiteHeader() {
         FairRent
       </Link>
       <nav aria-label="Site" className="flex items-center gap-md">
-        <a href={landing ? "#how" : "/about#how"} className={NAV_LINK}>
+        <a href={how} className={NAV_LINK}>
           How it works
         </a>
         <Link href="/about" prefetch={false} className={NAV_LINK}>

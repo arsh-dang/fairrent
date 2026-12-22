@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
-import { DemoBanner } from "@/components/DemoBanner";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 
@@ -29,7 +28,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en-AU" className={inter.variable}>
       {/* at least the window's height, so the footer is never partway up */}
       <body className="flex min-h-svh flex-col">
-        <DemoBanner />
         <SiteHeader />
         {children}
         <SiteFooter />

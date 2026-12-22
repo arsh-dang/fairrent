@@ -77,3 +77,10 @@ def test_the_about_page_draws_the_graph_that_runs() -> None:
     graph = (ROOT / "src/fairrent/agent/graph.py").read_text(encoding="utf-8")
     drawn = re.findall(r'^  \["([a-z_]+)", "', page, re.M)
     assert drawn == re.findall(r'add_node\(\s*"([a-z_]+)"', graph)
+
+
+def test_the_flow_diagram_uses_the_card_radius() -> None:
+    design = (ROOT / "docs/design/DESIGN.md").read_text(encoding="utf-8")
+    drawing = (ROOT / "web/src/components/FlowDiagram.tsx").read_text(encoding="utf-8")
+    card = re.search(r"^  card: (\d+)px", design, re.M)
+    assert card and f"const RADIUS = {card.group(1)};" in drawing

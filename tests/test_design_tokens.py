@@ -13,7 +13,7 @@ DOC = Path(__file__).resolve().parent.parent / "docs" / "design" / "DESIGN.md"
 REFERENCE = re.compile(r"\{([a-z]+)\.([A-Za-z0-9-]+)\}")
 SURFACES = ("canvas", "surface-soft", "selected-tint")  # what a ring or a border can sit on
 REQUIRED = (
-    "rent-check-pill", "rent-check-segment", "search-orb", "demo-banner", "step-stream-item",
+    "rent-check-pill", "rent-check-segment", "search-orb", "demo-note", "step-stream-item",
     "report-card", "verdict-badge-below", "verdict-badge-within", "verdict-badge-above",
     "comparables-summary", "nearby-list-row", "approval-bar", "button-approve",
     "button-request-changes", "button-reject", "notes-field", "notes-counter",
@@ -122,6 +122,9 @@ def test_components_use_references_and_the_scale_is_consistent() -> None:
     assert made["spacing"]["base"] == "8px"
     assert (made["rounded"]["button"], made["rounded"]["card"]) == ("8px", "14px")
     assert list(made["shadows"]) == ["raised"]
-    for style in made["typography"].values():
-        assert style["fontFamily"].startswith("Inter, ") and "sans-serif" in style["fontFamily"]
+    for name, style in made["typography"].items():
+        if name == "code":  # the one other family: code names in the flow diagram
+            assert style["fontFamily"].endswith("monospace")
+        else:
+            assert style["fontFamily"].startswith("Inter, ") and "sans-serif" in style["fontFamily"]
         assert int(style["fontWeight"]) <= 600

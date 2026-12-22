@@ -349,14 +349,27 @@ for (const width of LANDING) {
       expect(how.y - (top.y + top.height)).toBeLessThanOrEqual(640);
     } else expect(card.y).toBeGreaterThan(pill.y + pill.height);
 
+    // the demo warning is one quiet line under the search bar, not a banner
+    const note = page.getByRole("note");
+    await expect(note).toHaveText("Demo. Don't enter personal details.");
+    expect((await note.boundingBox())!.y).toBeGreaterThanOrEqual(pill.y + pill.height);
+    if (width >= 1440) {
+      expect(Math.abs(card.y - (await h1.boundingBox())!.y)).toBeLessThanOrEqual(2);
+    }
+
     const band = page.getByRole("region", { name: "How it works" });
     await expect(band).toHaveCSS("background-color", "rgb(244, 244, 244)");
     const box = (await band.boundingBox())!;
     expect([Math.round(box.x), Math.round(box.width)]).toEqual([0, width]);
     await expect(band.getByRole("listitem")).toHaveCount(3);
+    // two connectors join the three cards, whichever way they lie
+    await expect(band.locator("li > svg:visible")).toHaveCount(2);
     await expect(band.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-size", "20px");
     const trust = page.getByRole("region", { name: "Why trust it" });
     await expect(trust.getByRole("listitem")).toHaveCount(3);
+    await expect(trust.locator("li > span > svg")).toHaveCount(3);
+    await expect(trust).toHaveCSS("background-color", "rgb(34, 34, 34)");
+    await expect(trust.getByRole("heading", { level: 2 })).toHaveCSS("color", "rgb(255, 255, 255)");
 
     const footer = page.getByRole("contentinfo");
     for (const text of [
@@ -364,11 +377,16 @@ for (const width of LANDING) {
       "© State of New South Wales. For current information go to www.nsw.gov.au.",
       "Source: Australian Bureau of Statistics",
       "Licence: CC BY 4.0. Figures are calculated from this data.",
-      "General information, not advice.",
+      "© 2026 Arsh Dang · General information, not advice",
     ]) {
       await expect(footer).toContainText(text);
     }
     await expect(footer).toHaveCSS("background-color", "rgb(244, 244, 244)");
+    // brand, links and credits side by side from 744px, one under another below
+    const columns = await footer
+      .locator(":scope > div > *")
+      .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().left)));
+    expect(new Set(columns).size).toBe(width >= 744 ? 3 : 1);
 
     expect(await broken(page)).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -381,6 +399,29 @@ test("the about page", async ({ page }) => {
   await page.getByRole("banner").getByRole("link", { name: "About" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("About");
   await expect(page.getByRole("list", { name: "How a check runs" }).getByRole("listitem")).toHaveCount(6);
+  // one drawing at a time: left to right from two columns, top to bottom below
+  for (const [width, across] of [
+    [1440, true],
+    [390, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const drawing = page.locator("#how svg[data-flow]:visible");
+    await expect(drawing).toHaveCount(1);
+    const box = (await drawing.boundingBox())!;
+    expect(box.width > box.height).toBe(across);
+    await expect(drawing.getByText(/^MCP data/)).toBeVisible(); // two lines when narrow
+    await expect(drawing.getByText("human_approval")).toBeVisible();
+    // the two loops back, and a person on approval
+    await expect(drawing.getByText(/^(search|too little data)/)).toBeVisible();
+    await expect(drawing.getByText(/^changes/)).toBeVisible();
+    await expect(drawing.locator("[data-person]")).toHaveCount(1);
+  }
+  // each list of decisions is one column: no half-empty rows
+  const lefts = await page
+    .getByRole("list", { name: "Decisions about MCP tools" })
+    .getByRole("listitem")
+    .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(1);
   for (const name of ["MCP tools", "Evals", "Human approval", "Security"]) {
     await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
     const links = page.getByRole("list", { name: `Decisions about ${name}` }).getByRole("link");

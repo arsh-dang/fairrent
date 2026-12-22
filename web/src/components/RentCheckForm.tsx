@@ -2,6 +2,7 @@
 
 import { type FormEvent, useId, useRef, useState } from "react";
 
+import { DemoNote } from "@/components/DemoNote";
 import { Notice } from "@/components/Notice";
 import {
   check,
@@ -172,6 +173,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
           <span className="sr-only lg:not-sr-only">Check rent</span>
         </button>
       </div>
+      <DemoNote />
       <button
         type="button"
         onClick={fillExample}

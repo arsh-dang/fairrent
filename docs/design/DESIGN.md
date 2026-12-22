@@ -17,6 +17,8 @@ colors:
   on-primary: "#FFFFFF"
   on-primary-disabled: "#4A5560"
   on-ink: "#FFFFFF"
+  on-ink-muted: "#CCCCCC"
+  ink-raised: "#3A3A3A"
   below-ink: "#1A6B35"
   below-surface: "#E6F4EA"
   above-ink: "#7D4A00"
@@ -61,6 +63,11 @@ typography:
     fontSize: 16px
     fontWeight: 400
     lineHeight: 1.5
+  code:
+    fontFamily: ui-monospace, SFMono-Regular, Menlo, monospace
+    fontSize: 12px
+    fontWeight: 400
+    lineHeight: 1.4
   label:
     fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
     fontSize: 14px
@@ -101,6 +108,7 @@ spacing:
   xxl: 48px
   section: 64px
   band: 80px
+  breath: 120px
 shadows:
   raised: "0 0 0 1px rgba(0,0,0,0.04), 0 2px 8px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.08)"
 components:
@@ -137,12 +145,36 @@ components:
     offsetColor: "{colors.canvas}"
     width: 2px
     offset: 2px
-  demo-banner:
+  demo-note:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.caption}"
+    icon: none
+    label: "Demo. Don't enter personal details."
+  trust-band:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.on-ink}"
-    typography: "{typography.caption}"
-    icon: info
-    label: "Demo: don't enter personal details. Requests go to a free-tier AI model."
+    typography: "{typography.step}"
+  trust-band-text:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-ink-muted}"
+    typography: "{typography.body}"
+  trust-band-tile:
+    backgroundColor: "{colors.ink-raised}"
+    textColor: "{colors.on-ink}"
+    typography: "{typography.body}"
+  step-card:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink}"
+    typography: "{typography.step}"
+  flow-node:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink}"
+    typography: "{typography.label}"
+  flow-node-approval:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink}"
+    typography: "{typography.label}"
   rent-check-pill:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink}"
@@ -425,7 +457,7 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 - **Disabled** is the tint `#CCE4F5` with `#4A5560` text, still readable.
 
 ### Surface
-- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the exceptions are the step band and the site footer, on the soft surface.
+- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the exceptions are the step band and the site footer, on the soft surface, and the trust band, on ink.
 - **Soft surface** `#F4F4F4`: neutral notices, skeletons, hover on quiet controls, the step band and the site footer.
 - **Selected tint** `#EAF5FD`: selected chips and rows, and row hover. Never a section or page background.
 
@@ -444,7 +476,7 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 ## Typography
 
 ### Font family
-Inter, self-hosted, with a system stack behind it. One family for everything.
+Inter, self-hosted, with a system stack behind it. One family for everything, except code names (the `code` style, a system monospace stack).
 
 ### Hierarchy
 | Token | Size | Weight | Line height | Use |
@@ -476,16 +508,17 @@ Order on the run view: headline, verdict badge, gap to the median, comparables, 
 One shadow, `raised`, for the search pill, the report card and the approval bar when it floats over content. Everything else is flat, separated by a hairline or space.
 
 ## Components
-- **Demo banner:** top of every screen, always visible, not dismissible.
+- **Demo note:** "Demo. Don't enter personal details." in muted caption under the search bar, not dismissible.
 - **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") and a blue pill button named "Check rent": icon and words on wide screens (1128px and over), icon only below. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
 - **Below the pill:** an example that fills the form without sending it.
-- **App bar:** every page, under the demo banner: the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
+- **App bar:** every page, the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
 - **Hero:** spaced by padding (80px), at most about 640px tall on a wide screen. The headline, one line and the pill; a sample report card beside them from 1440px, below them otherwise. The picture of the product is the only decoration.
 - **Sample report:** a still report card labelled "Example", with made-up figures that say so. It is 480px wide, and its range bar is large, with the figures written on it.
 - **Range bar:** for individual records only: a soft track, the typical range as an outlined band (the outline is the 3:1 control border), a tick at the median and a round marker at the asking rent in the verdict's colour. The four figures are written under it and one sentence says where the rent sits; the drawing is hidden from screen readers.
-- **Step band:** "How it works" in three numbered circles with a simple line icon and a title, side by side from 744px, on the soft surface from edge to edge. No borders, no shadows.
-- **Trust strip:** "Why trust it", three short points on the canvas.
-- **Site footer:** every page, on the soft surface at the bottom of the window or lower: "FairRent" and "Covers New South Wales." on the left; the same credit and licence lines as a report ("CC BY 4.0" is the link) and "General information, not advice." on the right.
+- **Step band:** "How it works" as three numbered cards with a line icon and a title, joined by a thin connector with an arrow, on the soft surface from edge to edge; stacked with vertical connectors below 744px.
+- **Trust band:** "Why trust it" on the ink surface, white headings, muted light text, each point with an icon in a raised dark tile. The one dark surface.
+- **Site footer:** every page, on the soft surface: "FairRent" and "Covers New South Wales."; links (How it works, About, GitHub, LinkedIn); the report's credit and licence lines; a last row, "© 2026 Arsh Dang · General information, not advice".
+- **Flow diagram:** About's agent graph in SVG: nodes outlined in the control border, card radius, with plain labels and the code name in the `code` style, curved loop-backs, the data server beside gathering, a person on approval (the node outlined in blue). Left to right from 1024px, top to bottom below; hidden from screen readers, which get the same steps as a list.
 - **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
 - **Links by role:** top-bar links in ink without underline (underlined and darker blue on hover); GitHub a quiet ghost button with an icon; the example a soft pill chip; "Check another rent" and "Try again" outlined buttons; links inside prose always underlined. All keep the focus ring.
 - **Link cards:** About's decision links: a hairline card with the decision's title and its number.

@@ -12,6 +12,7 @@ export function themeCss(markdown) {
   add("color-transparent", "transparent");
   // Inter is served by the app, under the name next/font gives it
   add("font-sans", tokens.typography.body.fontFamily.replace(/^Inter\b/, "var(--font-inter)"));
+  add("font-mono", tokens.typography.code.fontFamily);
   for (const [name, style] of Object.entries(tokens.typography)) {
     add(`text-${name}`, style.fontSize);
     add(`text-${name}--line-height`, style.lineHeight);

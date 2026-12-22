@@ -17,7 +17,7 @@ The API is the first network entry point and the only way to approve a report ou
 - `POST /runs` returns 202 and runs the graph in a thread, at most 2 at once, no queue.
 - Progress is SSE carrying only status and step; the client uses `fetch()`, so the token stays out of URLs.
 - Run and spend counters live in Postgres (`checkpoints.runs`, `checkpoints.spend`).
-- Every request states `synthetic: true` unless real user data is allowed; the frontend shows a demo banner.
+- Every request states `synthetic: true` unless real user data is allowed; the frontend shows a demo banner (since replaced: Amendment 3).
 
 ## Consequences
 - Good: no new service; reuses the checkpoint store, per-run lock and failure semantics; limits survive restarts.
@@ -36,3 +36,8 @@ The API is the first network entry point and the only way to approve a report ou
 ## Amended by ADR-0022
 
 A redraft that fails for a listed reason, a replay gap included, no longer ends the run: it returns to approval with the reviewed draft ([ADR-0022](0022-keep-reviewed-draft-when-redraft-fails.md)).
+
+## Amendment 3 (2026-12-23): a quiet demo line instead of the banner
+
+Accepted by the user. The banner on every screen is replaced by one muted line under the search bar, "Demo. Don't enter personal details." The landing page no longer says that requests go to a free-tier AI model, and other screens carry no demo line. From the web app, the only free text that reaches the model is the change-request note, and its box still says "Sent to a free-tier AI model. No personal details." The `synthetic: true` rule is unchanged.
+

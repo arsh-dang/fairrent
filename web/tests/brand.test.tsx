@@ -33,7 +33,14 @@ it("credits the data in the footer, with the licence as a link to its text", () 
   expect(screen.getByRole("contentinfo").textContent).toContain(
     "Licence: CC BY 4.0. Figures are calculated from this data.",
   );
-  expect(screen.getByText("General information, not advice.")).toBeTruthy();
+  expect(screen.getByText("© 2026 Arsh Dang · General information, not advice")).toBeTruthy();
+  const links = screen.getByRole("navigation", { name: "Footer" });
+  expect([...links.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
+    "How it works",
+    "About",
+    "GitHub",
+    "LinkedIn",
+  ]);
 });
 
 it("links the author's profiles on the About page", () => {

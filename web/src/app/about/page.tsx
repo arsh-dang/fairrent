@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { FlowDiagram } from "@/components/FlowDiagram";
 import { AUTHOR, AUTHOR_GITHUB, LINKEDIN_URL, REPO_URL } from "@/lib/credits";
 import { GUTTER } from "@/lib/gutter";
 import results from "@/lib/results.json";
@@ -9,12 +10,12 @@ export const metadata: Metadata = { title: "About FairRent" };
 
 // the agent graph (src/fairrent/agent/graph.py), in the order a check goes through it
 const NODES = [
-  ["understand_request", "Takes the form as given, or reads a typed request and checks it is one this tool answers.", ""],
-  ["gather_data", "Asks the data tools for rents in the area and next to it.", ""],
-  ["check_results", "Decides whether there is enough data.", "Too little: back to gather_data with a wider search, or stop and say so."],
-  ["draft_report", "Code writes the figures. Above the typical range, the model writes talking points, which are checked.", "A draft that fails the checks is written once more. If it fails again, it is not shown."],
-  ["human_approval", "Pauses until a person decides.", "Changes asked for: back to draft_report. Rejected or expired: no report."],
-  ["final_report", "The approved draft becomes the report.", ""],
+  ["understand_request", "Read the|request", "Takes the form as given, or reads a typed request and checks it is one this tool answers.", ""],
+  ["gather_data", "Gather rents", "Asks the data tools for rents in the area and next to it.", ""],
+  ["check_results", "Enough data?", "Decides whether there is enough data.", "Too little: back to gather_data with a wider search, or stop and say so."],
+  ["draft_report", "Write the|draft", "Code writes the figures. Above the typical range, the model writes talking points, which are checked.", "A draft that fails the checks is written once more. If it fails again, it is not shown."],
+  ["human_approval", "Your approval", "Pauses until a person decides.", "Changes asked for: back to draft_report. Rejected or expired: no report."],
+  ["final_report", "Final report", "The approved draft becomes the report.", ""],
 ] as const;
 
 const SECTIONS = [
@@ -47,40 +48,38 @@ const STACK = ["LangGraph", "MCP", "FastAPI", "Postgres / PostGIS", "Next.js", "
 export default function About() {
   return (
     <main className={`w-full flex-1 py-section ${GUTTER}`}>
-      <div className="mx-auto max-w-report">
+      <div className="mx-auto max-w-search">
+        <div className="mx-auto max-w-report">
         <h1 className="text-display md:text-hero">About FairRent</h1>
         <p className="mt-md text-lead text-ink-muted">
           An agent that checks a weekly rent against recorded leases, and waits for you before it
           calls anything final.
         </p>
 
+        </div>
+
         <section id="how" aria-labelledby="graph" className="mt-section">
           <h2 id="graph" className="text-headline">
             How a check runs
           </h2>
-          <ol aria-labelledby="graph" className="mt-lg">
-            {NODES.map(([name, does, loop], index) => (
+          <div className="mt-lg">
+            <FlowDiagram nodes={NODES.map(([name, label]) => [name, label] as const)} />
+          </div>
+          <ol aria-labelledby="graph" className="sr-only">
+            {NODES.map(([name, label, does, loop]) => (
               <li key={name}>
-                {index > 0 && (
-                  <svg aria-hidden="true" viewBox="0 0 16 24" width="16" height="24" className="mx-auto text-border-control">
-                    <path d="M8 2v18M3 15l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" />
-                  </svg>
-                )}
-                <div className={`rounded-card border p-md ${name === "human_approval" ? "border-primary bg-selected-tint" : "border-hairline"}`}>
-                  <h3 className="break-words text-step">{name}</h3>
-                  <p className="mt-xxs">{does}</p>
-                  {loop && <p className="mt-xxs text-caption text-ink-muted">{loop}</p>}
-                </div>
+                {label.replace("|", " ")} ({name}). {does} {loop}
               </li>
             ))}
           </ol>
         </section>
 
+        <div className="mx-auto max-w-report">
         {SECTIONS.map((section) => (
           <section key={section.title} className="mt-section">
             <h2 className="text-headline">{section.title}</h2>
             <p className="mt-md">{section.text}</p>
-            <ul aria-label={`Decisions about ${section.title}`} className="mt-md grid gap-sm md:grid-cols-2">
+            <ul aria-label={`Decisions about ${section.title}`} className="mt-md grid gap-sm">
               {section.adrs.map(([name, title]) => (
                 <li key={name}>
                   <a href={file(`docs/adr/${name}`)} rel="noreferrer" className="block h-full rounded-card border border-hairline p-md hover:bg-surface-soft">
@@ -151,6 +150,7 @@ export default function About() {
             <a href={AUTHOR_GITHUB} rel="noreferrer" className={PROSE_LINK}>GitHub profile</a>
           </p>
         </section>
+        </div>
       </div>
     </main>
   );

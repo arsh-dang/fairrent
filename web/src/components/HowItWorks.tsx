@@ -13,9 +13,20 @@ export function HowItWorks() {
         <h2 id="how-title" className="text-display">
           How it works
         </h2>
-        <ol aria-labelledby="how-title" className="mt-xl grid gap-xl md:grid-cols-3">
+        <ol aria-labelledby="how-title" className="mt-xl grid gap-xxl md:grid-cols-3">
           {STEPS.map(([title, text, icon], index) => (
-            <li key={title}>
+            <li key={title} className="relative rounded-card bg-canvas p-lg">
+              {/* the connector from the card before: across, or down when the cards are stacked */}
+              {index > 0 && (
+                <>
+                  <svg aria-hidden="true" viewBox="0 0 48 16" width="48" height="16" className="absolute top-xxl -left-xxl hidden text-border-control md:block">
+                    <path d="M0 8h46M40 3l6 5-6 5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                  <svg aria-hidden="true" viewBox="0 0 16 48" width="16" height="48" className="absolute -top-xxl left-xxl text-border-control md:hidden">
+                    <path d="M8 0v46M3 40l5 6 5-6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
+                </>
+              )}
               <div className="flex items-center gap-md">
                 <span aria-hidden="true" className="flex size-xxl items-center justify-center rounded-pill bg-primary text-step text-on-primary">
                   {index + 1}

@@ -2,6 +2,11 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Product pass on the web app
+- One shell on every page, a 56px hero with a labelled sample report, numbered steps, "Why trust it", a range bar from code-computed positions (`view.range`), a sticky decision panel from 1024px and an About page.
+- Decision: user's specification. Overridden: n/a. The range bar is for individual records only, after review: the draft prints no range for median data.
+- Found on the way: a container token named like a spacing token (`pill`) silently took its 64px; the pill is 800px, not 760, so that the worded button does not clip the Area field.
+
 ## 2026-12-23: Landing redesign and brand
 - The user's mark and logo (favicon, 180px icon, top bar, README), a larger hero, "How it works" on a soft band, and a footer whose credit lines a test pins to the report's.
 - Decision: user's specification; a design reference borrowed for principles only and not committed. Overridden: n/a.

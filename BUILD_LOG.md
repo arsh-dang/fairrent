@@ -2,6 +2,11 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Landing page from the user's mockup
+- Tinted hero panel, proof strip, step cards, "What you get" with a made-up preview, dark call to action that focuses the form, sticky top bar, new footer on every page. Design note and ADR-0018 amendment 3 for the new tokens and tint.
+- Decision: user's mockup. Overridden: pass 3's one white canvas and footer; icon-only button below 1128px. Kept from our system: contrast colours, real form (two by two, not one pill: fields do not fit), real range bar.
+- Open: two lines of mockup copy promise more than every report has (changes only above typical; percentile needs 20 records).
+
 ## 2026-12-23: Design pass 3 (simplify)
 - One white canvas; pass 2's dark and soft bands, step cards and connectors removed. One three-column "How it works" carries the trust points; compact sample card as tall as the form column; one-row footer with a small credits line.
 - Decision: user's specification. Overridden: pass 2's section treatments (user's own earlier request). Kept "Covers New South Wales." rather than "Covers NSW", per the decided coverage line.

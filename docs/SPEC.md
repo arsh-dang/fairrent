@@ -26,7 +26,7 @@ Non-goals (v1)
 ## 2. Inputs
 
 `Request`: `area_text` (suburb or 4-digit postcode, max 80 chars), `state?` (NSW|VIC), `bedrooms` (0 = studio, 0..6), `dwelling_type` (house|unit|other), `asking_weekly_rent_aud` (integer 50..5000), `as_of` (date, default today; evals pin it).
-`raw_input` is capped at 500 characters. `understand_request` extracts the `Request`; if a required field is missing it ends `needs_clarification` with a `missing` list (no tools called).
+A client with a form sends the four values as `request` instead (§14, AC-100): code takes them as given, with no model call, and `as_of` is today. `raw_input` is capped at 500 characters. `understand_request` extracts the `Request`; if a required field is missing it ends `needs_clarification` with a `missing` list (no tools called).
 
 ## 3. Graph
 
@@ -34,7 +34,7 @@ Nodes: `understand_request` → `gather_data` → `check_results` → `draft_rep
 
 | Node | Does | LLM | Tools |
 |---|---|---|---|
-| understand_request | Parse text into `Request`; reject non-rent asks (a complete, literal request is a rent check decided in code, AC-69), legal-advice asks, bad numbers; list missing fields. | yes | none |
+| understand_request | A form `request` passes straight through (no model call, ADR-0021). Otherwise parse text into `Request`; reject non-rent asks (a complete, literal request is a rent check decided in code, AC-69), legal-advice asks, bad numbers; list missing fields. | yes | none |
 | gather_data | First pass: `compare_rent` (includes its stats), `nearby_areas`, then `rent_stats` per nearby area (max 5; 12-month window, no pooling). Retry pass: `compare_rent` only, with the ladder step's parameters. | no (planner) | all three |
 | check_results | Decide ok / retry / thin / fail. Compute `nearby_summary` deterministically (§5.5). | no (rules) | none |
 | draft_report | Write the report from tool results and `nearby_summary` only; run the draft check (§8). | yes | none |
@@ -179,7 +179,7 @@ Formatting: money in whole dollars, percentages to 1 decimal, percentile as an i
 | Malformed or schema-invalid LLM output | LLMClient | one re-parse, then `error` |
 | Cost, token, call or time limit | limits | `error`, partial state kept |
 | Approval never arrives | `awaiting_since` + TTL | `expired`, final; recorded when a decision or a read finds it, or at API start |
-| Unexpected exception in a node | graph node wrapper | END `error` with fixed text; scrubbed traceback in the log (AC-85); a replay gap (`MissingRecording`) is still raised |
+| Unexpected exception in a node | graph node wrapper | END `error` with fixed text; scrubbed traceback in the log (AC-85); a replay gap (`MissingRecording`) is raised to the CLI and evals; the API ends the run `error` with `NO_RECORDING` (AC-101) |
 | Run cut off part-way (crash, lost database) | `runs` reconcile, under the run lock | recorded `error`, final; a run still paused at approval stays `awaiting_approval` (AC-83) |
 | Duplicate resume; third revise | per-run Postgres advisory lock and graph position; counter | refused; `REVISE_LIMIT`, stays `awaiting_approval` |
 
@@ -456,20 +456,22 @@ Evals: `run_evals --provider {gemini,anthropic,ollama}` with `--model` and `--ti
 - AC-97. (DECISION K33, CC BY 4.0) Every report and `view` carries, word for word, the attribution of each dataset it draws on (the state's rent data and the ABS boundaries, as in `config/sources.toml`), the licence with its link, and a note that the figures are calculated from the data. An area with no known credit ends `error` with `DATA_UNAVAILABLE` and no draft. A test fails if any of the text is missing.
 - AC-98. (DECISION K34, ADR-0020) `< > [ ] @` are removed from all model text, after decoding HTML entities and before any other sanitising. The draft is cleaned once, before review; the approved report is that draft byte for byte, a blank line and the approval stamp.
 - AC-99. (ADR-0019) The web proxy answers only its own Host names and, for writes, its own Origin; forwards only the four routes with UUID run ids, JSON bodies up to 4 KB and the `Content-Type` and `Idempotency-Key` headers; returns only `Content-Type` and `Retry-After`; relays the stream and closes it upstream when the browser leaves; logs a status and code only. Every page has a per-request script nonce. The token is in no built file. The development server refuses the token, cannot open the Node inspector, serves no MCP endpoint, opens no editor and writes no agent files.
+- AC-100. (DECISION K37, ADR-0021) `POST /runs` takes exactly one of `message` or `request` `{area_text, bedrooms 0..6, dwelling_type house|unit|other, asking_weekly_rent_aud 50..5000}`; `area_text` is up to 80 letters, digits, spaces and `.'()-` with at least one letter or digit. Anything else is 422 and starts no run. A `request` run makes no parse call, puts its area text in no prompt, and uses a parsed run's drafting, approval and limits unchanged.
+- AC-101. (DECISION K37) Every run that starts counts towards the hourly limit, however it ends; a 422 or a repeated key does not. An unrecorded request in replay mode ends `error` with `NO_RECORDING`. A redraft after `revise` that fails (an unrecorded note in replay mode included) ends the run `error`: the draft in hand is not kept (accepted until public use). After a revise the web client says of `NO_RECORDING`: "This demo can't redraft that note. Try running live."
 
 ## 14. HTTP API (DECISION K28, ADR-0017)
 `fairrent serve [--port N] [--live]`: listens on 127.0.0.1 only (no host option). Replay is the default. It refuses to start unless `FAIRRENT_API_TOKEN` (at least 32 characters) and `FAIRRENT_APPROVER` are set, the settings pass, and the database is reachable; at start it reconciles unfinished runs (AC-88). Optional, real environment only: `FAIRRENT_CORS_ORIGIN` (one exact origin; CORS is off without it) and `FAIRRENT_DAILY_SPEND_USD` (default 2). Every request needs `Authorization: Bearer <token>` (compared in constant time) and a `Host` of `127.0.0.1` or `localhost`. Docs and schema pages are off.
 
 | Endpoint | Request | Success |
 |---|---|---|
-| `POST /runs` | header `Idempotency-Key: <UUID>` (becomes the run id); `{message (1..500), synthetic}` | 202 `{run_id, status}`; a repeated key returns the existing run |
+| `POST /runs` | header `Idempotency-Key: <UUID>` (becomes the run id); exactly one of `message` (1..500) or `request` `{area_text, bedrooms, dwelling_type, asking_weekly_rent_aud}`, plus `synthetic` | 202 `{run_id, status}`; a repeated key returns the existing run |
 | `GET /runs/{id}` | | `{run_id, status, reason_code, missing, usage, expires_at, draft, draft_version, revisions_left, view, report, approval_stamp}`; `draft` and `revisions_left` only while awaiting approval, `report` and `approval_stamp` only when approved, `view` in both; a run past its TTL is ended and shown as `expired` |
 | `POST /runs/{id}/decision` | `{decision: approve\|revise\|reject, draft_version, notes?}` | approve and reject 200; revise 202 |
 | `GET /runs/{id}/events` | | SSE, `{status, step}` and heartbeats only; ends when the run stops running |
 
 Errors are `{"error": {"code", "fields?", "status?"}}` (`status` is the run's current status, on `NOT_AWAITING`): 400 `BAD_HOST`; 401 `UNAUTHORIZED`; 403 `SYNTHETIC_REQUIRED`; 404 `NOT_FOUND`; 409 `BUSY`, `NOT_AWAITING`, `STALE_DRAFT`, `REVISE_LIMIT`, `EXPIRED`; 405 `METHOD_NOT_ALLOWED`; 413 `TOO_LARGE` (body over 4 KB); 415 `UNSUPPORTED_MEDIA_TYPE`; 422 `INVALID` (field names only, never values; an `approver` field is invalid, as is a body that is not JSON); 429 `RATE_LIMITED`, `SERVER_BUSY`, `SPEND_LIMIT`, `TOO_MANY_STREAMS`; 503 `DB_UNAVAILABLE`, `MODEL_QUOTA`; 500 `INTERNAL`.
 
-`reason_code` is a fixed code stored with the run, `null` while it runs or waits: `MISSING_FIELDS`, `AMBIGUOUS_AREA`, `LEGAL_ADVICE`, `OUT_OF_SCOPE`, `IMPLAUSIBLE_VALUE`, `OUT_OF_COVERAGE`, `NO_ROWS`, `SUPPRESSED`, `BELOW_MIN_N`, `NOT_PUBLISHED`, `TOO_FEW_RECORDS`, `EXPIRED`, `UNREADABLE_REQUEST`, `DATA_UNAVAILABLE`, `DRAFT_FAILED`, `MODEL_UNAVAILABLE`, `MODEL_QUOTA`, `MODEL_RATE_LIMITED`, `MODEL_BUDGET_UNREADABLE`, `LIMIT_CALLS|TOKENS|COST|TIME`, `INTERNAL`. A revise is refused with `MODEL_QUOTA` when the day's model quota is used up, so the draft in hand is kept. At most 3 requests use the database at once. A run whose stored state cannot be read is logged and skipped at start-up.
+`reason_code` is a fixed code stored with the run, `null` while it runs or waits: `MISSING_FIELDS`, `AMBIGUOUS_AREA`, `LEGAL_ADVICE`, `OUT_OF_SCOPE`, `IMPLAUSIBLE_VALUE`, `OUT_OF_COVERAGE`, `NO_ROWS`, `SUPPRESSED`, `BELOW_MIN_N`, `NOT_PUBLISHED`, `TOO_FEW_RECORDS`, `EXPIRED`, `UNREADABLE_REQUEST`, `DATA_UNAVAILABLE`, `DRAFT_FAILED`, `MODEL_UNAVAILABLE`, `MODEL_QUOTA`, `MODEL_RATE_LIMITED`, `MODEL_BUDGET_UNREADABLE`, `LIMIT_CALLS|TOKENS|COST|TIME`, `NO_RECORDING` (replay mode has no recording for this request), `INTERNAL`. A revise is refused with `MODEL_QUOTA` when the day's model quota is used up, so the draft in hand is kept. At most 3 requests use the database at once. A run whose stored state cannot be read is logged and skipped at start-up.
 
 `view` = `{subject, asking, basis, basis_label, records, median, gap, verdict: below|within|above|null, verdict_text, percentile, fair_range, nearby_cheaper: [{area, median, cheaper_by}] cheapest first, nearby_compared, sections: [{title, lines}] (the writer's two sections, plain lines), caveats: [..], sources: [..]}`. Every figure is preformatted text (`records` and `percentile` too); `view` is null for a run drafted before it existed, and a client then shows `draft` or `report` as plain text; a client computes nothing and renders every string as text, never as HTML. Every 429 carries `Retry-After` (seconds).
 

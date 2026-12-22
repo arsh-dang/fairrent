@@ -29,7 +29,7 @@ import psycopg
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, StreamingResponse
@@ -40,7 +40,7 @@ from fairrent.agent import graph as agent_graph
 from fairrent.agent.budget import CallBudget, Limits
 from fairrent.agent.limits import DEFAULT_LIMITS
 from fairrent.agent.llm import UNMETERED, LLMClient, client_from_config
-from fairrent.agent.state import MAX_REVISES, RAW_INPUT_MAX
+from fairrent.agent.state import MAX_REVISES, RAW_INPUT_MAX, FormRequest
 from fairrent.agent.tools import Tools
 from fairrent.apitoken import ApiConfigError, check_token
 from fairrent.checkpoints import PostgresStore
@@ -103,9 +103,18 @@ def load_api_settings(env: Mapping[str, str]) -> ApiSettings:
 
 
 class CreateRun(BaseModel):
+    """Free text for the model to read, or the form's values for code to take (ADR-0021)."""
+
     model_config = ConfigDict(extra="forbid")
-    message: str = Field(min_length=1, max_length=RAW_INPUT_MAX)
+    message: str | None = Field(default=None, min_length=1, max_length=RAW_INPUT_MAX)
+    request: FormRequest | None = None
     synthetic: StrictBool
+
+    @model_validator(mode="after")
+    def one_input(self) -> CreateRun:
+        if (self.message is None) == (self.request is None):
+            raise ValueError("give either message or request")
+        return self
 
 
 class Decision(BaseModel):
@@ -167,6 +176,7 @@ class Service:
                 store=self.store,
                 timezone=self.cfg.timezone,
                 clock=lambda: self.clock(),
+                end_on_replay_gap=True,  # a client must learn why (NO_RECORDING)
             )
 
     @contextmanager
@@ -317,13 +327,13 @@ class Service:
             if outcome == "spend":
                 raise ApiError(429, "SPEND_LIMIT", retry_after=self.store.next_day_s())
             if reservation is not None:  # only a new run gets one
-                message = body.message
+                asked = body.request or str(body.message)
                 self._submit(
                     run_id,
                     reservation,
                     0.0,
                     lambda made: agent_graph.start_run(
-                        made, message, as_of=date.today(), run_id=run_id
+                        made, asked, as_of=date.today(), run_id=run_id
                     ),
                 )
             else:

@@ -43,6 +43,26 @@ class Request(BaseModel):
     as_of: date
 
 
+class FormRequest(BaseModel):
+    """The four values of the form (ADR-0021). Code takes them as they are: no model reads them,
+    so they are held to tighter bounds than parsed text, and the area to the characters a suburb
+    name or postcode needs."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    area_text: Annotated[
+        str,
+        Field(
+            min_length=1,
+            max_length=80,
+            pattern=r"^[A-Za-z0-9 .'()-]*[A-Za-z0-9][A-Za-z0-9 .'()-]*$",
+        ),
+    ]
+    bedrooms: Annotated[StrictInt, Field(ge=0, le=6)]
+    dwelling_type: Dwelling
+    asking_weekly_rent_aud: Annotated[StrictInt, Field(ge=50, le=5000)]
+
+
 class AgentState(TypedDict, total=False):
     run_id: str
     raw_input: str

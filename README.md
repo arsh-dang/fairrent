@@ -50,7 +50,7 @@ All three data sources are licensed CC BY 4.0 and need the credit below. Reports
 The software is MIT licensed (see `LICENSE`); the data keeps its own licence.
 
 ## HTTP API
-`uv run fairrent migrate --admin-user <superuser>` once, then `uv run fairrent serve` (127.0.0.1:8000; `--port` to change, `--live` for real model calls). It needs `FAIRRENT_API_TOKEN` (32 or more characters; `openssl rand -hex 32`) and `FAIRRENT_APPROVER` in the env file or the environment. Endpoints and errors: SPEC 14. In replay mode a message with no recording ends `error`.
+`uv run fairrent migrate --admin-user <superuser>` once, then `uv run fairrent serve` (127.0.0.1:8000; `--port` to change, `--live` for real model calls). It needs `FAIRRENT_API_TOKEN` (32 or more characters; `openssl rand -hex 32`) and `FAIRRENT_APPROVER` in the env file or the environment. Endpoints and errors: SPEC 14. Send either a `message` or the form's `request` (`area_text`, `bedrooms`, `dwelling_type`, `asking_weekly_rent_aud`), which needs no parse call. In replay mode a request with no recording ends `error` / `NO_RECORDING`.
 
 ```
 curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN" \

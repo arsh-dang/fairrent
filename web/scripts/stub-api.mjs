@@ -30,9 +30,19 @@ export function stubServer() {
     };
     const [, runs, id, action] = (request.url ?? "").split("/");
     if (runs !== "runs") return send(404, { error: { code: "NOT_FOUND" } });
-    if (request.method === "POST" && !id) return send(202, { run_id: "stub" });
+    if (request.method === "POST" && !id) {
+      const run_id = request.headers["idempotency-key"] ?? "00000000-0000-4000-8000-000000000000";
+      return send(202, { run_id, status: "running" });
+    }
     if (request.method === "POST" && action === "decision") {
-      return send(200, { status: "approved" });
+      let body = "";
+      request.on("data", (chunk) => (body += chunk));
+      return request.on("end", () => {
+        const revise = body.includes('"revise"');
+        const rejected = body.includes('"reject"');
+        const status = revise ? "running" : rejected ? "rejected_by_human" : "approved";
+        send(revise ? 202 : 200, { run_id: id, status });
+      });
     }
     if (action === "events") {
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -49,9 +59,9 @@ export function stubServer() {
       run_id: id,
       status: "awaiting_approval",
       reason_code: null,
-      missing: null,
-      usage: null,
-      expires_at: null,
+      missing: [],
+      usage: { llm_calls: 1, tokens_total: 0, cost_usd: 0, active_s: 0 },
+      expires_at: "2030-01-01T00:00:00+00:00",
       draft: "Made-up draft from the stub.",
       draft_version: 1,
       revisions_left: 2,

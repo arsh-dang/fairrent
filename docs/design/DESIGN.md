@@ -415,7 +415,7 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **Comparables summary:** the figures with muted labels, always saying whether they come from individual records or published medians.
 - **Nearby list:** one row per cheaper area, cheapest first, with its median.
 - **Approval bar:** Approve (primary), Request changes (outlined) and Reject, a quiet tertiary text button that is never red. Request changes opens the notes field with a `used / 500` counter.
-- **States:** loading (skeleton), empty, error, rate limited (with when to retry), quota reached, service unreachable, expired, rejected, out of scope, needs detail (name what is missing or which area was meant) and not enough data. Each says what happened and what to do next. Errors show a code, never raw text.
+- **States:** loading (skeleton), empty, error, rate limited (with when to retry), quota reached, service unreachable, expired, rejected, out of scope, needs detail (name what is missing; for an ambiguous suburb ask for the postcode) and not enough data. Each says what happened and what to do next. Errors show plain words and the safe code, never raw text.
 - **Attribution footer:** every line of `view.sources`, exactly as given: the data credits the CC BY licences require, the licence and the data period. Never shortened, truncated or hidden behind a control.
 
 Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` with a 2px white offset. Never remove it without that replacement. Targets are at least 44px by 44px. Motion is short and non-essential; with `prefers-reduced-motion` there is none, including skeleton shimmer.

@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fairrent import api
-from fairrent.agent.llm import UNMETERED, LLMClient
+from fairrent.agent.llm import UNMETERED, LLMClient, MissingRecording
 from fairrent.checkpoints import PostgresStore
 from fairrent.config import load_config
 from fairrent.redact import Redactor
@@ -55,7 +55,7 @@ class Harness:
         self.model = Model()
         self.jobs = Jobs()
         redactor = over.pop("redactor", None) or Redactor()
-        tools = FakeTools(
+        self.tools = tools = FakeTools(
             {
                 "compare_rent": over.pop("cmp", None) or comparison(),
                 "nearby_areas": {"nearby": [], "reason": "no_adjacency_data", "source": "nsw"},
@@ -777,3 +777,125 @@ def test_a_browser_on_the_allowed_origin_can_read_retry_after(
         f"/runs/{uuid.uuid4()}/events", headers={**AUTH, "Origin": "http://localhost:3000"}
     )
     assert "retry-after" in found.headers.get("access-control-expose-headers", "").lower()
+
+
+# ---- structured input: the form's values go to code (AC-100, ADR-0021) ------------------------
+
+# an area name that appears nowhere else, so any trace of it in a prompt is a leak
+FORM = {
+    "area_text": "Zyxwood Heights",
+    "bedrooms": 2,
+    "dwelling_type": "unit",
+    "asking_weekly_rent_aud": 520,
+}
+
+
+def ask_form(made: Harness, run_id: str | None = None, **over: Any) -> Any:
+    key = run_id or str(uuid.uuid4())
+    body = {"request": {**FORM, **over}, "synthetic": True}
+    return made.client.post("/runs", json=body, headers={**AUTH, "Idempotency-Key": key})
+
+
+def test_form_values_skip_the_parse_call_and_reach_no_prompt(web: Harness) -> None:
+    run_id = str(uuid.uuid4())
+    assert ask_form(web, run_id).status_code == 202
+    web.jobs.run()
+    found = web.get(run_id)
+    assert found["status"] == "awaiting_approval" and found["usage"]["llm_calls"] == 1
+    assert len(web.model.prompts) == 1
+    assert not web.model.prompts[0].startswith("You read a renter")
+    assert "Zyxwood" not in web.model.prompts[0]
+    assert web.decide(run_id, "approve", 1).status_code == 200
+
+
+def test_form_and_message_runs_draft_from_the_same_prompt(web: Harness) -> None:
+    web.paused()
+    assert ask_form(web).status_code == 202
+    web.jobs.run()
+    parse, from_message, from_form = web.model.prompts
+    assert parse.startswith("You read a renter") and from_form == from_message
+
+
+@pytest.mark.parametrize(
+    "body,field",
+    [
+        ({"synthetic": True}, "body"),
+        ({"synthetic": True, "message": ASK, "request": FORM}, "body"),
+        ({"synthetic": True, "request": {**FORM, "bedrooms": 7}}, "bedrooms"),
+        ({"synthetic": True, "request": {**FORM, "bedrooms": "2"}}, "bedrooms"),
+        ({"synthetic": True, "request": {**FORM, "asking_weekly_rent_aud": 49}},
+         "asking_weekly_rent_aud"),
+        ({"synthetic": True, "request": {**FORM, "dwelling_type": "castle"}}, "dwelling_type"),
+        ({"synthetic": True, "request": {**FORM, "area_text": "  "}}, "area_text"),
+        ({"synthetic": True, "request": {**FORM, "area_text": "x" * 81}}, "area_text"),
+        ({"synthetic": True, "request": {**FORM, "area_text": "a<b>; DROP"}}, "area_text"),
+        ({"synthetic": True, "request": {**FORM, "as_of": "2020-01-01"}}, "as_of"),
+        ({"synthetic": True, "request": {**FORM, "area_text": "()"}}, "area_text"),
+    ],
+)  # fmt: skip
+def test_a_bad_body_is_refused_and_does_not_count(
+    web: Harness, body: dict[str, Any], field: str
+) -> None:
+    for _ in range(11):
+        found = web.client.post(
+            "/runs", json=body, headers={**AUTH, "Idempotency-Key": str(uuid.uuid4())}
+        )
+        assert code(found) == (422, "INVALID") and found.json()["error"]["fields"] == [field]
+    for _ in range(10):  # the hourly limit is untouched
+        web.paused()
+
+
+def test_every_started_run_counts_even_when_out_of_coverage(store: PostgresStore) -> None:  # noqa: F811
+    nowhere = {"error": {"code": "OUT_OF_COVERAGE", "message": "no", "retryable": False}}
+    made = Harness(store, cmp=nowhere)
+    for _ in range(10):
+        run_id = str(uuid.uuid4())
+        assert ask_form(made, run_id).status_code == 202
+        made.jobs.run()
+        assert made.get(run_id)["reason_code"] == "OUT_OF_COVERAGE"
+    assert code(ask_form(made)) == (429, "RATE_LIMITED")
+    assert ask_form(made, run_id).status_code == 202  # a repeat of a run is not a new one
+
+
+def test_an_ambiguous_suburb_ends_without_any_model_call(store: PostgresStore) -> None:  # noqa: F811
+    two = {"error": {"code": "AMBIGUOUS_AREA", "message": "two", "retryable": False,
+                     "candidates": ["A (North)", "A (South)"]}}  # fmt: skip
+    made = Harness(store, cmp=two)
+    run_id = str(uuid.uuid4())
+    assert ask_form(made, run_id).status_code == 202
+    made.jobs.run()
+    found = made.get(run_id)
+    assert (found["status"], found["reason_code"]) == ("needs_clarification", "AMBIGUOUS_AREA")
+    assert found["missing"] == ["A (North)", "A (South)"] and made.model.prompts == []
+
+
+def test_an_unrecorded_replay_request_says_so(web: Harness) -> None:
+    def gap(prompt: str) -> str:
+        raise MissingRecording("no recording for this prompt")
+
+    web.model.writer = gap
+    run_id = str(uuid.uuid4())
+    assert ask_form(web, run_id).status_code == 202
+    web.jobs.run()
+    found = web.get(run_id)
+    assert (found["status"], found["reason_code"]) == ("error", "NO_RECORDING")
+    web.model.parse = gap
+    message = str(uuid.uuid4())
+    assert web.create(message).status_code == 202
+    web.jobs.run()
+    assert web.get(message)["reason_code"] == "NO_RECORDING"
+
+
+@pytest.mark.parametrize("area", ["Brighton-Le-Sands", "O'Sullivan's Beach (North)", "2300"])
+def test_real_area_names_and_a_studio_are_accepted(web: Harness, area: str) -> None:
+    assert ask_form(web, area_text=area, bedrooms=0).status_code == 202
+
+
+def test_a_secret_typed_as_the_area_never_reaches_state_or_tools(web: Harness) -> None:
+    web.service.redactor.register("abc123secretarea")
+    run_id = str(uuid.uuid4())
+    assert ask_form(web, run_id, area_text="abc123secretarea").status_code == 202
+    web.jobs.run()
+    state, _ = web.service._snapshot(run_id)
+    assert state["request"] and "abc123secretarea" not in str(state)
+    assert web.tools.calls and "abc123secretarea" not in str(web.tools.calls)

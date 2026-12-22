@@ -1,0 +1,39 @@
+// The words a renter sees for each reason code (SPEC 14). An error screen shows the code too.
+const MESSAGES: Record<string, string> = {
+  MISSING_FIELDS: "Some details are missing. Fill in all four and try again.",
+  AMBIGUOUS_AREA: "More than one suburb has that name. Enter the 4-digit postcode instead.",
+  LEGAL_ADVICE: "This tool can't give legal or tenancy advice.",
+  OUT_OF_SCOPE: "This tool only checks whether a weekly rent is fair.",
+  IMPLAUSIBLE_VALUE: "One of the values doesn't look right. Check it and try again.",
+  OUT_OF_COVERAGE: "That area isn't covered yet. Try a postcode or suburb around Newcastle.",
+  NO_ROWS: "There are no records for that kind of home in this area.",
+  SUPPRESSED: "The publisher withholds this figure because there are too few homes behind it.",
+  BELOW_MIN_N: "There are too few records to compare.",
+  NOT_PUBLISHED: "No figure is published for that kind of home in this area.",
+  TOO_FEW_RECORDS: "There are too few records to compare.",
+  EXPIRED: "This report expired without a decision.",
+  UNREADABLE_REQUEST: "The request could not be read. Try rewording it.",
+  DATA_UNAVAILABLE: "The rent data could not be read. Try again later.",
+  DRAFT_FAILED: "A report that passes our checks could not be written. Try again.",
+  MODEL_UNAVAILABLE: "The AI model is not answering. Try again later.",
+  MODEL_QUOTA: "Today's AI model limit is used up. Try again tomorrow.",
+  MODEL_RATE_LIMITED: "The AI model is busy. Wait a minute and try again.",
+  MODEL_BUDGET_UNREADABLE: "The model usage count could not be read. Try again later.",
+  LIMIT_CALLS: "This check took too many steps and was stopped.",
+  LIMIT_TOKENS: "This check used too much text and was stopped.",
+  LIMIT_COST: "This check would have cost too much and was stopped.",
+  LIMIT_TIME: "This check took too long and was stopped.",
+  NO_RECORDING:
+    "This demo replays recorded answers, and none matches this request. Try one of the examples, or run the API with --live.",
+  INTERNAL: "Something went wrong on our side.",
+};
+
+const AFTER_REVISE: Record<string, string> = {
+  NO_RECORDING: "This demo can't redraft that note. Try running live.",
+};
+
+/** `afterRevise`: the run ended while redrafting on the renter's note. */
+export function reasonMessage(code: string, { afterRevise = false } = {}): string {
+  const special = afterRevise ? AFTER_REVISE[code] : undefined;
+  return special ?? MESSAGES[code] ?? "The check could not be completed.";
+}

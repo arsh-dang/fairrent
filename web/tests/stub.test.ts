@@ -24,3 +24,13 @@ it("answers the four routes with made-up data", async () => {
   const decided = await fetch(`${base}/runs/${ID}/decision`, { method: "POST", body: "{}" });
   expect(decided.status).toBe(200);
 });
+
+it("answers create and revise as the API does", async () => {
+  const made = await fetch(`${base}/runs`, { method: "POST", headers: { "idempotency-key": ID } });
+  expect([made.status, await made.json()]).toEqual([202, { run_id: ID, status: "running" }]);
+  const revised = await fetch(`${base}/runs/${ID}/decision`, {
+    method: "POST",
+    body: JSON.stringify({ decision: "revise", draft_version: 1, notes: "shorter" }),
+  });
+  expect([revised.status, await revised.json()]).toEqual([202, { run_id: ID, status: "running" }]);
+});

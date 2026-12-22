@@ -37,6 +37,7 @@ from fairrent.agent.state import (
     MAX_REVISES,
     RAW_INPUT_MAX,
     AgentState,
+    FormRequest,
     Request,
 )
 from fairrent.agent.tools import CALL_TIMEOUT_SECONDS, Tools
@@ -145,7 +146,7 @@ class Agent:
     graph: Any
     redactor: Redactor
     store: RunStore = field(default_factory=_InProcess)
-    inbox: dict[str, str] = field(default_factory=dict)
+    inbox: dict[str, str | FormRequest] = field(default_factory=dict)
     approvers: dict[str, str] = field(default_factory=dict)
     clock: Clock = _now  # the same clock the approval node uses
 
@@ -160,12 +161,13 @@ def build_graph(
     limits: RunLimits = DEFAULT_LIMITS,
     mono: Callable[[], float] = time.monotonic,
     store: RunStore | None = None,
+    end_on_replay_gap: bool = False,
 ) -> Agent:
     check_lowered(limits)  # a caller may only lower the limits (AC-20)
     if store is None and not isinstance(checkpointer, InMemorySaver):
         # without it a run has no lock and no `runs` row, so the purge would never delete it
         raise ValueError("a checkpointer that outlives the process needs a run store")
-    inbox: dict[str, str] = {}
+    inbox: dict[str, str | FormRequest] = {}
     approvers: dict[str, str] = {}
     entered: dict[str, float] = {}  # run_id -> mono() when the running node started
 
@@ -261,7 +263,11 @@ def build_graph(
     # ---- understand_request ----------------------------------------------------------------
 
     def understand_request(state: AgentState) -> dict[str, Any]:
-        raw = inbox.pop(str(state.get("run_id")), "")[:RAW_INPUT_MAX]
+        given = inbox.pop(str(state.get("run_id")), "")
+        if isinstance(given, FormRequest):  # by type, never by a flag: nothing to parse (ADR-0021)
+            asked = Request.model_validate({**given.model_dump(), "as_of": state["as_of"]})
+            return {"request": asked.model_dump(mode="json"), "status": "running"}
+        raw = given[:RAW_INPUT_MAX]
         parsed: dict[str, Any] | None = None
         update: dict[str, Any] = {}
         for _attempt in range(2):  # one re-parse on malformed output (SPEC 8)
@@ -577,8 +583,12 @@ def build_graph(
                 return {}
             try:
                 return node(state)
-            except (GraphBubbleUp, MissingRecording):  # the interrupt, and a replay gap
+            except GraphBubbleUp:  # the interrupt
                 raise
+            except MissingRecording:  # the terminal and the evals report it themselves
+                if not end_on_replay_gap:
+                    raise
+                return _end("error", "no recording for this request", "NO_RECORDING")
             except Exception:  # noqa: BLE001
                 log.error(
                     "run %s: node %s failed: %s",
@@ -620,7 +630,7 @@ def build_graph(
 
 
 def start_run(
-    agent: Agent, raw_input: str, *, as_of: date, run_id: str | None = None
+    agent: Agent, raw_input: str | FormRequest, *, as_of: date, run_id: str | None = None
 ) -> dict[str, Any]:
     """Start a run; returns the state and `awaiting_approval` details when it paused.
 
@@ -638,9 +648,13 @@ def start_run(
 
 
 def _start(
-    agent: Agent, rid: str, raw_input: str, as_of: date, config: dict[str, Any]
+    agent: Agent, rid: str, raw_input: str | FormRequest, as_of: date, config: dict[str, Any]
 ) -> dict[str, Any]:
-    agent.inbox[rid] = agent.redactor.scrub(raw_input)[:RAW_INPUT_MAX]  # scrub, then cap
+    if isinstance(raw_input, FormRequest):
+        area = agent.redactor.scrub(raw_input.area_text)[:80]
+        agent.inbox[rid] = raw_input.model_copy(update={"area_text": area})
+    else:
+        agent.inbox[rid] = agent.redactor.scrub(raw_input)[:RAW_INPUT_MAX]  # scrub, then cap
     initial: AgentState = {
         "run_id": rid,
         "as_of": as_of.isoformat(),

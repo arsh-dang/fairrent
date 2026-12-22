@@ -29,3 +29,6 @@ The API is the first network entry point and the only way to approve a report ou
 
 ## Amendment 1 (2026-12-22, decision K32, user)
 `GET /runs/{id}` also returns `view` (the draft as data, built by code with the draft and versioned with it), `revisions_left` and `approval_stamp`, so a client never parses markdown or computes a figure. Every 429 carries `Retry-After`.
+
+## Amendment 2 (2026-12-22, DECISION K37)
+`POST /runs` takes exactly one of `message` or `request` ([ADR-0021](0021-structured-request-input.md)). Every started run counts towards the hourly limit; a 422 does not. `NO_RECORDING` is added to the reason codes.

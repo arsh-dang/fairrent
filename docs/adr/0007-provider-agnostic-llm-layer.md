@@ -86,3 +86,5 @@ The draft check was too strict, not the draft: it rejected a correct draft becau
 The writer's job shrinks to match. Code renders the headline sections (Subject, Verdict, Where this rent sits, Fair range, Nearby cheaper areas) from the facts, so the model can no longer drop, reword or duplicate them. The model writes only `## What this means` and, when allowed, `## Negotiation points`, and must not write a verdict sentence. The check runs on the assembled draft. The one redraft now receives the rule that failed and the offending sentence, because the first live run showed the model ignoring a bare "fix that".
 Consequence: the draft prompt changed, so every recorded draft is stale and must be re-recorded with `--live`. Reversible: yes.
 
+## Amendment 6 (2026-12-22, DECISION K37)
+A structured `request` from the API makes no parse call ([ADR-0021](0021-structured-request-input.md)): code takes the typed values, and only drafting reaches the model. The K12 rule for deciding a rent check applies to free text only.

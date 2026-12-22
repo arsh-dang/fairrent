@@ -4,7 +4,7 @@ Date: 2026-12-20
 Status: Superseded by ADR-0006 (never Accepted). The product pivoted from sales comparables to rental fairness on 2026-12-20; the PSI sales plan and its licence question are dropped.
 
 ## Context
-CompSight needs address-level sales to find comparables. The Victorian Valuer-General publishes suburb medians only, so it cannot support `comparable_sales`. NSW publishes individual sales as weekly bulk files per LGA, free, history back to 1990. Our fetcher got HTTP 403 from both official pages, so licence and format details come from third-party sources and are unverified. The official NSW page is reported to state CC BY-NC-ND 4.0; some catalogues say CC BY 4.0. PSI has no coordinates, bedrooms or building size.
+FairRent (then named CompSight, a sales tool) needs address-level sales to find comparables. The Victorian Valuer-General publishes suburb medians only, so it cannot support `comparable_sales`. NSW publishes individual sales as weekly bulk files per LGA, free, history back to 1990. Our fetcher got HTTP 403 from both official pages, so licence and format details come from third-party sources and are unverified. The official NSW page is reported to state CC BY-NC-ND 4.0; some catalogues say CC BY 4.0. PSI has no coordinates, bedrooms or building size.
 
 ## Options considered
 1. **NSW bulk PSI, Newcastle and Lake Macquarie LGAs.** Address-level, free, weekly. Messy `.DAT` files, licence uncertainty, no geocodes. Smaller region than Sydney, so faster iteration; regional focus.

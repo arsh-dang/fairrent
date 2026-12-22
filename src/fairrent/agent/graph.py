@@ -9,15 +9,20 @@ nothing is final until a human approves: there is no auto-approve path.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
+import traceback
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import ValidationError
@@ -25,7 +30,7 @@ from pydantic import ValidationError
 from fairrent.agent import prompts, rules
 from fairrent.agent.budget import BudgetStateError, DailyQuotaExceeded, RateLimitTimeout
 from fairrent.agent.limits import DEFAULT_LIMITS, Allowance, RunLimits, check_lowered
-from fairrent.agent.llm import LLMClient, LLMError
+from fairrent.agent.llm import LLMClient, LLMError, MissingRecording
 from fairrent.agent.state import (
     APPROVAL_TTL_DAYS,
     MAX_DRAFT_CHECKS,
@@ -35,10 +40,22 @@ from fairrent.agent.state import (
     Request,
 )
 from fairrent.agent.tools import CALL_TIMEOUT_SECONDS, Tools
+from fairrent.redact import Redactor
 
+log = logging.getLogger(__name__)
 Clock = Callable[[], datetime]
 DECISIONS = ("approve", "revise", "reject")
 NOTES_MAX = 500
+INTERNAL_ERROR = "an internal error stopped the run"
+MODEL_UNAVAILABLE = "language model unavailable"
+END_STATUSES = (
+    "approved",
+    "rejected_request",
+    "needs_clarification",
+    "insufficient_data",
+    "rejected_by_human",
+    "error",
+)
 APPROVER_MAX = 80
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069`<>\[\]()*_#|]")
 
@@ -64,6 +81,34 @@ class NotAwaiting(Exception):
     """A decision arrived for a run that is not waiting for one (finished, unknown or busy)."""
 
 
+class RunStore(Protocol):
+    """What running the graph needs from the store behind the checkpointer (ADR-0016)."""
+
+    def lock(self, run_id: str) -> AbstractContextManager[bool]: ...
+
+    def started(self, run_id: str) -> None: ...
+
+    def settled(self, run_id: str, status: str, *, finished: bool) -> None: ...
+
+
+class _InProcess:
+    """For an in-memory checkpointer: nothing outlives the process, so nothing to record."""
+
+    @contextmanager
+    def lock(self, run_id: str) -> Iterator[bool]:
+        yield True
+
+    def started(self, run_id: str) -> None:
+        pass
+
+    def settled(self, run_id: str, status: str, *, finished: bool) -> None:
+        pass
+
+
+class RunExists(Exception):
+    """`start_run` was given an id that already has state; it is never merged into a new run."""
+
+
 @dataclass
 class Agent:
     """A compiled graph plus two in-process side channels that never reach a checkpoint.
@@ -75,6 +120,8 @@ class Agent:
     """
 
     graph: Any
+    redactor: Redactor
+    store: RunStore = field(default_factory=_InProcess)
     inbox: dict[str, str] = field(default_factory=dict)
     approvers: dict[str, str] = field(default_factory=dict)
 
@@ -88,8 +135,12 @@ def build_graph(
     timezone: str | None = None,
     limits: RunLimits = DEFAULT_LIMITS,
     mono: Callable[[], float] = time.monotonic,
+    store: RunStore | None = None,
 ) -> Agent:
     check_lowered(limits)  # a caller may only lower the limits (AC-20)
+    if store is None and not isinstance(checkpointer, InMemorySaver):
+        # without it a run has no lock and no `runs` row, so the purge would never delete it
+        raise ValueError("a checkpointer that outlives the process needs a run store")
     inbox: dict[str, str] = {}
     approvers: dict[str, str] = {}
     entered: dict[str, float] = {}  # run_id -> mono() when the running node started
@@ -137,7 +188,9 @@ def build_graph(
                     **usage(),
                     **_end("error", f"run limit reached ({code})", limit_hit=code),
                 }
-            return None, {**usage(), **_end("error", f"language model unavailable: {exc.args[0]}")}
+            # the message can quote the request, so only the code goes into state (AC-85)
+            log.error("model call failed: %s", llm.redactor.scrub(str(exc.args[0])))
+            return None, {**usage(), **_end("error", f"{MODEL_UNAVAILABLE} ({code})")}
         except DailyQuotaExceeded:
             return None, {
                 **usage(),
@@ -410,7 +463,7 @@ def build_graph(
         return "draft_report" if state.get("draft_problems") else "human_approval"
 
     def after_approval(state: AgentState) -> str:
-        if state.get("status") == "rejected_by_human":
+        if state.get("status") in ("rejected_by_human", "error"):
             return END
         if state.get("approval_error"):
             return "human_approval"
@@ -443,13 +496,33 @@ def build_graph(
 
         return run
 
+    def guarded(
+        name: str, node: Callable[[AgentState], dict[str, Any]]
+    ) -> Callable[[Any], dict[str, Any]]:
+        """Keep exception text out of state: LangGraph would checkpoint its repr as it stands."""
+
+        def run(state: AgentState) -> dict[str, Any]:
+            if state.get("status") == "error":  # an earlier node failed; do not build on it
+                return {}
+            try:
+                return node(state)
+            except (GraphBubbleUp, MissingRecording):  # the interrupt, and a replay gap
+                raise
+            except Exception:  # noqa: BLE001
+                log.error("node %s failed: %s", name, llm.redactor.scrub(traceback.format_exc()))
+                return _end("error", INTERNAL_ERROR)
+
+        return run
+
     builder = StateGraph(AgentState)
-    builder.add_node("understand_request", cast(Any, timed(understand_request)))
-    builder.add_node("gather_data", cast(Any, timed(gather_data)))
-    builder.add_node("check_results", cast(Any, timed(check_results)))
-    builder.add_node("draft_report", cast(Any, timed(draft_report)))
-    builder.add_node("human_approval", human_approval)
-    builder.add_node("final_report", final_report)
+    builder.add_node(
+        "understand_request", cast(Any, guarded("understand_request", timed(understand_request)))
+    )
+    builder.add_node("gather_data", cast(Any, guarded("gather_data", timed(gather_data))))
+    builder.add_node("check_results", cast(Any, guarded("check_results", timed(check_results))))
+    builder.add_node("draft_report", cast(Any, guarded("draft_report", timed(draft_report))))
+    builder.add_node("human_approval", cast(Any, guarded("human_approval", human_approval)))
+    builder.add_node("final_report", cast(Any, guarded("final_report", final_report)))
     builder.add_edge(START, "understand_request")
     builder.add_conditional_edges("understand_request", after_understand)
     builder.add_edge("gather_data", "check_results")
@@ -457,7 +530,13 @@ def build_graph(
     builder.add_conditional_edges("draft_report", after_draft)
     builder.add_conditional_edges("human_approval", after_approval)
     builder.add_edge("final_report", END)
-    return Agent(builder.compile(checkpointer=checkpointer), inbox, approvers)
+    return Agent(
+        builder.compile(checkpointer=checkpointer),
+        llm.redactor,
+        store or _InProcess(),
+        inbox,
+        approvers,
+    )
 
 
 # ---- running a graph ----------------------------------------------------------------------
@@ -472,7 +551,19 @@ def start_run(
     """
     rid = run_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": rid}}
-    agent.inbox[rid] = raw_input[:RAW_INPUT_MAX]
+    with agent.store.lock(rid) as held:
+        if not held:
+            raise NotAwaiting(rid)
+        if agent.graph.get_state(config).values:
+            raise RunExists(rid)
+        agent.store.started(rid)  # first, so that no checkpoint exists without its row
+        return _start(agent, rid, raw_input, as_of, config)
+
+
+def _start(
+    agent: Agent, rid: str, raw_input: str, as_of: date, config: dict[str, Any]
+) -> dict[str, Any]:
+    agent.inbox[rid] = agent.redactor.scrub(raw_input)[:RAW_INPUT_MAX]  # scrub, then cap
     initial: AgentState = {
         "run_id": rid,
         "as_of": as_of.isoformat(),
@@ -492,9 +583,54 @@ def start_run(
     }
     try:
         out = agent.graph.invoke(initial, config)
+        return _settle(agent, rid, _result(agent.graph, out, config))
+    except BaseException:  # including Ctrl-C: record what is left, then let it propagate
+        _reconcile_after_failure(agent, rid, config)
+        raise
     finally:
         agent.inbox.pop(rid, None)
-    return _result(agent.graph, out, config)
+
+
+def _settle(agent: Agent, run_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    agent.store.settled(run_id, str(result["status"]), finished=not result["awaiting"])
+    return result
+
+
+def _reconcile(agent: Agent, run_id: str, snapshot: Any) -> None:
+    """Make the run's row match where the graph really is. Call only while holding its lock.
+
+    A run that is neither finished nor paused at approval was cut off part-way: nothing can
+    deliver to it again, so it is recorded as `error`, finally (AC-83).
+    """
+    if tuple(snapshot.next) == ("human_approval",):
+        agent.store.settled(run_id, "awaiting_approval", finished=False)
+        return
+    # An empty `next` does not mean finished: `get_state` drops a node whose writes were saved
+    # even if the checkpoint after it never was. Only a real end status is a finish.
+    status = str(snapshot.values.get("status"))
+    finished_cleanly = not snapshot.next and status in END_STATUSES
+    agent.store.settled(run_id, status if finished_cleanly else "error", finished=True)
+
+
+def _reconcile_after_failure(agent: Agent, run_id: str, config: dict[str, Any]) -> None:
+    try:
+        _reconcile(agent, run_id, agent.graph.get_state(config))
+    except Exception:  # noqa: BLE001  the first failure is the one to report
+        log.warning("run %s: its status could not be recorded", run_id)
+
+
+def _clean_answer(answer: object, redactor: Redactor) -> dict[str, str]:
+    """The only shape of a decision that reaches the graph. LangGraph checkpoints the resume value
+    itself, so notes are redacted and capped here, not only inside the node (SPEC 12)."""
+    given = answer if isinstance(answer, dict) else {}
+    decision = given.get("decision")
+    if not isinstance(decision, str) or decision not in DECISIONS:
+        return {"decision": "invalid"}  # never {} or None: LangGraph mishandles those resumes
+    if decision != "revise":
+        return {"decision": decision}
+    # redact before cutting (a cut key no longer matches), and again after the clean-up
+    raw = redactor.scrub(str(given.get("notes") or ""))
+    return {"decision": decision, "notes": redactor.scrub(clean_label(raw, len(raw)))[:NOTES_MAX]}
 
 
 def resume_run(
@@ -502,19 +638,28 @@ def resume_run(
 ) -> dict[str, Any]:
     """Deliver a decision. `approver` comes from the trusted caller (terminal, or the API's
     authenticated identity), never from `answer`. Raises `NotAwaiting` for a run that is not
-    paused at approval."""
+    paused at approval, or that another caller is working on."""
+    with agent.store.lock(run_id) as held:
+        if not held:
+            raise NotAwaiting(run_id)
+        return _resume(agent, run_id, _clean_answer(answer, agent.redactor), approver)
+
+
+def _resume(agent: Agent, run_id: str, answer: dict[str, str], approver: str) -> dict[str, Any]:
     config = {"configurable": {"thread_id": run_id}}
     snapshot = agent.graph.get_state(config)
     if tuple(snapshot.next) != ("human_approval",):
+        _reconcile(agent, run_id, snapshot)  # a killed process leaves a stale row behind
         raise NotAwaiting(run_id)
-    if not isinstance(answer, dict) or not answer:  # LangGraph mishandles None and {} resumes
-        answer = {"decision": "invalid"}
     agent.approvers[run_id] = approver
     try:
         out = agent.graph.invoke(Command(resume=answer), config)
+        return _settle(agent, run_id, _result(agent.graph, out, config))
+    except BaseException:
+        _reconcile_after_failure(agent, run_id, config)
+        raise
     finally:
         agent.approvers.pop(run_id, None)
-    return _result(agent.graph, out, config)
 
 
 def _result(graph: Any, out: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:

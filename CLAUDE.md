@@ -1,7 +1,7 @@
 # FairRent
 
 AI agent: renter gives area, bedrooms, dwelling type, asking weekly rent -> rental data via MCP -> "is this rent fair?" report -> human approval.
-Repo dir is still `compsight`; package is `fairrent`.
+Repo, directory and package are all `fairrent` (renamed from CompSight, K24).
 Stack: Python 3.12, uv, LangGraph, FastAPI, Postgres (psycopg), FastMCP, Langfuse. Next.js later.
 
 ## Start of every task

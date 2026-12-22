@@ -10,7 +10,9 @@ from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
-from fairrent import envfile
+import psycopg
+
+from fairrent import dbconfig, envfile
 from fairrent.fetch import run
 from fairrent.fetch.errors import FetchError, SourceConfigError
 from fairrent.fetch.sources import load_sources
@@ -71,6 +73,10 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="prompt for the admin password (otherwise trust, ~/.pgpass or PGPASSWORD apply)",
     )
+    purge = commands.add_parser(
+        "purge", help="delete runs and reports older than 30 days (a dry run without --apply)"
+    )
+    purge.add_argument("--apply", action="store_true", help="really delete (use this in cron)")
     commands.add_parser(
         "doctor", help="check the settings and database access; never prints a value"
     )
@@ -178,6 +184,30 @@ def _fetch_with(args: argparse.Namespace, redactor: Redactor) -> int:
     return run.exit_code(results)
 
 
+def _purge_with(args: argparse.Namespace, redactor: Redactor) -> int:
+    from fairrent import checkpoints
+
+    try:
+        result = checkpoints.PostgresStore.from_env(args.env).purge(apply=args.apply)
+    except dbconfig.DbConfigError as exc:
+        print(f"config error: {redactor.scrub(str(exc))}", file=sys.stderr)
+        return SourceConfigError.exit_code
+    except psycopg.Error as exc:  # the text can carry host or user: classify, never print it
+        print(f"purge: FAILED, {dbconfig.classify_error(exc)}", file=sys.stderr)
+        return 1
+    days = checkpoints.RETENTION_DAYS
+    if not args.apply:
+        print(f"purge: dry run, {len(result.due)} run(s) older than {days} days; use --apply")
+    else:
+        print(
+            f"purge: deleted {len(result.deleted)} run(s) older than {days} days, "
+            f"skipped {len(result.busy)} busy"
+        )
+    for run_id in result.due:
+        print(f"  {redactor.scrub(run_id)}")
+    return 0
+
+
 def _doctor() -> int:
     """Settings report from one read of the file. An unsafe file is reported, not fatal."""
     from fairrent import doctor
@@ -205,6 +235,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return migrate_module.run_migrate(
             args.env, admin_user=args.admin_user, ask_password=args.ask_admin_password, say=print
         )
+    if args.command == "purge":
+        return _with_redaction(args, _purge_with)
     if args.command == "fetch":
         return _fetch(args)
     if args.command == "import":

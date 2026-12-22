@@ -16,6 +16,9 @@ dependencies = [
     "httpx>=0.29.0",
     "openpyxl>=3.1.5",
     "pyshp>=3.2.0",
+    "langgraph-checkpoint==4.4.1",
+    "langgraph-checkpoint-postgres==3.3.0",
+    "ormsgpack",
 ]
 
 [dependency-groups]

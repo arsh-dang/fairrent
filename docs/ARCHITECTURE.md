@@ -1,6 +1,6 @@
 # Architecture
 
-Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); MCP data server with NSW record-basis tools and the agent graph with CLI approval built; Victoria adapter, Postgres checkpointer and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
+Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); MCP data server with NSW record-basis tools and the agent graph with CLI approval built; Postgres checkpoint store and `fairrent purge` built (not yet used by `fairrent ask`); Victoria adapter and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
 
 ## Overview
 
@@ -25,11 +25,12 @@ src/fairrent/
     data/              (removed) the adjacency and suburb->postcode data now live in `rent.suburb_postcode` and `rent.postcode_adjacency`, built from ABS boundaries (ADR-0014)
   loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; connection rules come from dbconfig.py), vic_rental_report.py (planned)
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
+  checkpoints.py       Postgres checkpoint store as `fairrent_api`: strict loading, per-run lock, 30-day purge (ADR-0016); the graph sees it only as a `RunStore`
   migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) comes with the API
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
   ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic, prints a run summary (calls, tokens, time) on every exit (built)
-  cli.py               `fairrent` console script (fetch, import, ask, doctor, migrate); never imported by mcp/ or agent/ (it prints to stdout)
+  cli.py               `fairrent` console script (fetch, import, ask, doctor, migrate, purge); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
     server.py          FastMCP app (built): tool registration, structured errors, stdio entrypoint `python -m fairrent.mcp.server`; reads only the FAIRRENT_DB_* and FAIRRENT_TOOLS_PASSWORD settings
@@ -55,7 +56,7 @@ data/                  local state, gitignored: raw/ (accepted files), quarantin
 tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests; adapter contract suite
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
 ```
-The repository directory is still named `compsight`; the Python package is `fairrent`.
+The repository, its directory and the Python package are all named `fairrent` (formerly CompSight).
 
 ## Invariants
 

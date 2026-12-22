@@ -29,7 +29,7 @@ from typing import Any
 import psycopg
 from psycopg import sql
 
-from fairrent import dbconfig
+from fairrent import checkpoints, dbconfig
 from fairrent.dbconfig import MIN_DISTINCT_CHARACTERS, MIN_PASSWORD_LENGTH
 from fairrent.redact import Redactor, install_logging_redaction, normalise_secret
 
@@ -317,4 +317,13 @@ def _run(
             out("note: PostGIS is not available on this server; the geography load is disabled")
     out(f"applied: {', '.join(applied)}" if applied else "already up to date")
     out(f"passwords set: {', '.join(passwords)}")
+    # the checkpoint library's own tables, made by the role that owns their schema (ADR-0016)
+    try:
+        checkpoints.PostgresStore.from_env(settings).setup()
+    except (checkpoints.SetupBusy, dbconfig.DbConfigError) as exc:
+        out(f"migrate: FAILED, {exc}")
+        return 1
+    except psycopg.Error as exc:
+        out(f"migrate: FAILED, checkpoint setup, {dbconfig.classify_error(exc)}")
+        return 1
     return 0

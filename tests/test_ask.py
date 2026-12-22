@@ -55,6 +55,7 @@ class Terminal:
     ) -> int:
         kw.setdefault("synthetic", True)
         kw.setdefault("tools", tools())
+        kw.setdefault("log_file", recordings / "fairrent.log")
         return ask_module.run_ask(
             text,
             SETTINGS if settings is None else settings,
@@ -185,9 +186,21 @@ def test_the_summary_prints_even_when_something_unexpected_fails(recorded: Path)
         ) -> dict[str, Any]:
             raise RuntimeError("boom")
 
+    term = Terminal("approve")  # inside a node: the run ends `error` (AC-85), nothing propagates
+    assert term.run(recorded, approver="Sam", tools=Broken({})) == ask_module.EXIT_ERROR
+    assert len(_summaries(term)) == 1
+
+
+def test_the_summary_prints_when_an_exception_escapes(
+    recorded: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ask_module.agent_graph, "start_run", broken)
     term = Terminal("approve")
     with pytest.raises(RuntimeError):
-        term.run(recorded, approver="Sam", tools=Broken({}))
+        term.run(recorded, approver="Sam")
     assert len(_summaries(term)) == 1
 
 
@@ -217,3 +230,64 @@ def test_the_report_prints_once_with_a_facts_line_and_approval_adds_only_the_sta
     assert text.count("## Subject") == 1 and text.count("## Caveats") == 1
     assert "Checked against the data:" in text
     assert text.rstrip().splitlines()[-1].startswith("*Approved by Sam Reviewer on 20")
+
+
+def test_a_model_failure_shows_the_code_and_the_log_path_not_the_provider_text(
+    recorded: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def echo(prompt: str) -> str:
+        raise RuntimeError("400 bad request, you sent: PROVIDERMARKER")
+
+    monkeypatch.setattr(
+        ask_module,
+        "build_client",
+        lambda *a, **k: LLMClient(echo, "m", Redactor(), UNMETERED),
+    )
+    log_file = tmp_path / "logs" / "fairrent.log"
+    term = Terminal()
+    assert term.run(recorded, log_file=log_file) == ask_module.EXIT_ERROR
+    shown = "\n".join(term.errors + term.said)
+    assert "LLM_CALL_FAILED" in shown and f"details in the log: {log_file}" in shown
+    assert "PROVIDERMARKER" not in shown
+    assert "PROVIDERMARKER" in log_file.read_text()
+    assert log_file.stat().st_mode & 0o777 == 0o600
+
+
+def _failing_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    def echo(prompt: str) -> str:
+        raise RuntimeError("400 bad request, you sent: PROVIDERMARKER")
+
+    monkeypatch.setattr(
+        ask_module, "build_client", lambda *a, **k: LLMClient(echo, "m", Redactor(), UNMETERED)
+    )
+
+
+def test_a_log_that_cannot_be_written_never_puts_the_detail_on_the_terminal(
+    recorded: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _failing_model(monkeypatch)
+    term = Terminal()
+    assert term.run(recorded, log_file=tmp_path) == ask_module.EXIT_ERROR  # a directory
+    shown = capsys.readouterr()
+    everything = shown.out + shown.err + "".join(term.errors + term.said)
+    assert "could not write the error log" in shown.err and "PROVIDERMARKER" not in everything
+
+
+def test_an_existing_log_is_made_private_and_a_link_is_not_followed(
+    recorded: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _failing_model(monkeypatch)
+    loose = tmp_path / "loose.log"
+    loose.touch(mode=0o644)
+    loose.chmod(0o644)
+    Terminal().run(recorded, log_file=loose)
+    assert loose.stat().st_mode & 0o777 == 0o600
+
+    target, link = tmp_path / "target", tmp_path / "link.log"
+    target.write_text("untouched")
+    link.symlink_to(target)
+    Terminal().run(recorded, log_file=link)
+    assert target.read_text() == "untouched"

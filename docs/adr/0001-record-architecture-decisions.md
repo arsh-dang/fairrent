@@ -4,7 +4,7 @@ Date: 2026-12-20
 Status: Accepted
 
 ## Context
-CompSight is built across many sessions with an AI coding agent. Context is lost between sessions, and reasons behind choices are easy to forget or silently reverse.
+FairRent (then named CompSight) is built across many sessions with an AI coding agent. Context is lost between sessions, and reasons behind choices are easy to forget or silently reverse.
 
 ## Options considered
 1. **Nygard-style ADRs** in `docs/adr/`, numbered, one file per decision.

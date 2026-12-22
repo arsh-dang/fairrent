@@ -7,12 +7,16 @@ calls. The free tier is for synthetic requests only, so it needs `--synthetic`.
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import date
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, cast
 
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -34,6 +38,40 @@ EXIT_CONFIG = 2
 DEFAULT_RECORDINGS = Path("evals/recordings")
 DEFAULT_BUDGET = Path(".fairrent/llm_budget.json")
 MAX_ANSWERS = 20  # a terminal loop must end
+DEFAULT_LOG = Path(".fairrent/fairrent.log")
+LOG_MAX_BYTES = 1_000_000  # one backup is kept, so error detail cannot pile up
+
+
+class _PrivateLog(RotatingFileHandler):
+    """A log only its owner can read, created only when something is written to it."""
+
+    def _open(self) -> IO[str]:  # type: ignore[override]
+        Path(self.baseFilename).parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        fd = os.open(self.baseFilename, flags, 0o600)
+        os.fchmod(fd, 0o600)  # also when the file was already there
+        return cast(IO[str], os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace"))
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        # the stdlib version prints the record and the exception chain to the terminal
+        print("could not write the error log", file=sys.stderr)
+
+
+@contextmanager
+def _error_detail_to(path: Path) -> Iterator[None]:
+    """Send the graph's error detail to the log file, not the terminal (AC-85)."""
+    logger = logging.getLogger(agent_graph.__name__)
+    handler = _PrivateLog(path, maxBytes=LOG_MAX_BYTES, backupCount=1, delay=True)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    before = logger.propagate
+    logger.addHandler(handler)
+    logger.propagate = False
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        logger.propagate = before
+        handler.close()
 
 
 def stdio_tools(env: Mapping[str, str]) -> Tools:
@@ -116,6 +154,7 @@ def run_ask(
     as_of: date | None = None,
     recordings: Path = DEFAULT_RECORDINGS,
     budget_file: Path = DEFAULT_BUDGET,
+    log_file: Path = DEFAULT_LOG,
     tools: Tools | None = None,
     ask: Callable[[str], str] = input,
     say: Callable[[str], None] = print,
@@ -145,12 +184,13 @@ def run_ask(
     started = time.monotonic()
     try:
         try:
-            result = agent_graph.start_run(graph, text, as_of=as_of or date.today())
-            for _ in range(MAX_ANSWERS):
-                if not result["awaiting"]:
-                    break
-                answer, who = _decide(result, approver, ask, say)
-                result = agent_graph.resume_run(graph, result["run_id"], answer, approver=who)
+            with _error_detail_to(log_file):
+                result = agent_graph.start_run(graph, text, as_of=as_of or date.today())
+                for _ in range(MAX_ANSWERS):
+                    if not result["awaiting"]:
+                        break
+                    answer, who = _decide(result, approver, ask, say)
+                    result = agent_graph.resume_run(graph, result["run_id"], answer, approver=who)
         except MissingRecording as exc:
             err(redactor.scrub(str(exc)))
             return EXIT_ERROR
@@ -162,7 +202,11 @@ def run_ask(
             # the report was shown once, before the decision; print only what approval added
             say("\n" + rules.sanitise(str(result["approval_stamp"])))
             return EXIT_OK
-        err(redactor.scrub(f"{status}: {result.get('reason') or ''} {result.get('missing') or ''}"))
+        reason = str(result.get("reason") or "")
+        err(redactor.scrub(f"{status}: {reason} {result.get('missing') or ''}"))
+        logged = (agent_graph.MODEL_UNAVAILABLE, agent_graph.INTERNAL_ERROR)
+        if status == "error" and reason.startswith(logged):
+            err(f"details in the log: {log_file}")
         if status == "rejected_by_human":
             return EXIT_REJECTED_BY_HUMAN
         if status in ("rejected_request", "needs_clarification", "insufficient_data"):

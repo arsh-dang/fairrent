@@ -17,6 +17,7 @@ Use this instead of committing by hand. Never skip a step, never commit with ope
    - data-reviewer: also when any changed path is SQL (`*.sql`), under `migrations/`, a loader, an adapter, or a schema or data file.
    Record which reviewers ran.
 4. STOP and show me every real finding (file:line, what, severity). Skip style nitpicks. If there are findings, wait for my answer: fix what I say, re-run steps 2 and 3, and repeat. Do not commit while any real finding is open or undecided.
+   Stopping rule: If a re-review finds only Low findings that are tests, docs or narrow fixes, apply them, run the checks, and commit without another full reviewer round. Re-run reviewers only when a fix touches security, data handling or behaviour beyond its own finding.
 5. Only when checks pass and the reviewers are clean (or I accepted the remaining findings in writing), commit:
    - Stage deliberately; never stage the env file, `data/raw/`, `.fairrent/` or other ignored files.
    - Message: a short subject, a body saying what and why, and a line `Reviewed by: <the reviewers that ran>`. Add any attribution trailer the session requires.

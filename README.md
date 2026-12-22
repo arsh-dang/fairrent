@@ -4,11 +4,11 @@ An AI agent that checks whether an asking weekly rent is fair, and drafts a repo
 
 Enter a suburb or postcode, bedrooms, dwelling type and asking weekly rent. A LangGraph agent gathers recent rental data through a custom MCP server, compares the asking rent with similar rentals nearby, and drafts a report: where the rent sits, a fair range where the data supports one, nearby cheaper areas and negotiation points. A human approves before it is final.
 
-Formerly named CompSight (sales comparables). The repository directory is still `compsight`.
+Formerly named CompSight (a sales-comparables tool); renamed FairRent when the product became a rental fair-rent checker.
 
 **Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (later). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
 
-**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), `fairrent doctor` and `fairrent migrate`. Not built yet: the API, the web UI, Victoria data, suburb boundaries, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
+**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: the API, the web UI, Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
 
 ## Data (v1; both licences verified by the project owner, 2026-12-21)
 
@@ -17,7 +17,7 @@ Formerly named CompSight (sales comparables). The repository directory is still 
 | NSW | Fair Trading rental bond lodgements | record, by postcode | Newcastle, Lake Macquarie |
 | VIC | DataVic "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria) | moving annual median | Greater Geelong |
 
-Medians cannot give a percentile or spread, so reports for median data show the asking rent as a percentage of the suburb median plus an indicative range taken from the data (the min-max of same-type moving annual medians across the suburb and its adjacent suburbs, labelled "Indicative, based on moving annual suburb medians, not individual leases"; no range and no verdict when fewer than 2 adjacent suburbs have data), say whether the asking rent is below, within or above that range, and say why there is no percentile. Nearby cheaper areas are those whose median is below the suburb's, cheapest first. Both sources are CC BY 4.0 (ADR-0006); NSW attribution: "© State of New South Wales. For current information go to www.nsw.gov.au." Planned geography data (suburb and postcode boundaries): "Source: Australian Bureau of Statistics" (CC BY 4.0, DECISION K2). Raw data files are never committed. Reports are general information, not advice.
+Medians cannot give a percentile or spread, so reports for median data show the asking rent as a percentage of the suburb median plus an indicative range taken from the data (the min-max of same-type moving annual medians across the suburb and its adjacent suburbs, labelled "Indicative, based on moving annual suburb medians, not individual leases"; no range and no verdict when fewer than 2 adjacent suburbs have data), say whether the asking rent is below, within or above that range, and say why there is no percentile. Nearby cheaper areas are those whose median is below the suburb's, cheapest first. Both sources are CC BY 4.0 (ADR-0006); NSW attribution: "© State of New South Wales. For current information go to www.nsw.gov.au." Geography data (suburb and postcode boundaries): "Source: Australian Bureau of Statistics" (CC BY 4.0, DECISION K2). Raw data files are never committed. Reports are general information, not advice.
 
 ### Fetching the data
 
@@ -26,8 +26,15 @@ Medians cannot give a percentile or spread, so reports for median data show the 
 Monthly cron example (1st of the month, 06:00), run from the repo directory:
 
 ```
-0 6 1 * * cd /path/to/compsight && uv run fairrent fetch >> data/fetch.log 2>&1
+0 6 1 * * cd /path/to/fairrent && uv run fairrent fetch >> data/fetch.log 2>&1
 ```
+Checkpoints and reports are deleted 30 days after a run starts, approved ones included. `uv run fairrent purge` lists what is due; `--apply` deletes it. Daily cron example:
+
+```
+30 6 * * * cd /path/to/fairrent && uv run fairrent purge --apply >> data/purge.log 2>&1
+```
+When `fairrent ask` stops on a model or internal error it shows a short code; the detail (with keys removed, but possibly quoting the request) is in `.fairrent/fairrent.log`, readable only by you and capped at about 2 MB.
+
 Victoria is a manual source (`mode = "manual"` in `config/sources.toml`): the download host answered HTTP 403, and the fetcher stops rather than work around it (ADR-0008 Amendment C). Save the file yourself (for example under `data/inbox/vic_moving_annual/`) and run `uv run fairrent import --source vic_moving_annual --file PATH`. It runs the same checks, quarantine and manifest as fetch and records `acquired: manual`. `fetch` skips manual sources with exit 0, so cron stays quiet.
 
 Check the exit code and `data/drift/` afterwards. A web page returned instead of a file is refused and never scraped (see ADR-0008).
@@ -38,7 +45,7 @@ All three data sources are licensed CC BY 4.0 and need the credit below. Reports
 
 - **NSW rental bond lodgements** (NSW Fair Trading): "© State of New South Wales. For current information go to www.nsw.gov.au." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town** (Homes Victoria, via DataVic): "Homes Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town, CC BY 4.0." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Not loaded yet.
-- **Australian Statistical Geography Standard boundaries** (planned, not loaded yet): "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Australian Statistical Geography Standard boundaries**: "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The software is MIT licensed (see `LICENSE`); the data keeps its own licence.
 
@@ -63,7 +70,7 @@ Details: `docs/adr/0007-provider-agnostic-llm-layer.md`.
 
 ## Eval results
 
-Compare providers with `run_evals --provider {gemini,anthropic,ollama}` (not built yet). Synthetic data only. A run stopped by a quota is reported as incomplete, never as a pass.
+Compare providers with `uv run python evals/run_evals.py --provider {gemini,anthropic,ollama} --model ID`. Synthetic data only. A run stopped by a quota is reported as incomplete, never as a pass.
 
 <!-- run-agent-evals updates this table -->
 | Date | Provider | Model | Tier | Run | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost |

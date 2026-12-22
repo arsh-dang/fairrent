@@ -177,6 +177,10 @@ class RetryPolicy:
 
 
 class LLMClient:
+    @property
+    def redactor(self) -> Redactor:
+        return self._redactor
+
     def __init__(
         self,
         backend: Backend,

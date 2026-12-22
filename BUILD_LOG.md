@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Ask screen (step 3, K38)
+- Built the four-field form as a client of `POST /runs` `request`. Reviews: security none; spec and architecture no High. Fixed: limit and quota drawn as errors, faint placeholders, words split across two files, a reload losing the run.
+- Decision (run id in `sessionStorage`): recommended sessionStorage over a URL parameter; user chose it. Overridden: no.
+
 ## 2026-12-22: Structured request input (K37)
 - `POST /runs` takes the form's values as `request`, with no parse call (ADR-0021), so area text reaches SQL only. Unrecorded replay requests end `NO_RECORDING`. Reviews: security none; spec one stale SPEC line and test gaps, fixed.
 - Decision: advisor recommended option A (same endpoint, graph passes a validated request through); user approved it. Overridden: no.

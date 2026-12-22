@@ -262,7 +262,16 @@ def caveats(state: dict[str, Any]) -> list[str]:
     # the "not enough leases" reason is stated once, in the Verdict section (see no_verdict_reason)
     matched = cmp.get("matched") or {}
     if matched.get("pooled"):
-        out.append("Figures describe a group of adjacent areas, not the home area alone.")
+        members = [str(m) for m in (area.get("members") or []) if re.fullmatch(r"[0-9]{4}", str(m))]
+        named = f" (postcodes {', '.join(members)})" if members else ""
+        out.append(f"Figures describe a group of adjacent areas{named}, not the home area alone.")
+    if area.get("kind") == "suburb" and not matched.get("pooled"):
+        where = (
+            f"postcode {area['postcode']}, which this suburb mostly sits in"
+            if area.get("postcode")
+            else "the suburb"
+        )
+        out.append(f"Figures are for {where}, not the wider local government area.")
     if (state.get("nearby_summary") or {}).get("comparable") is False:
         out.append(
             "Nearby areas are not compared because this figure uses a wider time window "
@@ -321,6 +330,15 @@ def verdict_field(
     }
 
 
+def _subject(req: dict[str, Any], area: dict[str, Any]) -> str:
+    beds = "studio" if req["bedrooms"] == 0 else f"{req['bedrooms']}-bedroom"
+    kind = req["dwelling_type"]
+    if kind == "house":
+        kind = "house (includes terraces and townhouses)"
+    where = ", ".join(str(x) for x in (area.get("postcode"), area.get("state")) if x)
+    return f"{beds} {kind}, postcode {where}" if where else f"{beds} {kind}"
+
+
 def build_facts(state: dict[str, Any]) -> dict[str, Any]:
     """Everything the writer may state, pre-formatted. The draft check allows only these."""
     cmp, req = state["comparison"], state["request"]
@@ -332,8 +350,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
         direction = "above" if diff > 0 else "below" if diff < 0 else "equal to"
     verdict_value = verdict_field(cmp, asking, diff, pct, direction)
     facts: dict[str, Any] = {
-        "subject": f"{req['bedrooms']}-bedroom {req['dwelling_type']}, "
-        f"postcode {area.get('postcode')}, {area.get('state')}",
+        "subject": _subject(req, area),
         "asking": money(asking),
         "basis": cmp.get("basis"),
         "basis_label": "NSW rental bond lodgements (individual records)"
@@ -365,9 +382,59 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
             }
             for row in (state.get("nearby_summary") or {}).get("cheaper", [])
         ],
+        "nearby_compared": (state.get("nearby_summary") or {}).get("comparable") is not False,
         "negotiation_allowed": verdict_value is not None and verdict_value["direction"] == "above",
     }
     return facts
+
+
+# ---- the headline, built by code (DECISION K23) ------------------------------------------------
+
+
+def headline_block(facts: dict[str, Any]) -> str:
+    """Subject, Verdict, Where this rent sits, Fair range and Nearby cheaper areas, from facts."""
+    verdict = facts.get("verdict")
+    if verdict is not None:
+        verdict_text = str(verdict["sentence"])
+    else:
+        gap_line = (
+            f" The asking rent of {facts['asking']} is {facts['asking_vs_median']}."
+            if facts.get("asking_vs_median")
+            else ""
+        )
+        verdict_text = f"{facts.get('reason_no_verdict') or ''}{gap_line}"
+    sits = [f"- Median: {facts['median']}"] if facts.get("median") else []
+    sits.append(f"- Basis: {facts['basis_label']}")
+    sits.append(
+        f"- Percentile: {facts['percentile']}"
+        if facts.get("percentile") is not None
+        else "- A percentile is not available for this data."
+    )
+    cheaper = facts.get("nearby_cheaper") or []
+    nearby = (
+        "\n".join(
+            f"- Area {row['area']}: median {row['median']}, cheaper by {row['cheaper_by']}"
+            for row in cheaper
+        )
+        if cheaper
+        else "None found."
+        if facts.get("nearby_compared", True)
+        else "Not compared: the figures cover different periods."
+    )
+    return "\n\n".join(
+        [
+            f"## Subject\n{facts['subject']}, asking {facts['asking']}.",
+            f"## Verdict\n{verdict_text.strip()}",
+            "## Where this rent sits\n" + "\n".join(sits),
+            f"## Fair range\n{facts.get('fair_range') or 'The fair range is not available.'}",
+            f"## Nearby cheaper areas\n{nearby}",
+        ]
+    )
+
+
+def assemble_draft(facts: dict[str, Any], body: str) -> str:
+    """The code-built headline followed by the writer's explanation and negotiation points."""
+    return headline_block(facts) + "\n\n" + body.strip()
 
 
 # ---- draft check ----------------------------------------------------------------------------
@@ -415,6 +482,22 @@ def _canonical(text: str) -> set[str]:
     return out
 
 
+_ALLOWED_HEADINGS = ("what this means", "negotiation points")
+
+
+def body_problems(body: str) -> list[str]:
+    """The writer may add only `What this means` and `Negotiation points` (DECISION K23)."""
+    problems = []
+    for match in re.finditer(r"(?m)^ {0,3}#{1,6}[ \t]*(.*?)[ \t]*:?$", body):
+        title = match.group(1).strip().lower()
+        if title not in _ALLOWED_HEADINGS:
+            problems.append(
+                f"it adds a section '{title[:40]}'; write only 'What this means' and, when "
+                "allowed, 'Negotiation points' (the system writes every other section)"
+            )
+    return problems
+
+
 def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
     """What is wrong with a draft, per SPEC 8: numbers not in the facts, an implied percentile or
     range, a negotiation section when it is not allowed, a missing verdict."""
@@ -434,7 +517,10 @@ def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
     prose = "\n".join(line for line in draft.splitlines() if not line.lstrip().startswith("#"))
     stray = sorted(n for n in _canonical(body) if n not in allowed)
     if stray:
-        problems.append(f"numbers that are not in the facts: {', '.join(stray[:8])}")
+        problems.append(
+            f"numbers that are not in the facts: {', '.join(stray[:8])}"
+            f"{_in_sentence(body, stray[0])}"
+        )
     words = sorted({m.group(0).lower() for m in _NUMBER_WORDS.finditer(prose)})
     if words and not set(words) <= set(re.findall(r"(?i)[a-z]+", json.dumps(facts).lower())):
         problems.append(f"figures written as words, which the facts do not contain: {words[:6]}")
@@ -468,6 +554,14 @@ def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
 
 
 _HEADING = re.compile(r"(?im)^ {0,3}#{1,6}[ \t]*verdict\b.*$")
+# a figure shaped like the asking-vs-median gap: "$80 (14.8%) above the median"
+_GAP_LIKE = re.compile(
+    r"(?i)(?:\$[\d,]+(?:\.\d+)?\s*(?:\(\s*[\d.]+\s*%\s*\)\s*)?|\(?[\d.]+\s*%\s*\)?\s*)"
+    r"(?:above|below|equal to)\s+(?:the\s+)?median"
+)
+_GAP_PARTIAL = re.compile(
+    r"(?i)(?:\$[\d,]+(?:\.\d+)?|[\d.]+\s*%)\s*(?:above|below|equal to)\s+(?:the\s+)?median"
+)
 _SYNONYMS = re.compile(
     r"(?i)\b(?:overpriced|underpriced|overcharged|undercharged|bargain|expensive|rip-?off|"
     r"a steal|pricier|good deal|unfair|steep)\b"
@@ -481,6 +575,16 @@ _CLAIM = re.compile(
     r"\b(above|below|within)\b(?: +[a-z]+){0,4}? +"
     r"(?:median|range|half|records|typical|usual|market|average|normal|norm)\b"
 )
+
+
+def _in_sentence(text: str, needle: str) -> str:
+    """The sentence that holds `needle`, quoted for the redraft prompt ('' when not found)."""
+    pattern = re.compile(r"(?<![\d$.,])" + re.escape(needle) + r"(?![\d])")
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if pattern.search(sentence):
+            quoted = " ".join(sanitise(sentence).replace('"', "'").split())
+            return f' in the sentence "{quoted[:160]}"'
+    return ""
 
 
 def _squash(text: str) -> str:
@@ -504,6 +608,8 @@ def _verdict_problems(
     """The Verdict section must match the code-computed verdict (DECISION K6): one Verdict
     section whose heading says only that, the sentence copied word for word, and no other
     direction word anywhere in the draft. With no verdict it must claim none."""
+    # Code now writes the Verdict section (K23), so the section checks below only fire if the
+    # renderer or the model tampered with it: keep them as defence in depth.
     headings = _HEADING.findall(draft)
     if not headings:
         return ["it has no Verdict section"]
@@ -523,8 +629,21 @@ def _verdict_problems(
     problems: list[str] = []
     if _SYNONYMS.search(stripped):
         problems.append("it passes a price judgement that the verdict does not make")
-    if gap and _squash(draft).count(_squash(gap)) > 1:
-        problems.append("the asking-vs-median figure is stated more than once")
+    known_gaps = {_squash(g) for g in (gap, str(verdict["figure"]) if verdict else None) if g}
+    gap_dollars = {c for g in known_gaps for c in _canonical(g.split("(")[0])}
+    gap_percents = {c for g in known_gaps for c in _canonical(g.partition("(")[2].split("%")[0])}
+    for found in _GAP_LIKE.finditer(draft):
+        shape = found.group(0)
+        whole = _squash(shape) in known_gaps
+        partial = _GAP_PARTIAL.fullmatch(shape) is not None and (
+            _canonical(shape) <= (gap_dollars if "$" in shape else gap_percents)
+        )
+        if not (whole or partial):
+            problems.append(
+                "the asking-vs-median figure differs from the computed one: "
+                f"'{found.group(0)}'{_in_sentence(draft, found.group(0))}"
+            )
+            break
     if verdict is None:
         if said_anywhere:
             problems.append(
@@ -548,6 +667,13 @@ def _verdict_problems(
         problems.append("the verdict sentence was not copied word for word")
     elif section != _squash(str(verdict["sentence"])):
         problems.append("the Verdict section must be the verdict sentence only, nothing added")
+    times = _squash(draft).count(_squash(str(verdict["sentence"])))
+    if times > 1:
+        problems.append(
+            f"the verdict sentence appears {times} times; it must appear exactly once, in the "
+            "Verdict section, which the system writes (do not write your own verdict sentence)"
+            f"{_in_sentence(draft, str(verdict['sentence'])[:40])}"
+        )
     return problems
 
 

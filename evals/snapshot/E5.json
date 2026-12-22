@@ -11,7 +11,7 @@
   "asking_vs_median_pct": -10.0,
   "asking_vs_p25_aud": -10,
   "asking_vs_p75_aud": -90,
-  "asking_weekly_rent_aud": 450,
+  "asking_weekly_aud": 450,
   "available": true,
   "band": "below",
   "band_basis": "quartiles",

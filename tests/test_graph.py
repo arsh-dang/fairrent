@@ -48,24 +48,9 @@ def facts_of(prompt: str) -> dict[str, Any]:
 
 
 def good_writer(prompt: str) -> str:
+    """What the model writes under K23: only the explanation and, when allowed, negotiation."""
     f = facts_of(prompt)
-    lines = [f"## Subject\n{f['subject']}, asking {f['asking']}."]
-    if f["verdict"]:
-        lines.append(f"## Verdict\n{f['verdict']['sentence']}")
-    else:
-        lines.append(f"## Verdict\n{f['reason_no_verdict']} {f.get('asking_vs_median') or ''}")
-    lines.append(
-        f"## Where this rent sits\nMedian {f['median']}. "
-        f"Basis: {f['basis_label']}. " + (f"Percentile {f['percentile']}." if f["percentile"] else
-        "A percentile is not available.")
-    )  # fmt: skip
-    lines.append(f"## Fair range\n{f['fair_range'] or 'The fair range is not available.'}")
-    cheaper = f["nearby_cheaper"]
-    lines.append(
-        "## Nearby cheaper areas\n"
-        + ("\n".join(f"- {c['area']}: {c['median']} ({c['cheaper_by']} cheaper)" for c in cheaper)
-           if cheaper else "None found.")
-    )  # fmt: skip
+    lines = ["## What this means\nThe figures come from the records in the facts."]
     if f["negotiation_allowed"]:
         lines.append("## Negotiation points\n1. Ask whether the landlord will move on the rent.")
     return "\n\n".join(lines)
@@ -866,11 +851,9 @@ def test_the_draft_prompt_carries_the_fixed_verdict_and_a_wrong_draft_ends_the_r
     graph, _tools = fake_graph(model, cmp=comparison(band="above", asking_vs_median_aud=180,
                                                     asking_vs_median_pct=25.7,
                                                     asking_weekly_rent_aud=700))  # fmt: skip
-    model.writer = lambda p: good_writer(p).replace(
-        "is above the middle half", "is below the middle half"
-    )
+    model.writer = lambda p: good_writer(p) + "\nThe rent is below the middle half of records."
     out = agent_graph.start_run(graph, ASK, as_of=AS_OF)
-    draft_prompts = [p for p in model.prompts if p.startswith("You write")]
+    draft_prompts = [p for p in model.prompts if p.startswith("You help write")]
     assert "is above the middle half of recent matching records" in draft_prompts[0]
     assert out["status"] == "error" and len(draft_prompts) == 2  # one re-draft, then error
 

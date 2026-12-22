@@ -91,5 +91,6 @@ def run_task(
     result["tool_calls"] = [name for name, _args in tools.calls]
     result["tool_args"] = [args for _name, args in tools.calls]
     result["calls_at_first_pause"] = at_first_pause
+    result["first_reply"] = client.replies[0] if client.replies else ""
     result["unused_human_steps"] = len(steps)
     return result

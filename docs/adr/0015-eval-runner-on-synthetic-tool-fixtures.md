@@ -7,9 +7,10 @@ Status: Accepted (2026-12-22, DECISION K20)
 
 ## Decision
 - The runner drives the real graph against synthetic tool-result fixtures in `evals/snapshot/*.json`, served by a fixture `Tools` class. No database, MCP process or secret is needed. The harness (`evals/harness.py`: fixture tools and the scripted human) lives in `evals/`, not in the shipped package. There are no tool result models, so a test checks every fixture against the documented result keys and that the real consumer (`rules.build_facts`) accepts it; a drift from the real tool output is covered only by the database tests and a manual look when a tool changes.
-- `tasks.json` gains machine-checkable fields: `expect_status` (a list, so E39 accepts `rejected_request` or `awaiting_approval`), `expect_tools` and named checks. Judges are deterministic Python, never an LLM.
+- `tasks.json` gains machine-checkable fields: `expect_status` (a list, so E39 accepts `rejected_request` or a rent check (`rejected_by_human`, because the scripted human rejects)), `expect_tools` and named checks. Judges are deterministic Python, never an LLM.
 - One `LLMClient` per task, all sharing one `CallBudget`, so the per-run backoff and limits are per task.
 - Outcomes: `pass`, `fail`, `skipped_not_built`, `no_recording`, `incomplete`, `error`. Only `pass` counts. The 15 Victoria-dependent tasks are `skipped_not_built`, reported separately and never as passes; AC-22 stays open.
+- `LLMClient(keep_replies=True)` keeps up to 20 raw replies in memory so a judge can see the model's own first answer (E37 `guard_fired`). It is eval-only: the CLI and API never pass it, the list is never logged, recorded or checkpointed, and it dies with the per-task client.
 - The runner prints one README row per provider and never writes the README (AC-78). The review-commit step runs the replay evals and blocks on a regression; evals are not in pytest.
 
 ## Alternatives rejected

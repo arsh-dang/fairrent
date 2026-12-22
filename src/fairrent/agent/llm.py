@@ -33,6 +33,7 @@ from fairrent.redact import Redactor, normalise_secret
 
 Backend = Callable[[str], str]
 CALL_TIMEOUT_S = 30
+MAX_KEPT_REPLIES = 20  # the eval-only `replies` list is capped
 MAX_REPORTED_TOKENS = 10**9  # a larger count is not believed (also keeps the totals printable)
 
 
@@ -190,6 +191,7 @@ class LLMClient:
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
         price: Price | None = None,
+        keep_replies: bool = False,
     ) -> None:
         self._backend = backend
         self.model = model
@@ -203,6 +205,8 @@ class LLMClient:
         self._deadline = deadline  # on `clock`'s timeline; run wall-clock limit
         self._price = price  # None = free tier, cost 0
         self.last_report = CallReport()  # what the latest `complete` call used (AC-20)
+        self.replies: list[str] = []  # replies in order; kept only for eval judging
+        self._keep_replies = keep_replies
         self.calls = 0  # attempts made through this client (replayed or live)
         self.live_calls = 0  # attempts that were metered, so possibly real model calls
         self.backoff_spent_s = 0.0
@@ -306,6 +310,8 @@ class LLMClient:
             try:
                 text = self._backend(prompt)
                 self._record(prompt, allowance)
+                if self._keep_replies and len(self.replies) < MAX_KEPT_REPLIES:
+                    self.replies.append(text)
                 return text
             except MissingRecording:
                 raise  # a replay gap is not an LLM failure; the runner reports it

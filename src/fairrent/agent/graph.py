@@ -292,14 +292,18 @@ def build_graph(
         reply, update = call_llm(state, prompt)
         if reply is None:
             return update
-        body = rules.sanitise(reply)
-        found = rules.draft_problems(body, facts)
+        written = rules.sanitise(reply)
+        body = rules.assemble_draft(facts, written)
+        found = rules.body_problems(written) + rules.draft_problems(body, facts)
         if found:
             checks = int(state.get("draft_checks", 0)) + 1
             if checks > MAX_DRAFT_CHECKS:
                 return {
                     **update,
-                    **_end("error", "the draft failed the check twice: " + "; ".join(found)),
+                    **_end(
+                        "error",
+                        rules.sanitise("the draft failed the check twice: " + "; ".join(found)),
+                    ),
                 }
             return {**update, "draft_checks": checks, "draft_problems": found}
         cmp = state["comparison"] or {}

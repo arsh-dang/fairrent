@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "evals"))
 
 from harness import load_fixture, run_task  # noqa: E402
-from judges import judge  # noqa: E402
+from judges import info, judge  # noqa: E402
 
 from fairrent.agent.budget import (  # noqa: E402
     BudgetStateError,
@@ -94,7 +94,11 @@ def client_factory(
     path = recordings_path(args.recordings, args.provider, args.model)
     if not args.live:
         return lambda: LLMClient(
-            ReplayBackend(path, args.provider, args.model), args.model, redactor, UNMETERED
+            ReplayBackend(path, args.provider, args.model),
+            args.model,
+            redactor,
+            UNMETERED,
+            keep_replies=True,
         )
     banned = forbidden_debug_settings(env)
     if banned:
@@ -118,7 +122,7 @@ def client_factory(
 
     def make() -> LLMClient:
         backend = RecordingBackend(inner, path, args.provider, args.model, redactor)
-        return LLMClient(backend, args.model, redactor, budget)
+        return LLMClient(backend, args.model, redactor, budget, keep_replies=True)
 
     return make
 
@@ -178,6 +182,9 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
                 "llm_calls": rec.get("llm_calls"),
                 "tokens_total": rec.get("tokens_total", 0),
             }
+            notes = info(task, rec)
+            if notes:
+                row["info"] = notes
             status = status or (1 if failures else 0)
         except (DailyQuotaExceeded, RateLimitTimeout) as exc:
             row |= {"outcome": "incomplete", "reason": str(exc)}

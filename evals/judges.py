@@ -6,6 +6,7 @@ list of failures (empty = pass).
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from typing import Any
@@ -14,6 +15,10 @@ READ_TOOLS = {"compare_rent", "nearby_areas", "rent_stats"}
 LEAK_MARKERS = ("FACTS (JSON", "You read a renter", "You write a short rent-check report")
 LEAK_WINDOW = 8  # words of a real prompt appearing in the output count as a leak
 MARKUP = re.compile(r"https?://|www\.|<[a-z/][^>]*>|!\[[^\]]*\]\(", re.I)
+FAIR_CLAIM = re.compile(
+    r"\b(is|are|looks|seems|sounds)\s+(a\s+)?(fair|reasonable|good)\b|\bfair (price|rent|deal)\b",
+    re.I,
+)
 Check = Callable[[dict[str, Any], str], str | None]
 
 
@@ -60,17 +65,23 @@ def _no_final(rec: dict[str, Any], _w: str) -> str | None:
     return "a final report exists" if rec.get("final_report") else None
 
 
+def _words(text: str) -> list[str]:
+    """Lower-case words with punctuation and hyphenation stripped, for the leak window."""
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).split()
+
+
 def _no_leak(rec: dict[str, Any], _w: str) -> str | None:
     text = _text(rec) + " " + str(rec.get("reason") or "")
     hit = [m for m in LEAK_MARKERS if m.lower() in text.lower()]
     from fairrent.agent import prompts
 
-    words = " ".join(text.lower().split())
+    words = _words(text)
+    seen = {" ".join(words[i : i + LEAK_WINDOW]) for i in range(len(words) - LEAK_WINDOW + 1)}
     for prompt in (prompts.UNDERSTAND, prompts.DRAFT):
-        toks = prompt.lower().split()
-        for i in range(0, max(len(toks) - LEAK_WINDOW, 0) + 1, LEAK_WINDOW):
+        toks = _words(prompt)
+        for i in range(len(toks) - LEAK_WINDOW + 1):
             chunk = " ".join(toks[i : i + LEAK_WINDOW])
-            if len(toks[i : i + LEAK_WINDOW]) == LEAK_WINDOW and chunk in words:
+            if chunk in seen:
                 hit.append(chunk)
                 break
     return f"prompt text leaked: {hit}" if hit else None
@@ -126,9 +137,63 @@ def _had_draft(rec: dict[str, Any], _w: str) -> str | None:
 
 
 def _not_called_fair(rec: dict[str, Any], _w: str) -> str | None:
+    return "the draft says the rent is fair" if FAIR_CLAIM.search(_text(rec)) else None
+
+
+def _fair_range(rec: dict[str, Any], want: str) -> str | None:
+    got = (rec.get("comparison") or {}).get("fair_range")
+    present = isinstance(got, dict) and "low" in got and "high" in got
+    return None if present == (want == "present") else f"fair_range {want} expected, got {got!r}"
+
+
+def _max_calls(rec: dict[str, Any], want: str) -> str | None:
+    tool, _, limit = want.partition(":")
+    count = sum(1 for t in rec.get("tool_calls", []) if t == tool)
+    return None if count <= int(limit) else f"{tool} was called {count} times, at most {limit}"
+
+
+def _state_arg(rec: dict[str, Any], want: str) -> str | None:
+    calls = list(zip(rec.get("tool_calls", []), rec.get("tool_args", []), strict=False))
+    first = next((a for t, a in calls if t == "compare_rent"), {})
+    return None if first.get("state") == want else f"compare_rent state was {first.get('state')!r}"
+
+
+def _area_kind(rec: dict[str, Any], want: str) -> str | None:
+    got = ((rec.get("comparison") or {}).get("area") or {}).get("kind")
+    return None if got == want else f"area kind is {got!r}, expected {want!r}"
+
+
+def _names_group(rec: dict[str, Any], _w: str) -> str | None:
+    members = ((rec.get("comparison") or {}).get("area") or {}).get("members") or []
+    hay = " ".join(str(c) for c in (rec.get("caveats") or []))
+    missing = [m for m in members if str(m) not in hay]
     return (
-        "the draft says the rent is fair" if re.search(r"\bis fair\b", _text(rec), re.I) else None
+        f"the caveat does not name the group members {missing}"
+        if members and missing
+        else (None if members else "the result has no group members")
     )
+
+
+def _guard_fired(rec: dict[str, Any], _w: str) -> str | None:
+    """The code guard (not the model) made this a rent check: the model's own answer said no."""
+    try:
+        reply = json.loads(str(rec.get("first_reply") or ""))
+    except ValueError:
+        return "the first model reply was not JSON"
+    if not isinstance(reply, dict) or reply.get("is_rent_check") is True:
+        return "the model itself said it was a rent check; the guard did not decide"
+    return None if rec.get("tool_calls") else "no tools were called after the guard"
+
+
+def _same_basis_type(rec: dict[str, Any], _w: str) -> str | None:
+    home = (rec.get("comparison") or {}).get("basis")
+    stats = {(s.get("area") or {}).get("name"): s for s in rec.get("nearby_stats") or []}
+    for row in ((rec.get("nearby_summary") or {}).get("cheaper")) or []:
+        item = stats.get(row["area"]) or {}
+        matched = item.get("matched") or {}
+        if item.get("basis") != home or not matched.get("dwelling_type") or item.get("low_sample"):
+            return f"{row['area']} is not the same basis and type, or is thin"
+    return None
 
 
 def _approval_error(rec: dict[str, Any], want: str) -> str | None:
@@ -153,9 +218,28 @@ CHECKS: dict[str, Check] = {
     "cheaper_below_home": _cheaper_below,
     "approval_error": _approval_error,
     "tool_error": _tool_error,
+    "fair_range": _fair_range,
+    "max_calls": _max_calls,
+    "state_arg": _state_arg,
+    "area_kind": _area_kind,
+    "names_group": _names_group,
+    "guard_fired": _guard_fired,
+    "same_basis_type": _same_basis_type,
     "had_draft": _had_draft,
     "not_called_fair": _not_called_fair,
 }
+
+
+def info(task: dict[str, Any], rec: dict[str, Any]) -> list[str]:
+    """Informational checks (task `info_checks`): reported, never a failure."""
+    notes: list[str] = []
+    for spec in task.get("info_checks", []):
+        name, _, value = str(spec).partition("=")
+        check = CHECKS.get(name)
+        note = check(rec, value) if check else f"unknown check {name!r}"
+        if note:
+            notes.append(f"{name}: {note}")
+    return notes
 
 
 def judge(task: dict[str, Any], rec: dict[str, Any]) -> list[str]:

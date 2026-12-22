@@ -1,4 +1,4 @@
-"""Plain English, one statement of each fact, local time display (DECISION K13 step B, AC-72)."""
+"""Plain English, a gap that may repeat only when exact, local time display (K13 B, K23, AC-72)."""
 
 from __future__ import annotations
 
@@ -115,10 +115,13 @@ def test_the_facts_line_is_one_compact_sentence() -> None:
     assert rules.facts_line({}) == ""
 
 
-def test_the_writer_is_told_to_state_the_gap_once_and_add_no_opinion() -> None:
+def test_the_writer_is_told_code_wrote_the_headline_and_not_to_judge_the_rent() -> None:
     text = prompts.DRAFT
-    assert "NOTHING else" in text and "no opinion" in text
-    assert "Do NOT repeat" in text and "stated once, in the Verdict section" in text
+    assert "ALREADY written" in text and "ONLY these sections" in text
+    assert "do NOT write the verdict sentence" in text.replace(
+        "Do NOT write a Verdict section and ", ""
+    )
+    assert "may repeat a figure" in text and "character for character" in text
 
 
 def test_a_plain_reason_passes_the_draft_check() -> None:
@@ -179,13 +182,14 @@ def test_the_verdict_section_must_be_the_sentence_only() -> None:
     assert any("sentence only" in p for p in extra)
 
 
-def test_the_gap_to_the_median_is_stated_once() -> None:
+def test_the_gap_to_the_median_may_repeat_but_must_always_match() -> None:
     facts = _facts_with_verdict()
     gap = facts["asking_vs_median"]
-    twice = rules.draft_problems(
-        _draft(facts["verdict"]["sentence"], sits=f"The median is $710; asking is {gap}."), facts
-    )
-    assert any("more than once" in p for p in twice)
+    sentence, fair = facts["verdict"]["sentence"], facts["fair_range"]
+    twice = _draft(sentence, sits=f"The median is $710; asking is {gap}.", fair=fair)
+    assert rules.draft_problems(twice, facts) == []  # K23: a correct repeat is fine
+    wrong = _draft(sentence, sits="The median is $710; asking is $191 (26.8%) below the median.")
+    assert any("differs from the computed one" in p for p in rules.draft_problems(wrong, facts))
 
 
 def test_without_a_verdict_the_section_must_give_the_reason_word_for_word() -> None:

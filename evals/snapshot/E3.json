@@ -11,7 +11,7 @@
   "asking_vs_median_pct": 3.4,
   "asking_vs_p25_aud": 60,
   "asking_vs_p75_aud": -20,
-  "asking_weekly_rent_aud": 600,
+  "asking_weekly_aud": 600,
   "available": true,
   "band": "within",
   "band_basis": "quartiles",
@@ -38,7 +38,7 @@
   "null_reason": null,
   "p25": 540,
   "p75": 620,
-  "percentile": 60,
+  "percentile": 62,
   "period": {
    "from": "2026-06-01",
    "to": "2026-11-30"

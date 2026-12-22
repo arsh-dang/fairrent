@@ -44,13 +44,33 @@ def stats(
         "null_reason": None if full else ("n<20" if quart else "n<8"),
         "months_present": min(window, n),
     }  # fmt: skip
+    present = out["months_present"]
+    if n and present < window:  # the same note the real adapter adds for a partial window
+        months = [
+            "Jan",
+            "Feb",
+            "Mar",
+            "Apr",
+            "May",
+            "Jun",
+            "Jul",
+            "Aug",
+            "Sep",
+            "Oct",
+            "Nov",
+            "Dec",
+        ]
+        first = months[(10 - (present - 1)) % 12] + (" 2026" if present <= 11 else " 2025")
+        leases = "1 lease" if n == 1 else f"{n} leases"
+        span = "in Nov 2026" if present == 1 else f"from {first} to Nov 2026"
+        out["notes"] = [f"Based on {leases} {span}."]
     if pooled:
         out["matched"] |= {"pooled_members": ["2291", "2293"], "home_share_pct": 60}
         out["area"] |= {"granularity": "suburb_group", "members": [postcode, "2291", "2293"]}
     if asking is not None:
         diff = asking - median
         out |= {
-            "asking_weekly_rent_aud": asking, "asking_vs_median_aud": diff,
+            "asking_weekly_aud": asking, "asking_vs_median_aud": diff,
             "asking_vs_median_pct": round(100 * diff / median, 1),
             "asking_vs_p25_aud": None, "asking_vs_p75_aud": None, "percentile": None,
             "fair_range": None, "band": None, "band_basis": None,
@@ -67,12 +87,14 @@ def stats(
 
 
 def percentile(asking: int, p25: int, p75: int, median: int, band: str) -> int:
-    """A synthetic mid-rank percentile on the right side of 50 for the asking rent."""
+    """A synthetic percentile: 25 at p25, 50 at the median, 75 at p75 (linear between)."""
     if band == "below":
         return 12
     if band == "above":
         return 92
-    return 50 + (10 if asking > median else -10 if asking < median else 0)
+    if asking <= median:
+        return round(25 + 25 * (asking - p25) / max(median - p25, 1))
+    return round(50 + 25 * (asking - median) / max(p75 - median, 1))
 
 
 def near(*codes: str) -> dict[str, Any]:
@@ -158,9 +180,9 @@ def build() -> dict[str, dict[str, Any]]:
         "E7": one("Swansea", "2281", 380, median=450, p25=420, p75=480, kind="suburb"),
         "E8": one("Belmont", "2280", 520, median=520, p25=480, p75=560, kind="suburb"),
         "E15": ladder("Wangi Wangi", "2267", 550, [3, 5, 6, 12]),
-        "E16": ladder("Dora Creek", "2264", 700, [2, 2, 2, 2]),
+        "E16": ladder("Dora Creek", "2264", 700, [2, 2, 2, 3]),
         "E17": ladder("Cams Wharf", "2281", 320, [4, 6, 20]),
-        "E18": ladder("Blacksmiths", "2281", 540, [14, 26], pooled_from=9),
+        "E18": ladder("Blacksmiths", "2281", 540, [14, 22], pooled_from=9),
         "E20": one(
             "Newcastle",
             "2300",
@@ -169,7 +191,6 @@ def build() -> dict[str, dict[str, Any]]:
             p25=430,
             p75=510,
             kind="suburb",
-            notes=["Newcastle here is the suburb, not the whole local government area."],
         ),  # fmt: skip
         "E23": {"compare_rent": err("OUT_OF_COVERAGE", "This area is not covered.")},
         "E24": {"compare_rent": err("OUT_OF_COVERAGE", "This area is not covered.")},

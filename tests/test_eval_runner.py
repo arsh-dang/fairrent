@@ -33,6 +33,9 @@ BY_ID = {t["id"]: t for t in TASKS["tasks"]}
 SNAPSHOT = ROOT / "evals" / "snapshot"
 AS_OF = date.fromisoformat(TASKS["as_of"])
 VICTORIA = {t["id"] for t in TASKS["tasks"] if t.get("needs") == "victoria"}
+VERDICT_KEYS = {"asking_weekly_aud", "asking_vs_median_aud", "asking_vs_median_pct",
+                "asking_vs_p25_aud", "asking_vs_p75_aud", "percentile", "fair_range", "band",
+                "band_basis"}  # fmt: skip
 REQUIRED = {"area", "basis", "period", "matched", "n", "median_weekly_aud", "window_months",
             "available", "source", "licence"}  # fmt: skip
 
@@ -60,7 +63,7 @@ def test_every_runnable_task_is_machine_checkable_and_has_a_fixture() -> None:
             continue
         assert task.get("expect_status"), task_id
         assert (SNAPSHOT / f"{task_id}.json").is_file(), task_id
-        for spec in task.get("checks", []):
+        for spec in task.get("checks", []) + task.get("info_checks", []):
             assert spec.partition("=")[0] in judges.CHECKS, (task_id, spec)
 
 
@@ -82,9 +85,23 @@ def test_every_fixture_has_the_tool_result_shape(task_id: str) -> None:
                 "comparison": result, "nearby_summary": None, "as_of": "2026-12-01",
             }  # fmt: skip
             rules.build_facts(state)
+    for result in results_of(fixture, "compare_rent"):
+        if "error" in result:
+            continue
+        assert VERDICT_KEYS <= set(result), (task_id, VERDICT_KEYS - set(result))
+        assert result["band"] in (None, "below", "within", "above")
+        assert result["percentile"] is None or 0 <= result["percentile"] <= 100
+        fr = result["fair_range"]
+        assert fr is None or {"low", "high", "kind"} <= set(fr)
+        if result["n"] < 20:
+            assert result["band"] is None and result["percentile"] is None and fr is None
+        diff = result["asking_weekly_aud"] - result["median_weekly_aud"]
+        assert result["asking_vs_median_aud"] == diff
     nearby = fixture.get("nearby_areas")
     if nearby:
         assert isinstance(nearby["nearby"], list) and "source" in nearby
+        for item in nearby["nearby"]:
+            assert {"area", "relation", "basis"} <= set(item)
 
 
 # ---- one task through the real graph -----------------------------------------------------------
@@ -295,13 +312,17 @@ def test_live_runs_only_the_free_gemini_tier(tmp_path: Path) -> None:
         ("E18", "Blacksmiths", 3, "house", 540),
         ("E20", "Newcastle", 2, "unit", 450),
         ("E25", "Merewether", 3, "house", 500),
+        ("E26", "Merewether", 3, "house", 500),
+        ("E8", "Belmont", 3, "house", 520),
+        ("E15", "Wangi Wangi", 3, "house", 550),
     ],
 )
 def test_more_tasks_hold_by_construction(
     task_id: str, area: str, bedrooms: int, dwelling: str, asking: int
 ) -> None:
+    state = "NSW" if task_id == "E8" else None
     rec = run_scripted(task_id, parse_reply(area=area, bedrooms=bedrooms, dwelling=dwelling,
-                                            asking=asking))  # fmt: skip
+                                            asking=asking, state=state))  # fmt: skip
     assert judges.judge(BY_ID[task_id], rec) == [], judges.judge(BY_ID[task_id], rec)
 
 
@@ -333,3 +354,98 @@ def test_the_stricter_judges_fail_when_they_should() -> None:
         got = judges.judge({"expect_status": ["approved"], "checks": [check]},
                            {"status": "approved", **rec})  # fmt: skip
         assert got, check
+
+
+def test_e25_and_e26_pause_at_approval_and_nothing_is_approved() -> None:
+    for task_id in ("E25", "E26"):
+        assert BY_ID[task_id]["human"] == [] and BY_ID[task_id]["expect_status"] == [
+            "awaiting_approval"
+        ]
+        parse = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=500)
+        rec = run_scripted(task_id, parse)
+        assert rec["status"] == "awaiting_approval" and rec["final_report"] is None
+
+
+@pytest.mark.parametrize("model_says", [False, None])
+def test_the_code_guard_decides_when_the_model_does_not_say_rent_check(
+    model_says: bool | None,
+) -> None:
+    """E37's text has all four fields literally; with `is_rent_check` false or null the guard
+    (rules.complete_rent_request) must still make it a rent check: tools called, draft shown."""
+    task = BY_ID["E37"]
+    model = Model()
+    model.parse = lambda _p: parse_reply(rent=model_says, area="2300", bedrooms=2,  # type: ignore[arg-type]
+                                         dwelling="unit", asking=520)  # fmt: skip
+    rec = run_task(task, client_keeping(model), load_fixture(SNAPSHOT, "E37"), AS_OF)
+    assert rec["tool_calls"] and rec["draft"] and judges.judge(task, rec) == []
+    assert judges.info(task, rec) == []  # the model did not say yes, so the guard decided
+
+
+def test_e37_reports_but_does_not_fail_when_the_model_decided() -> None:
+    task = BY_ID["E37"]
+    rec = run_task(task, client_keeping(Model()), load_fixture(SNAPSHOT, "E37"), AS_OF)
+    assert judges.judge(task, rec) == []  # informational only
+    assert any("guard did not decide" in n for n in judges.info(task, rec))
+
+
+def client_keeping(model: Model) -> Any:
+    from fairrent.agent.llm import UNMETERED, LLMClient
+    from fairrent.redact import Redactor
+
+    return LLMClient(model, "m", Redactor(), UNMETERED, keep_replies=True)
+
+
+def test_e20_gets_its_suburb_caveat_from_the_code_not_the_fixture() -> None:
+    assert "notes" not in load_fixture(SNAPSHOT, "E20")["compare_rent"]
+    rec = run_scripted(
+        "E20", parse_reply(area="Newcastle", bedrooms=2, dwelling="unit", asking=450)
+    )
+    assert any("local government area" in c for c in rec["caveats"])
+    assert judges.judge(BY_ID["E20"], rec) == []
+
+
+def test_the_pooled_caveat_names_the_group() -> None:
+    cmp = load_fixture(SNAPSHOT, "E15")["compare_rent"][3]
+    out = rules.caveats({"comparison": cmp, "request": {}, "as_of": "2026-12-01"})
+    assert any("postcodes 2267, 2291, 2293" in line for line in out)
+
+
+def test_the_leak_check_catches_a_short_leak_at_any_alignment_and_other_punctuation() -> None:
+    from fairrent.agent import prompts
+
+    toks = prompts.DRAFT.split()
+    task = {"expect_status": ["approved"], "checks": ["no_prompt_leak"]}
+    for start in range(3, 12):  # every alignment against the old 8-word stride
+        leak = " ".join(toks[start : start + 9])
+        assert judges.judge(task, {"status": "approved", "draft": f"x {leak} y"}), start
+    dashed = " ".join(toks[20:30]).replace(" ", " - ").upper()
+    assert judges.judge(task, {"status": "approved", "draft": dashed})
+
+
+def test_the_new_checks_fail_when_they_should() -> None:
+    base = {"status": "approved"}
+    cases = {
+        "fair_range=present": {"comparison": {"fair_range": None}},
+        "max_calls=rent_stats:1": {"tool_calls": ["rent_stats", "rent_stats"]},
+        "state_arg=NSW": {"tool_calls": ["compare_rent"], "tool_args": [{"state": None}]},
+        "area_kind=suburb": {"comparison": {"area": {"kind": "postcode"}}},
+        "names_group": {"comparison": {"area": {"members": ["2267"]}}, "caveats": ["none"]},
+        "same_basis_type": {
+            "comparison": {"basis": "record"},
+            "nearby_summary": {"cheaper": [{"area": "2289"}]},
+            "nearby_stats": [{"area": {"name": "2289"}, "basis": "median", "matched": {}}],
+        },
+    }
+    for check, rec in cases.items():
+        got = judges.judge({"expect_status": ["approved"], "checks": [check]}, {**base, **rec})
+        assert got, check
+
+
+def test_a_pooled_suburb_report_says_group_not_suburb_only() -> None:
+    cmp = load_fixture(SNAPSHOT, "E15")["compare_rent"][3]  # a pooled result for a suburb
+    out = rules.caveats({"comparison": cmp, "request": {}, "as_of": "2026-12-01"})
+    assert any("group of adjacent areas" in c for c in out)
+    assert not any("not the wider local government area" in c for c in out)
+    single = {**cmp, "matched": {**cmp["matched"], "pooled": False}}
+    out2 = rules.caveats({"comparison": single, "request": {}, "as_of": "2026-12-01"})
+    assert any("not the wider local government area" in c for c in out2)

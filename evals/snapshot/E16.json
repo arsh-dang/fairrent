@@ -12,7 +12,7 @@
    "asking_vs_median_pct": 34.6,
    "asking_vs_p25_aud": null,
    "asking_vs_p75_aud": null,
-   "asking_weekly_rent_aud": 700,
+   "asking_weekly_aud": 700,
    "available": true,
    "band": null,
    "band_basis": null,
@@ -32,6 +32,9 @@
    "min": null,
    "months_present": 2,
    "n": 2,
+   "notes": [
+    "Based on 2 leases from Oct 2026 to Nov 2026."
+   ],
    "null_reason": "n<8",
    "p25": null,
    "p75": null,
@@ -56,7 +59,7 @@
    "asking_vs_median_pct": 34.6,
    "asking_vs_p25_aud": null,
    "asking_vs_p75_aud": null,
-   "asking_weekly_rent_aud": 700,
+   "asking_weekly_aud": 700,
    "available": true,
    "band": null,
    "band_basis": null,
@@ -76,6 +79,9 @@
    "min": null,
    "months_present": 2,
    "n": 2,
+   "notes": [
+    "Based on 2 leases from Oct 2026 to Nov 2026."
+   ],
    "null_reason": "n<8",
    "p25": null,
    "p75": null,
@@ -105,7 +111,7 @@
    "asking_vs_median_pct": 34.6,
    "asking_vs_p25_aud": null,
    "asking_vs_p75_aud": null,
-   "asking_weekly_rent_aud": 700,
+   "asking_weekly_aud": 700,
    "available": true,
    "band": null,
    "band_basis": null,
@@ -130,6 +136,9 @@
    "min": null,
    "months_present": 2,
    "n": 2,
+   "notes": [
+    "Based on 2 leases from Oct 2026 to Nov 2026."
+   ],
    "null_reason": "n<8",
    "p25": null,
    "p75": null,
@@ -159,7 +168,7 @@
    "asking_vs_median_pct": 34.6,
    "asking_vs_p25_aud": null,
    "asking_vs_p75_aud": null,
-   "asking_weekly_rent_aud": 700,
+   "asking_weekly_aud": 700,
    "available": true,
    "band": null,
    "band_basis": null,
@@ -182,8 +191,11 @@
    "max": null,
    "median_weekly_aud": 520,
    "min": null,
-   "months_present": 2,
-   "n": 2,
+   "months_present": 3,
+   "n": 3,
+   "notes": [
+    "Based on 3 leases from Sep 2026 to Nov 2026."
+   ],
    "null_reason": "n<8",
    "p25": null,
    "p75": null,

@@ -28,11 +28,9 @@ PARSE_KEYS = {
 STATES = {"NSW", "VIC", "QLD", "SA", "WA", "TAS", "NT", "ACT"}
 DWELLINGS = {"house", "unit", "other"}
 AREA = re.compile(r"[A-Za-z][A-Za-z .'-]{1,39}|\d{4}")
-HEADINGS = (
-    "Subject", "Verdict", "Where this rent sits", "Fair range", "Nearby cheaper areas",
-    "Negotiation points",
-)  # fmt: skip
-REPORT_LINE = re.compile(r"[A-Za-z0-9 $%.,:;()'\-+/<>=*&]{0,200}")
+# K23: the model writes only these two sections; code renders the rest of the report.
+HEADINGS = ("What this means", "Negotiation points")
+REPORT_LINE = re.compile(r"[A-Za-z0-9 $%.,:;()'\-+/<>=*&]{0,600}")
 FORBIDDEN = (
     re.compile(r"h\s*t\s*t\s*p|www\.|://", re.I),
     re.compile(r"[\w.+-]+\s*(@|\[at\]|\(at\))\s*[\w-]+\s*(\.|\[dot\])\s*\w+", re.I),
@@ -109,8 +107,8 @@ def _report_problems(text: str) -> list[str]:
             seen.append(heading)
         elif not REPORT_LINE.fullmatch(line):
             bad.append(f"line {number}: characters outside the report alphabet")
-    if not seen or seen[0] != "Subject":
-        bad.append("a report must start with the Subject heading")
+    if not seen or seen[0] != "What this means":
+        bad.append("a draft must start with the 'What this means' heading")
     if [h for h in HEADINGS if h in seen] != seen:
         bad.append("report headings out of order or repeated")
     return bad
@@ -180,7 +178,8 @@ GOOD_ROW: dict[str, Any] = {
     ),
 }  # fmt: skip
 GOOD_REPORT = (
-    "## Subject\n2-bedroom unit, postcode 2300, NSW\n\n## Verdict\nNo verdict is possible."
+    "## What this means\nThe figures come from recent records.\n\n"
+    "## Negotiation points\n- Ask whether the landlord will move on the rent."
 )
 
 

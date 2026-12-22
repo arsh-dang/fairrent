@@ -21,3 +21,13 @@ We will run Next.js (App Router) as a proxy on 127.0.0.1, started by `fairrent w
 - Bad: pages cannot be static or cached.
 - Bad: we own the keyboard and screen-reader behaviour of every control.
 - Reversible: yes; the proxy and frontend can be replaced without changing the API.
+
+## Stack (step 2, decision K31/K32)
+Next.js 16 App Router, TypeScript strict (5.9: version 7 has no JavaScript API for the build and lint tools), pnpm with exact versions and no dependency build scripts. Tailwind 4 with every default removed and the theme generated from DESIGN.md (a test fails if they differ). Inter is served from the app through `next/font/local`, so neither the build nor the browser calls a font service. Vitest for unit tests.
+
+## Amendment 1 (2026-12-22, decision K36, user)
+`--dev` removed from the token-holding launcher after a DNS-rebinding path to the Node inspector was reproduced. Next's development server answers its own paths before `proxy.ts` runs, so our Host check cannot cover them.
+
+UI work uses plain `next dev` with no token, against a stub API. That server refuses to start with the token, and `scripts/no-inspector.cjs` stops it opening the inspector, which would otherwise give code execution (and so the env file) with or without a token. Next's MCP endpoint and its agent-file writers are off, and no editor is configured, because any web page could otherwise make the server open a local file in one. The token guard reads Next's phase, not the inherited `NODE_ENV`. A check in `pnpm check` covers each.
+
+Remaining risk: while `pnpm dev` runs, a rebinding site could still reach Next's other development paths, such as reading source maps (no path found that runs code or writes files). Stop it when not in use. The built app is not affected.

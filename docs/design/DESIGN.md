@@ -49,6 +49,13 @@ typography:
     fontSize: 14px
     fontWeight: 400
     lineHeight: 1.4
+breakpoints:
+  md: 744px
+  lg: 1128px
+containers:
+  report: 720px
+  search: 960px
+touch-target: 44px
 rounded:
   button: 8px
   field: 8px

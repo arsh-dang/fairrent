@@ -1,0 +1,42 @@
+{
+  "name": "fairrent-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.8.1",
+  "scripts": {
+    "dev": "FAIRRENT_WEB_PORT=3000 FAIRRENT_API_PORT=8787 NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1 -p 3000",
+    "stub": "node scripts/stub-api.mjs",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:build": "node scripts/check-bundle.mjs",
+    "test:dev": "node scripts/check-dev.mjs",
+    "tokens": "node scripts/tokens.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:dev && pnpm test:build"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "jsdom": "31.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": []
+  }
+}

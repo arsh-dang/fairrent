@@ -1,6 +1,6 @@
 # 20. Model text: allowlist by removal
 Date: 2026-12-22
-Status: Accepted (decision K34, user)
+Status: Accepted (decision K34, user; K35 confirms removing `@` and decoding entities first)
 
 ## Context
 Reports are markdown and part of each one is written by a model. Pattern-based stripping of links and HTML was bypassed by nested brackets (`[[x]](//host)`), and a second pass after approval could delete code-written caveats across lines.

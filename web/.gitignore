@@ -1,0 +1,7 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+# agent instruction files a dependency might write
+AGENTS.md
+CLAUDE.md

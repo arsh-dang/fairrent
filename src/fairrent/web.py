@@ -30,7 +30,6 @@ def run_web(
     *,
     port: int,
     api_port: int,
-    dev: bool = False,
     root: Path = Path(),
     execute: Callable[[list[str], dict[str, str], Path], int] = _replace_process,
     say: Callable[[str], None] = print,
@@ -52,7 +51,8 @@ def run_web(
         "FAIRRENT_WEB_PORT": str(port),
         "NEXT_TELEMETRY_DISABLED": "1",
     }
-    argv = [str(binary.resolve()), "dev" if dev else "start", "-H", HOST, "-p", str(port)]
+    # never "dev": that server answers some paths before the frontend's Host check (ADR-0019)
+    argv = [str(binary.resolve()), "start", "-H", HOST, "-p", str(port)]
     say(f"starting the frontend on http://{HOST}:{port} (the API must be on port {api_port})")
     try:
         return execute(argv, child, folder)

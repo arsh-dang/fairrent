@@ -1,0 +1,97 @@
+// The only code that holds the API token. It forwards the four API routes to the local API, adds
+// the bearer header, and passes nothing else through in either direction (ADR-0019).
+import "server-only";
+
+import { allowedHost, sameOrigin } from "@/lib/guard";
+
+const MAX_BODY_BYTES = 4096;
+const TIMEOUT_MS = 30_000;
+const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SENT = ["content-type", "idempotency-key"];
+const RETURNED = ["content-type", "retry-after"];
+const ANSWERS = ["application/json", "text/event-stream"];
+
+function refuse(status: number, code: string): Response {
+  // the code and nothing else: no path, header, body or cause (ADR-0019)
+  // eslint-disable-next-line no-console
+  console.warn(`proxy: ${status} ${code}`);
+  return Response.json({ error: { code } }, { status, headers: { "cache-control": "no-store" } });
+}
+
+/** The body, or null when it is larger than the API accepts. Stops reading at the limit. */
+async function smallBody(request: Request): Promise<Uint8Array<ArrayBuffer> | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY_BYTES) return null;
+    chunks.push(chunk);
+  }
+  const whole = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    whole.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return whole;
+}
+
+export async function forward(
+  request: Request,
+  route: { id?: string; action?: "decision" | "events" },
+): Promise<Response> {
+  if (!allowedHost(request.headers.get("host"))) return refuse(400, "BAD_HOST");
+  if (!sameOrigin(request)) return refuse(403, "BAD_ORIGIN");
+  if (route.id !== undefined && !RUN_ID.test(route.id)) return refuse(404, "NOT_FOUND");
+
+  const token = process.env.FAIRRENT_API_TOKEN;
+  const port = Number(process.env.FAIRRENT_API_PORT);
+  // the development server holds no token (it talks to the stub API); any other must have one
+  const dev = process.env.NODE_ENV === "development";
+  if (dev ? token : !token) return refuse(503, "API_DOWN");
+  if (!Number.isInteger(port) || port <= 0) return refuse(503, "API_DOWN");
+
+  const headers = new Headers(token ? { authorization: `Bearer ${token}` } : {});
+  let body: Uint8Array<ArrayBuffer> | undefined;
+  if (request.method === "POST") {
+    if (!request.headers.get("content-type")?.startsWith("application/json")) {
+      return refuse(415, "UNSUPPORTED_MEDIA_TYPE");
+    }
+    const read = await smallBody(request);
+    if (read === null) return refuse(413, "TOO_LARGE");
+    body = read;
+    for (const name of SENT) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+  }
+
+  const path = ["/runs", route.id, route.action].filter(Boolean).join("/");
+  // a stream stays open until the browser leaves; anything else also has a time limit
+  const signal =
+    route.action === "events"
+      ? request.signal
+      : AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+  let answer: Response;
+  try {
+    answer = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: request.method,
+      headers,
+      body,
+      signal,
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    return refuse(503, "API_DOWN"); // the cause may quote the request, so it goes nowhere
+  }
+  const kind = answer.headers.get("content-type") ?? "";
+  if (!ANSWERS.some((accepted) => kind.startsWith(accepted))) return refuse(503, "API_DOWN");
+
+  const returned = new Headers({ "cache-control": "no-store" });
+  for (const name of RETURNED) {
+    const value = answer.headers.get(name);
+    if (value) returned.set(name, value);
+  }
+  return new Response(answer.body, { status: answer.status, headers: returned });
+}

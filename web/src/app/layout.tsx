@@ -1,0 +1,34 @@
+import type { Metadata } from "next";
+import localFont from "next/font/local";
+import type { ReactNode } from "react";
+
+import { DemoBanner } from "@/components/DemoBanner";
+
+import "./globals.css";
+
+// served from this app: the build needs no network and the browser calls no font service
+const inter = localFont({
+  src: "./fonts/inter-latin-wght-normal.woff2",
+  variable: "--font-inter",
+  weight: "100 900",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "FairRent",
+  description: "Is this rent fair?",
+};
+
+// each response carries its own script nonce, so no page is built ahead of time
+export const dynamic = "force-dynamic";
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en-AU" className={inter.variable}>
+      <body>
+        <DemoBanner />
+        {children}
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,37 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+import { themeCss } from "../scripts/tokens.mjs";
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const css = read("../src/app/globals.css");
+
+it("shows a 2px ring with a 2px offset on every focused element", () => {
+  const rule = /:focus-visible\s*\{([^}]*)\}/.exec(css)![1]!;
+  expect(rule).toContain("outline: 2px solid var(--color-primary)");
+  expect(rule).toContain("outline-offset: 2px");
+  expect(css).not.toMatch(/outline:\s*(none|0)/);
+});
+
+it("stops motion for people who ask for less", () => {
+  const block = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+  expect(block).toContain("animation: none !important");
+  expect(block).toContain("transition: none !important");
+});
+
+it("takes breakpoints, columns, touch size and fonts from DESIGN.md", () => {
+  const changed = read("../../docs/design/DESIGN.md")
+    .replace("md: 744px", "md: 700px")
+    .replace("report: 720px", "report: 600px")
+    .replace("touch-target: 44px", "touch-target: 40px")
+    .replaceAll('Inter, system-ui, -apple-system, "Segoe UI"', "Inter, serif");
+  const theme = themeCss(changed);
+  for (const line of [
+    "--breakpoint-md: 700px;",
+    "--container-report: 600px;",
+    "--spacing-touch: 40px;",
+    "--font-sans: var(--font-inter), serif",
+  ]) {
+    expect(theme).toContain(line);
+  }
+});

@@ -66,10 +66,18 @@ def test_the_child_gets_only_what_it_needs_and_binds_loopback(tmp_path: Path) ->
     assert TOKEN not in " ".join(argv) + " ".join(said)
 
 
-def test_dev_mode_is_the_same_but_for_the_next_command(tmp_path: Path) -> None:
+def test_the_token_holder_can_never_start_the_development_server(tmp_path: Path) -> None:
+    """Next's dev server answers some paths before our Host check (ADR-0019, K36)."""
+    import inspect
+
+    from fairrent import cli
+
     installed(tmp_path)
-    _, ran, _ = start(tmp_path, ENV, port=4000, api_port=8000, dev=True)
-    assert ran.calls[0][0][1:4] == ["dev", "-H", "127.0.0.1"]
+    _, ran, _ = start(tmp_path, ENV, port=4000, api_port=8000)
+    assert ran.calls[0][0][1] == "start"
+    assert "dev" not in inspect.signature(web.run_web).parameters
+    with pytest.raises(SystemExit):
+        cli.main(["web", "--dev"])
 
 
 def test_the_process_is_replaced_so_stopping_it_stops_the_server(tmp_path: Path) -> None:
@@ -120,8 +128,8 @@ def test_the_command_line_flags_reach_the_launcher(monkeypatch: pytest.MonkeyPat
 
     seen: dict[str, Any] = {}
     monkeypatch.setattr(web, "run_web", lambda env, **kw: seen.update(kw) or 0)
-    assert cli.main(["web", "--port", "3111", "--api-port", "8111", "--dev"]) == 0
-    assert seen == {"port": 3111, "api_port": 8111, "dev": True}
+    assert cli.main(["web", "--port", "3111", "--api-port", "8111"]) == 0
+    assert seen == {"port": 3111, "api_port": 8111}
 
 
 def test_there_is_no_host_option() -> None:

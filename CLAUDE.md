@@ -2,7 +2,7 @@
 
 AI agent: renter gives area, bedrooms, dwelling type, asking weekly rent -> rental data via MCP -> "is this rent fair?" report -> human approval.
 Repo, directory and package are all `fairrent` (renamed from CompSight, K24).
-Stack: Python 3.12, uv, LangGraph, FastAPI, Postgres (psycopg), FastMCP, Langfuse. Next.js later.
+Stack: Python 3.12, uv, LangGraph, FastAPI, Postgres (psycopg), FastMCP, Langfuse. Next.js (App Router, strict TypeScript, pnpm) in web/.
 
 ## Start of every task
 Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs: docs/adr/.
@@ -12,6 +12,7 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 - `uv run pytest -q` tests
 - `uv run ruff format . && uv run ruff check --fix .` format and lint
 - `uv run mypy src` types
+- `pnpm --dir web install` then `pnpm --dir web check` frontend lint, types, tests, token-in-build search; `pnpm --dir web tokens` regenerates the theme from DESIGN.md
 - `uv run fairrent serve` API on 127.0.0.1 only (ADR-0017); never `fastapi dev`, which cannot read the settings
 
 ## Conventions

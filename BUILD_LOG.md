@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Browser tests and screenshots (step 6)
+- Playwright against the real API in replay mode, with replies recorded at start-up because recordings are keyed on the exact prompt. Found a focus-ring bug on the Ask form, leftover Postgres servers, and a token check that could pass having read nothing.
+- Decision: fixes 1-8 approved by the user; CI added to go-public with dependency audits. Overridden: no.
+
 ## 2026-12-22: Review controls (step 5)
 - Built approve, request changes and reject. Security review found that a lost reply could put a newer, unread draft under the same Approve button; controls are now held on any version change the reader did not ask for.
 - Decision: fixes approved by the user; the version-hold fix came from the re-review and was applied before commit. Overridden: no.

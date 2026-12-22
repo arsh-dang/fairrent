@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Landing redesign and brand
+- The user's mark and logo (favicon, 180px icon, top bar, README), a larger hero, "How it works" on a soft band, and a footer whose credit lines a test pins to the report's.
+- Decision: user's specification; a design reference borrowed for principles only and not committed. Overridden: n/a.
+
 ## 2026-12-23: Landing page review
 - Button named "Check rent", "$" and "/week", a form-filling example, "How it works", 32px h1 with a separate 28px report headline, axe checks in the browser tests. The reported missing name and labels did not reproduce. axe did not catch two clipped fields; width checks now do.
 - Decision: user's specification. The coverage-month line waits for a choice on its data path. Overridden: n/a.

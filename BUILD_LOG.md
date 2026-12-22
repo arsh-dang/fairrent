@@ -2,6 +2,11 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Structured request input (K37)
+- `POST /runs` takes the form's values as `request`, with no parse call (ADR-0021), so area text reaches SQL only. Unrecorded replay requests end `NO_RECORDING`. Reviews: security none; spec one stale SPEC line and test gaps, fixed.
+- Decision: advisor recommended option A (same endpoint, graph passes a validated request through); user approved it. Overridden: no.
+- Follow-up: a failed redraft still loses the draft; user chose to leave it until public use (go-public checklist).
+
 ## 2026-12-22: Step 2 review (K36)
 - `fairrent web --dev` let a rebinding website open the Node inspector in the token-holding process (reproduced). `--dev` removed from the token-holding launcher after a DNS-rebinding path to the Node inspector was reproduced. The tokenless dev server also has the inspector disabled, and Next's agent-file writers and MCP endpoint are off. Re-review found two Lows (any page could open a local file in the editor; an inherited `NODE_ENV` skipped the token guard), both reproduced and fixed under the stopping rule.
 - Decision: user's choice, decision-advisor brief skipped by the user. Overridden: no.

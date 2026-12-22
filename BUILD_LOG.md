@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Keep the draft when a redraft fails (ADR-0022)
+- A failed revise threw away a draft the human could have approved. Listed failures now return to review with it; provider quota and rate limits share the limit card. The kept draft let the evals pass a failed redraft, so they now record and fail it.
+- Decision: advisor recommended option C, user chose it. Overridden: no.
+
 ## 2026-12-22: Browser tests and screenshots (step 6)
 - Playwright against the real API in replay mode, with replies recorded at start-up because recordings are keyed on the exact prompt. Found a focus-ring bug on the Ask form, leftover Postgres servers, and a token check that could pass having read nothing.
 - Decision: fixes 1-8 approved by the user; CI added to go-public with dependency audits. Overridden: no.

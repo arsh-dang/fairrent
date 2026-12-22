@@ -3,6 +3,7 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
+- 2026-12-22: REDRAFT FIX COMMITTED (eac0114; [ADR-0022](adr/0022-keep-reviewed-draft-when-redraft-fails.md), AC-106): a listed redraft failure returns to review with the old draft; provider quota and rate limits show the limit card; evals fail a failed redraft. 1597 Python, 161 web, 12 browser tests; gitleaks clean before the last edits. Next: user's live run, `.env.example` check, first CI run.
 - 2026-12-22: FRONTEND COMPLETE (9920ac4; step 6, AC-105): Playwright e2e in replay mode, screenshots in `docs/screenshots/`. 158 web tests, 11 browser tests, 1572 Python. Next: go-public pass (README first).
 - 2026-12-22: REVIEW CONTROLS COMMITTED (630196b; step 5, AC-104): approve / request changes / reject; a newer draft not asked for gets no control until "Review the new draft". 158 web tests, 1564 Python. Step 6 (Playwright e2e, screenshots) next.
 - 2026-12-22: LOCAL API COMMITTED AND PUSHED (20e5ccb; K28-K30, [ADR-0017](adr/0017-local-http-api.md), SPEC 14, AC-86..92): `fairrent serve`, run status `expired`, migrations 007-009. 1438 tests (17 PostGIS skipped), replay evals 25/25. `fairrent_dev` has 007 applied; 009 is required by the new code and 008 by `expired`: run `fairrent migrate` if not already done.
@@ -13,14 +14,13 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 - 2026-12-21: Licences verified by the user. `fairrent fetch` (ADR-0008, SPEC 9.1, AC-36..43) and `fairrent import` + wide-median checks (AC-44..47, Amendment C) BUILT, mutation-checked, four review rounds. Real runs: NSW Nov 2026 fetched clean (24,364 rows, 31 rejected, 142 unknown) and sits in `data/raw/nsw_bonds/`; Victoria got HTTP 403 from the dffh host, so it is a manual source: the Jun 2026 file (`data/inbox/vic_moving_annual/`) was imported in learning mode, then released to `data/raw/` once the user approved the 7 `expected_sheets` (DECISION K3; 1,022 rows, 0 rejected). NSW loader BUILT (SPEC 9.2, AC-48..52, ~560 tests): not yet run against the user's database; real file parses to 23,722 loadable rows (32 bad, 610 unknown). NSW query adapter + MCP tools BUILT (adjacency now comes from the ABS-built tables, K16).
 
 ## Decisions made
+- 2026-12-22 DECISION (user): provider-side rate and quota limits show the neutral limit card like our own (draft still kept). `first-run.md` old section is labelled Dec 22 (local date). One more spec review of the eval gate, then commit all and push.
 - 2026-12-22 DECISION (user; redraft brief): option C, ADR-0022: a redraft that fails for a listed reason (no recording, draft check, model quota, rate limit, unavailable, unreadable budget) returns to review with the old draft; limit breaches and unknown errors still end the run. Spec and security re-review. Then gitleaks.
 - 2026-12-22 DECISION (user): commit and push README + CI (user watches the first run). `first-run.md` keeps its history with the latest report first and the old one labelled.
 - 2026-12-22 DECISION (user): go-public order: README, CI (with `pip-audit` and `pnpm audit`, failing on high severity), redraft advisor brief, final gitleaks scan. The user does a manual live run before going public and reports back. README gets a roadmap: Victoria adapter, Langfuse tracing, paid-model cost accounting, area candidates with postcodes.
 - 2026-12-22 DECISION (user, step 6 review): apply fixes 1-8 test-first, re-run security-reviewer only, commit and push if clean. CI is on the go-public checklist; the 390px decision bar is polish. Then the go-public pass: README, CI, redraft-keeps-draft, gitleaks.
 - 2026-12-22 DECISION (user): a run stopped by the model quota or rate limit shows the neutral limit card, not an error.
-- 2026-12-22 DECISION (user, K38 follow-up): after a page reload a run that failed redrafting shows the generic `NO_RECORDING` wording; no extra storage or API field. Run view `reload()` and `afterRevise` wiring are step 5.
 - 2026-12-22 DECISION K38 (user, [ADR-0019](adr/0019-web-frontend-loopback-proxy.md) Amendment 2): the web client keeps only the run id in `sessionStorage` (exception to "no storage"), so a reload does not lose a run; no renter text.
-- 2026-12-22 DECISION (user, K37 follow-up): a failed redraft keeps losing the draft for now (SPEC AC-101); UI says "This demo can't redraft that note. Try running live." Keeping the draft is on the go-public checklist, advisor brief then.
 - 2026-12-22 DECISION K37 (user; structured-input brief, option A approved): [ADR-0021](adr/0021-structured-request-input.md): `POST /runs` takes `message` or `request`; no parse call for the form. Ambiguous area: ask for a postcode. Every run that starts counts towards the hourly limit (out of coverage too); a 422 does not. New `NO_RECORDING` code for unrecorded replay requests.
 - 2026-12-22 DECISION K36 (user; step 2 review, advisor brief skipped by the user): fix all 12. `--dev` removed from the token-holding launcher; UI work uses plain `next dev` with no token against a stub API; `AGENTS.md` gitignored and Next's MCP endpoint off. Then the structured-input advisor brief, before step 3.
 - 2026-12-22 DECISION K35 (user): keep `@` removed from model text and HTML entities decoded first ([ADR-0020](adr/0020-model-text-allowlist-by-removal.md)). Go for step 2, the `/web` scaffold.
@@ -95,7 +95,6 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - 2026-12-20: [ADR-0002](adr/0002-memory-and-decision-workflow.md), [ADR-0001](adr/0001-record-architecture-decisions.md): workflow and ADR format.
 
 ## Go-public checklist
-- Keep the draft when a redraft fails: return to review with the old draft plus a clear message (agent graph change; advisor brief first).
 - CI: a GitHub Actions workflow running ruff, mypy, Python tests, replay evals, recordings scan, web lint/types/tests and Playwright e2e, with no API keys or secrets; actions pinned by SHA; `permissions: contents: read`; PostGIS as a service container, or skip those tests with a clear note; status badge in README.
 - CI also runs `pip-audit` and `pnpm audit`, failing on high severity.
 - README pass (with the roadmap) comes first; final gitleaks scan last.
@@ -117,7 +116,8 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Deferred (security review, low): add `defusedxml` so openpyxl uses it (expat already limits entity expansion); stream loader inserts if a month ever exceeds ~250k rows (MAX_ROWS refuses beyond that).
 
 ## Next steps
-- NEXT: go-public pass, in order: README (roadmap), CI, redraft advisor brief, gitleaks. See Go-public checklist.
+- NEXT: user's manual live run (its full report goes to the top of `first-run.md`), user states what `.env.example` holds, check CI, then public. See Go-public checklist.
+- Found 2026-12-22 (predates, High): a quota stop inside an eval run is recorded `fail` and `complete`, not `incomplete` (AC-32): the graph swallows the errors `run_evals.py` catches. Also SPEC 8 says 60 s backoff, SPEC 12 and code say 30 s.
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.
 4. Later: runtime `db.py` pool, tracing.

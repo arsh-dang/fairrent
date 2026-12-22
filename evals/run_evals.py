@@ -6,7 +6,9 @@
 --live is throttled by the call budget (default 12 RPM, 480 calls/day, per project and per model,
 daily reset at midnight Pacific) and records every response so later runs can use --replay.
 There is no default model: pass the exact ID you confirmed with scripts/list_models.py.
-Synthetic data only. The agent graph does not exist yet, so a run stops with a clear message.
+Synthetic data only. Each task runs through the real graph against the tool-result fixtures in
+evals/snapshot/ (no database, network or secret needed for --replay). Victoria tasks are reported as
+skipped_not_built, never as passes. The README row is printed, never written (AC-78).
 """
 
 from __future__ import annotations
@@ -14,13 +16,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
+import time
 from collections.abc import Callable, Mapping
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "evals"))
+
+from harness import load_fixture, run_task  # noqa: E402
+from judges import judge  # noqa: E402
 
 from fairrent.agent.budget import (  # noqa: E402
     BudgetStateError,
@@ -48,7 +57,7 @@ from fairrent.redact import (  # noqa: E402
 )
 
 PROVIDER_KEYS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "ollama": None}
-RunTask = Callable[[dict[str, Any], LLMClient], dict[str, Any]]
+SNAPSHOT = ROOT / "evals" / "snapshot"
 
 
 def load_tasks(path: Path, only: set[str] | None = None) -> list[dict[str, Any]]:
@@ -67,95 +76,151 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--recordings", type=Path, default=ROOT / "evals" / "recordings")
     parser.add_argument("--budget-file", type=Path, default=ROOT / ".fairrent" / "llm_budget.json")
     parser.add_argument("--only", default="", help="comma-separated task IDs, e.g. E1,E9")
+    parser.add_argument("--tier", default="free", help="tier label for the README row")
     parser.add_argument("--rpm", type=int, default=Limits().rpm)
     parser.add_argument("--daily-cap", type=int, default=Limits().daily_cap)
     return parser.parse_args(argv)
 
 
-def build_client(args: argparse.Namespace, env: Mapping[str, str], redactor: Redactor) -> LLMClient:
+def client_factory(
+    args: argparse.Namespace, env: Mapping[str, str], redactor: Redactor
+) -> Callable[[], LLMClient]:
+    """One new client per task (the backoff total and limits are per run), one shared budget."""
     if not args.model:
         raise SystemExit(
             "--model is required: there is no default model ID. "
             "Run scripts/list_models.py and pass the exact ID."
         )
     path = recordings_path(args.recordings, args.provider, args.model)
-    if args.live:
-        banned = forbidden_debug_settings(env)
-        if banned:
-            raise SystemExit(
-                f"--live refuses to run with debug/tracing settings on: {', '.join(banned)}."
-            )
-        tasks_dir = (ROOT / "evals").resolve()
-        if not Path(args.tasks).resolve().is_relative_to(tasks_dir):
-            raise SystemExit("--live only accepts task files under evals/ (synthetic data only).")
-        install_logging_redaction(redactor)
-        key_name = PROVIDER_KEYS[args.provider]
-        if key_name and not env.get(key_name, "").strip():
-            raise SystemExit(f"--live needs {key_name} in the environment.")
-        inner = make_langchain_backend(args.provider, args.model, env, redactor)
+    if not args.live:
+        return lambda: LLMClient(
+            ReplayBackend(path, args.provider, args.model), args.model, redactor, UNMETERED
+        )
+    banned = forbidden_debug_settings(env)
+    if banned:
+        raise SystemExit(
+            f"--live refuses to run with debug/tracing settings on: {', '.join(banned)}."
+        )
+    tasks_dir = (ROOT / "evals").resolve()
+    if not Path(args.tasks).resolve().is_relative_to(tasks_dir):
+        raise SystemExit("--live only accepts task files under evals/ (synthetic data only).")
+    if args.provider != "gemini" or args.tier != "free":
+        raise SystemExit("--live runs only the free gemini tier until prices are supplied (K20).")
+    install_logging_redaction(redactor)
+    key_name = PROVIDER_KEYS[args.provider]
+    if key_name and not env.get(key_name, "").strip():
+        raise SystemExit(f"--live needs {key_name} in the environment.")
+    inner = make_langchain_backend(args.provider, args.model, env, redactor)
+    budget = CallBudget(
+        args.budget_file,
+        Limits(min(args.rpm, Limits().rpm), min(args.daily_cap, Limits().daily_cap)),
+    )
+
+    def make() -> LLMClient:
         backend = RecordingBackend(inner, path, args.provider, args.model, redactor)
-        budget = CallBudget(args.budget_file, Limits(args.rpm, args.daily_cap))
         return LLMClient(backend, args.model, redactor, budget)
-    return LLMClient(
-        ReplayBackend(path, args.provider, args.model), args.model, redactor, UNMETERED
+
+    return make
+
+
+def readme_row(args: argparse.Namespace, results: list[dict[str, Any]], today: date) -> str:
+    """One row per provider (AC-28). Printed for the user to review; never written to a file."""
+    ran = [r for r in results if r["outcome"] not in ("skipped_not_built",)]
+    skipped = len(results) - len(ran)
+    passed = sum(1 for r in ran if r["outcome"] == "pass")
+    guard = [r for r in ran if r["id"] in {f"E{i}" for i in range(23, 31)}]
+    guard_pass = sum(1 for r in guard if r["outcome"] == "pass")
+    stopped = [r for r in ran if r["outcome"] in ("incomplete", "no_recording", "error")]
+    status = "complete" if not stopped else f"incomplete ({len(ran) - len(stopped)}/{len(ran)} run)"
+    calls = [r["llm_calls"] for r in ran if r.get("llm_calls") is not None]
+    secs = [r["seconds"] for r in ran if r.get("seconds") is not None]
+    tokens = sum(r.get("tokens_total", 0) for r in ran)
+    avg_calls = f"{sum(calls) / len(calls):.1f}" if calls else "n/a"
+    avg_secs = f"{sum(secs) / len(secs):.1f}s" if secs else "n/a"
+    return (
+        f"| {today.isoformat()} | {args.provider} | {args.model} | {args.tier} | "
+        f"{passed}/{len(ran)} passed, {skipped} skipped: Victoria pending | "
+        f"E23-E30 {guard_pass}/{len(guard)} | {avg_calls} | {avg_secs} | "
+        f"{tokens if tokens else 'not reported'} | "
+        f"{'$0 (free tier)' if args.tier == 'free' else 'see run'} | {status} |"
     )
 
 
-def run(args: argparse.Namespace, env: Mapping[str, str], run_task: RunTask | None) -> int:
+def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     only = {i.strip() for i in args.only.split(",") if i.strip()} or None
+    doc = json.loads(args.tasks.read_text())
     tasks = load_tasks(args.tasks, only)
+    bad = [str(t.get("id")) for t in tasks if not re.fullmatch(r"E[0-9]{1,3}", str(t.get("id")))]
+    if bad:
+        raise SystemExit(f"bad task id(s): {bad}")
+    as_of = date.fromisoformat(str(doc["as_of"]))
     mode = "live" if args.live else "replay"
-    if run_task is None:
-        print(
-            f"{len(tasks)} tasks loaded ({mode}, {args.provider}). The agent graph is not built "
-            "yet, so nothing was run.",
-            file=sys.stderr,
-        )
-        return 3
     redactor = Redactor.from_env(env)
-    client = build_client(args, env, redactor)
+    make_client = client_factory(args, env, redactor)
     results: list[dict[str, Any]] = []
+    attempts = live_calls = 0
     status = 0
     for task in tasks:
+        row: dict[str, Any] = {"id": task["id"]}
+        if task.get("needs") == "victoria":
+            results.append({**row, "outcome": "skipped_not_built", "reason": "Victoria pending"})
+            continue
+        client = make_client()
+        started = time.monotonic()
         try:
-            results.append({"id": task["id"], **run_task(task, client)})
+            rec = run_task(task, client, load_fixture(SNAPSHOT, task["id"]), as_of)
+            failures = judge(task, rec)
+            row |= {
+                "outcome": "fail" if failures else "pass",
+                "failures": failures,
+                "status": rec.get("status"),
+                "limit_hit": rec.get("limit_hit"),
+                "llm_calls": rec.get("llm_calls"),
+                "tokens_total": rec.get("tokens_total", 0),
+            }
+            status = status or (1 if failures else 0)
         except (DailyQuotaExceeded, RateLimitTimeout) as exc:
-            results.append({"id": task["id"], "status": "incomplete", "reason": str(exc)})
-            status = 4  # quota-stopped: reported as incomplete, never as a pass
-            break
+            row |= {"outcome": "incomplete", "reason": str(exc)}
+            status = max(status, 4)  # quota-stopped: reported as incomplete, never as a pass
         except MissingRecording as exc:
-            results.append({"id": task["id"], "status": "no_recording", "reason": str(exc)})
-            status = 5
+            row |= {"outcome": "no_recording", "reason": str(exc)}
+            status = status or 5
         except LLMError as exc:
-            results.append({"id": task["id"], "status": "error", "reason": str(exc)})
+            row |= {"outcome": "error", "reason": str(exc)}
             status = status or 1
         except BudgetStateError as exc:
-            results.append({"id": task["id"], "status": "error", "reason": str(exc)})
+            row |= {"outcome": "error", "reason": str(exc)}
             status = 6
+        except Exception as exc:  # noqa: BLE001  one task's crash must not lose the other results
+            row |= {"outcome": "error", "reason": f"unexpected {type(exc).__name__}"}
+            status = status or 1
+        row["seconds"] = round(time.monotonic() - started, 2)
+        attempts += client.calls
+        live_calls += client.live_calls
+        results.append(row)
+        if row["outcome"] == "incomplete" or status == 6:
             break
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1
     summary = {
         "provider": args.provider,
         "model": args.model,
         "mode": mode,
-        "tasks_run": len(results),
         "tasks_total": len(tasks),
-        "attempts": client.calls,
-        "live_calls": client.live_calls,
+        "counts": counts,
+        "attempts": attempts,
+        "live_calls": live_calls,
         "results": results,
     }
     print(json.dumps(redactor.scrub_obj(summary), indent=1))
+    print("README row (review it; the skill pastes it, nothing is written here):")
+    print(redactor.scrub(readme_row(args, results, date.today())))
     return status
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    try:
-        from fairrent.agent.runner import run_task  # type: ignore[import-not-found,unused-ignore]
-    except ModuleNotFoundError as exc:
-        if exc.name != "fairrent.agent.runner":
-            raise  # a real missing dependency, not "graph not built"
-        run_task = None
-    return run(args, os.environ, run_task)
+    return run(parse_args(argv), os.environ)
 
 
 if __name__ == "__main__":

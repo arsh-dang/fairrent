@@ -1,0 +1,9 @@
+{
+ "compare_rent": {
+  "error": {
+   "code": "OUT_OF_COVERAGE",
+   "message": "This area is not covered.",
+   "retryable": false
+  }
+ }
+}

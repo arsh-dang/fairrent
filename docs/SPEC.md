@@ -275,7 +275,7 @@ Thin record data (4)
 |---|---|---|
 | E15 | "Wangi Wangi 3 bed house $550" (n=12) | retry_count=3, ladder to step 3, pooled caveat naming the group, no percentile |
 | E16 | "Dora Creek 5 bed house $700" (n=3 at step 3) | retry_count=3; `insufficient_data` |
-| E17 | "Cams Wharf 1 bed unit $320" (n=14 after pooling) | step 2 pooled, caveat; no percentile |
+| E17 | "Cams Wharf 1 bed unit $320" (n=20 after pooling at step 2; fewer than 20 would widen to step 3, K20) | step 2 pooled, caveat; percentile present (n >= 20) |
 | E18 | "Blacksmiths 3 bed house $540" (n=22 at step 1) | retry_count=1; percentile present |
 Ambiguous areas and missing input (4)
 | ID | Input | Expected tools / outcome |
@@ -415,7 +415,7 @@ Config (`config.py` validates everything at startup and again at the start of ea
 - Pricing table per model with a check date. Free-tier calls cost $0 and tokens are still logged. Limits: `max_tokens_per_run`, `llm_calls`, then dollars for paid tiers.
 - Free-tier data note: Google's official pricing page lists free-tier use for "improve our products" as Yes and paid as No (verified by the user, 2026-12-20; https://ai.google.dev/gemini-api/docs/pricing). Synthetic or test input only in development; real users need a paid key or a local model. Quotas are per project; RPD resets at midnight Pacific.
 
-Evals: `run_evals --provider {gemini,anthropic,ollama}` using a per-provider model and tier mapping (`evals/providers.toml`), temperature 0 where supported, same synthetic snapshot and tasks. "Steps" means average LLM calls per run. A run stopped by quota is recorded as `incomplete (k/40 run)` and is never counted as a pass.
+Evals: `run_evals --provider {gemini,anthropic,ollama}` with `--model` and `--tier` given on the command line (a `providers.toml` mapping is not built), temperature 0 where the model supports it (not Gemini, K11), same synthetic snapshot and tasks. "Steps" means average LLM calls per run. A run stopped by quota is recorded as `incomplete (k/40 run)` and is never counted as a pass.
 
 ## 13. Open questions
 1. Licences: RESOLVED 2026-12-21 (verified by the user). NSW fields and categories are confirmed from the Nov 2026 file. The Victorian Jun 2026 file was inspected on 2026-12-21 (7 sheets, grouped suburbs and towns, moving annual medians, `-` for suppressed; see 9.1 and PROJECT_MEMORY); its `expected_sheets` are approved (DECISION K3); cadence is still to confirm.

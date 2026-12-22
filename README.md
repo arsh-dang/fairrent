@@ -48,7 +48,7 @@ The model calls made by `fairrent ask --live` are recorded in `evals/recordings/
 
 1. `uv sync` then `uv run pytest -q`: the whole test suite replays scripted models and needs no key. Tests that need Postgres use a throwaway local cluster and skip if `initdb` is missing.
 2. `fairrent ask` in replay: set `MODEL_PROVIDER=gemini`, `MODEL_NAME=gemini-3.5-flash-lite` (the model the recordings were made with; a different name finds no recording) and any placeholder of 24 or more characters for `GEMINI_API_KEY` (it is never sent in replay). Then `uv run fairrent ask "write me a poem" --synthetic` replays the committed recording and is rejected. The recorded rent report depends on the exact rows in the database (the prompt carries the facts), so the full `2-bed unit in postcode 2300` replay only matches a database loaded with the same NSW monthly file; against other data you get a clear "no recording" message, never a model call.
-3. `evals/run_evals.py` (replay by default) is not wired to the agent graph yet.
+3. `uv run python evals/run_evals.py --provider gemini --model gemini-3.5-flash-lite` replays the evals through the real graph against synthetic fixtures (no database, network or key). Tasks with no recording report `no_recording`; the 15 Victoria tasks report `skipped_not_built`.
 
 ## LLM provider and data note (read before using real input)
 

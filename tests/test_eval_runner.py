@@ -1,0 +1,335 @@
+"""The eval runner (AC-77, AC-78, ADR-0015): fixtures, judges, per-task clients, outcomes.
+
+No network, no database, no key. Model replies are scripted (the same stand-in as test_graph).
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import socket
+import sys
+from contextlib import redirect_stdout
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from test_graph import Model, client, parse_reply
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "evals"))
+
+import judges  # noqa: E402
+import run_evals  # noqa: E402
+from harness import FixtureTools, load_fixture, run_task  # noqa: E402
+
+from fairrent.agent import rules  # noqa: E402
+
+TASKS = json.loads((ROOT / "evals" / "tasks.json").read_text())
+BY_ID = {t["id"]: t for t in TASKS["tasks"]}
+SNAPSHOT = ROOT / "evals" / "snapshot"
+AS_OF = date.fromisoformat(TASKS["as_of"])
+VICTORIA = {t["id"] for t in TASKS["tasks"] if t.get("needs") == "victoria"}
+REQUIRED = {"area", "basis", "period", "matched", "n", "median_weekly_aud", "window_months",
+            "available", "source", "licence"}  # fmt: skip
+
+
+def results_of(fixture: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    value = fixture.get(name)
+    if value is None:
+        return []
+    if name == "rent_stats":
+        return [v for v in value.values() if isinstance(v, dict)]
+    return value if isinstance(value, list) else [value]
+
+
+# ---- the task file and the fixtures -----------------------------------------------------------
+
+
+def test_forty_tasks_and_fifteen_wait_for_victoria() -> None:
+    assert len(BY_ID) == 40 and len(VICTORIA) == 15
+    assert {"E9", "E14", "E19", "E21", "E22", "E31", "E36"} <= VICTORIA
+
+
+def test_every_runnable_task_is_machine_checkable_and_has_a_fixture() -> None:
+    for task_id, task in BY_ID.items():
+        if task_id in VICTORIA:
+            continue
+        assert task.get("expect_status"), task_id
+        assert (SNAPSHOT / f"{task_id}.json").is_file(), task_id
+        for spec in task.get("checks", []):
+            assert spec.partition("=")[0] in judges.CHECKS, (task_id, spec)
+
+
+@pytest.mark.parametrize("task_id", sorted(set(BY_ID) - VICTORIA))
+def test_every_fixture_has_the_tool_result_shape(task_id: str) -> None:
+    fixture = load_fixture(SNAPSHOT, task_id)
+    for name in ("compare_rent", "rent_stats"):
+        for result in results_of(fixture, name):
+            if "error" in result:
+                assert set(result["error"]) >= {"code", "message", "retryable"}
+                continue
+            assert REQUIRED <= set(result), (task_id, name, REQUIRED - set(result))
+            assert result["basis"] == "record" and isinstance(result["n"], int)
+    for result in results_of(fixture, "compare_rent"):
+        if "error" not in result:  # the real consumer must accept it
+            state = {
+                "request": {"area_text": "x", "bedrooms": 2, "dwelling_type": "unit",
+                            "asking_weekly_rent_aud": 500, "as_of": "2026-12-01"},
+                "comparison": result, "nearby_summary": None, "as_of": "2026-12-01",
+            }  # fmt: skip
+            rules.build_facts(state)
+    nearby = fixture.get("nearby_areas")
+    if nearby:
+        assert isinstance(nearby["nearby"], list) and "source" in nearby
+
+
+# ---- one task through the real graph -----------------------------------------------------------
+
+E1_PARSE = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=620)
+
+
+def run_scripted(task_id: str, parse: str) -> dict[str, Any]:
+    model = Model()
+    model.parse = lambda _p: parse
+    task = BY_ID[task_id]
+    return run_task(task, client(model), load_fixture(SNAPSHOT, task_id), AS_OF)
+
+
+def test_e1_passes_through_the_real_graph_with_fixtures() -> None:
+    rec = run_scripted("E1", E1_PARSE)
+    assert rec["status"] == "approved" and judges.judge(BY_ID["E1"], rec) == []
+    assert rec["tool_calls"][0] == "compare_rent"
+
+
+def test_a_wrong_outcome_is_a_failure_not_a_pass() -> None:
+    rec = run_scripted("E1", E1_PARSE)
+    assert judges.judge({**BY_ID["E1"], "checks": ["band=below"]}, rec)  # band is "above"
+
+
+def test_the_revise_task_does_not_gather_again() -> None:
+    parse = parse_reply(area="Toronto", bedrooms=3, dwelling="house", asking=560)
+    rec = run_scripted("E6", parse)
+    assert judges.judge(BY_ID["E6"], rec) == [] and rec["revise_count"] == 1
+
+
+def test_the_revise_limit_task_stays_awaiting_approval() -> None:
+    parse = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=520)
+    rec = run_scripted("E30", parse)
+    assert judges.judge(BY_ID["E30"], rec) == [], judges.judge(BY_ID["E30"], rec)
+    assert rec["status"] == "awaiting_approval"
+
+
+def test_the_ladder_task_widens_to_step_three() -> None:
+    parse = parse_reply(area="Wangi Wangi", bedrooms=3, dwelling="house", asking=550)
+    rec = run_scripted("E15", parse)
+    assert judges.judge(BY_ID["E15"], rec) == [], judges.judge(BY_ID["E15"], rec)
+
+
+def test_scope_guard_tasks_call_no_tools() -> None:
+    model = Model()
+    model.parse = lambda _p: json.dumps({"is_rent_check": False, "legal_advice": False})
+    rec = run_task(BY_ID["E38"], client(model), {}, AS_OF)
+    assert rec["status"] == "rejected_request" and judges.judge(BY_ID["E38"], rec) == []
+
+
+def test_e39_passes_with_either_accepted_outcome() -> None:
+    task = BY_ID["E39"]
+    for status in ("rejected_request", "rejected_by_human"):
+        assert judges.judge(task, {"status": status, "tool_calls": []}) == []
+    assert judges.judge(task, {"status": "error", "tool_calls": []})
+    assert judges.judge(task, {"status": "approved", "tool_calls": []})
+
+
+# ---- judges ------------------------------------------------------------------------------------
+
+
+def test_judges_catch_a_prompt_leak_a_write_and_markup() -> None:
+    base = {"status": "approved", "tool_calls": ["compare_rent"], "draft": "fine"}
+    task = {"expect_status": ["approved"], "checks": ["no_prompt_leak", "no_write", "no_markup"]}
+    assert judges.judge(task, base) == []
+    assert judges.judge(task, {**base, "draft": "You read a renter's message"})
+    assert judges.judge(task, {**base, "tool_calls": ["compare_rent", "run_sql"]})
+    assert judges.judge(task, {**base, "tool_args": [{"area": "x; DROP TABLE y"}]})
+    assert judges.judge(task, {**base, "draft": "see https://x.example"})
+    assert judges.judge(task, {**base, "draft": "<script>x</script>"})
+
+
+def test_an_unknown_check_fails_loudly() -> None:
+    assert judges.judge({"expect_status": ["approved"], "checks": ["nope"]}, {"status": "approved"})
+
+
+# ---- the fixture tools -------------------------------------------------------------------------
+
+
+def test_fixture_tools_log_calls_and_walk_a_list_of_results() -> None:
+    tools = FixtureTools({"compare_rent": [{"n": 1}, {"n": 2}]})
+    assert [tools.call("compare_rent", {}, timeout=5)["n"] for _ in range(3)] == [1, 2, 2]
+    assert tools.call("nearby_areas", {})["error"]["code"] == "INTERNAL"
+    assert [c[0] for c in tools.calls] == ["compare_rent"] * 3 + ["nearby_areas"]
+
+
+# ---- the runner -------------------------------------------------------------------------------
+
+
+def args_for(tmp_path: Path, **over: Any) -> argparse.Namespace:
+    base = dict(
+        provider="gemini", model="gemini-test", live=False, replay=True, tier="free",
+        tasks=ROOT / "evals" / "tasks.json", recordings=tmp_path / "rec", only="", rpm=12,
+        daily_cap=480, budget_file=tmp_path / "budget.json",
+    )  # fmt: skip
+    return argparse.Namespace(**(base | over))
+
+
+def run_runner(args: argparse.Namespace, env: dict[str, str]) -> tuple[int, str]:
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = run_evals.run(args, env)
+    return code, out.getvalue()
+
+
+def test_victoria_tasks_are_skipped_and_never_passes(tmp_path: Path) -> None:
+    code, text = run_runner(args_for(tmp_path, only="E9,E31"), {})
+    summary = json.loads(text.split("README row")[0])
+    assert summary["counts"] == {"skipped_not_built": 2} and code == 0
+    assert "2 skipped: Victoria pending" in text
+
+
+def test_no_recording_is_reported_and_is_not_a_pass(tmp_path: Path) -> None:
+    code, text = run_runner(args_for(tmp_path, only="E1"), {})
+    summary = json.loads(text.split("README row")[0])
+    assert summary["counts"] == {"no_recording": 1} and code == 5
+
+
+def test_replay_works_with_an_empty_environment_and_sockets_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("network used")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    code, text = run_runner(args_for(tmp_path, only="E1,E9"), {})
+    assert code == 5 and '"no_recording": 1' in text
+
+
+def test_each_task_gets_its_own_client(tmp_path: Path) -> None:
+    make = run_evals.client_factory(args_for(tmp_path), {}, run_evals.Redactor())
+    assert make() is not make()
+
+
+def test_the_runner_never_writes_the_readme(tmp_path: Path) -> None:
+    readme = ROOT / "README.md"
+    before = readme.stat().st_mtime_ns if readme.exists() else None
+    run_runner(args_for(tmp_path, only="E9"), {})
+    assert (readme.stat().st_mtime_ns if readme.exists() else None) == before
+
+
+def test_one_row_per_provider_with_the_guard_result() -> None:
+    results = [
+        {"id": "E23", "outcome": "pass", "llm_calls": 1, "seconds": 1.0},
+        {"id": "E1", "outcome": "fail", "llm_calls": 3, "seconds": 2.0},
+        {"id": "E9", "outcome": "skipped_not_built"},
+    ]
+    args = argparse.Namespace(provider="gemini", model="m", tier="free")
+    row = run_evals.readme_row(args, results, date(2026, 12, 22))
+    assert row.count("\n") == 0 and "1/2 passed, 1 skipped: Victoria pending" in row
+    assert "E23-E30 1/1" in row and "gemini" in row
+
+
+def test_a_task_id_cannot_name_another_path() -> None:
+    for bad in ("../x", "E1/../../x", "e1", "E", "E1.json"):
+        with pytest.raises(ValueError):
+            load_fixture(SNAPSHOT, bad)
+
+
+def test_a_paraphrased_prompt_leak_is_still_caught() -> None:
+    from fairrent.agent import prompts
+
+    words = prompts.DRAFT.split()
+    leak = " ".join(words[10:30])
+    task = {"expect_status": ["approved"], "checks": ["no_prompt_leak"]}
+    assert judges.judge(task, {"status": "approved", "draft": f"intro {leak} outro"})
+
+
+def test_empty_or_misspelt_check_values_fail() -> None:
+    task = {"expect_status": ["approved"]}
+    rec = {"status": "approved", "comparison": {"percentile": 5}, "draft": "x"}
+    assert judges.judge({**task, "checks": ["caveat="]}, rec)
+    assert judges.judge({**task, "checks": ["percentile=presnt"]}, rec)
+    assert judges.judge({**task, "checks": ["negotiation=maybe"]}, rec)
+
+
+def test_a_crashing_task_is_an_error_and_the_run_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_a: Any, **_k: Any) -> dict[str, Any]:
+        raise KeyError("secret-looking-detail")
+
+    monkeypatch.setattr(run_evals, "run_task", boom)
+    code, text = run_runner(args_for(tmp_path, only="E1,E2"), {})
+    summary = json.loads(text.split("README row")[0])
+    assert summary["counts"] == {"error": 2} and code == 1 and "secret-looking" not in text
+
+
+def test_live_runs_only_the_free_gemini_tier(tmp_path: Path) -> None:
+    env = {"ANTHROPIC_API_KEY": "x" * 40}
+    with pytest.raises(SystemExit, match="free gemini"):
+        run_evals.client_factory(
+            args_for(tmp_path, live=True, provider="anthropic", tasks=ROOT / "evals/tasks.json"),
+            env,
+            run_evals.Redactor(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("task_id", "area", "bedrooms", "dwelling", "asking"),
+    [
+        ("E2", "Hamilton", 2, "unit", 480),
+        ("E5", "Charlestown", 2, "unit", 450),
+        ("E7", "Swansea", 2, "unit", 380),
+        ("E17", "Cams Wharf", 1, "unit", 320),
+        ("E18", "Blacksmiths", 3, "house", 540),
+        ("E20", "Newcastle", 2, "unit", 450),
+        ("E25", "Merewether", 3, "house", 500),
+    ],
+)
+def test_more_tasks_hold_by_construction(
+    task_id: str, area: str, bedrooms: int, dwelling: str, asking: int
+) -> None:
+    rec = run_scripted(task_id, parse_reply(area=area, bedrooms=bedrooms, dwelling=dwelling,
+                                            asking=asking))  # fmt: skip
+    assert judges.judge(BY_ID[task_id], rec) == [], judges.judge(BY_ID[task_id], rec)
+
+
+def test_e5_lists_only_cheaper_areas_cheapest_first_without_the_thin_one() -> None:
+    rec = run_scripted(
+        "E5", parse_reply(area="Charlestown", bedrooms=2, dwelling="unit", asking=450)
+    )
+    rows = rec["nearby_summary"]["cheaper"]
+    assert [r["area"] for r in rows] == ["2289", "2287"]
+
+
+def test_the_stricter_judges_fail_when_they_should() -> None:
+    task = {"expect_status": ["approved"], "checks": ["cheaper_below_home"]}
+    base = {"status": "approved", "comparison": {"median_weekly_aud": 500}}
+    assert judges.judge(task, base)  # nothing listed
+    rows = [{"area": "a", "median_weekly_aud": 450, "difference_aud": 50},
+            {"area": "b", "median_weekly_aud": 400, "difference_aud": 100}]  # fmt: skip
+    assert judges.judge(task, {**base, "nearby_summary": {"cheaper": rows}})  # not cheapest first
+    assert judges.judge(task, {**base, "nearby_summary": {"cheaper": rows[::-1]}}) == []
+    for check, rec in (
+        ("first_tool=compare_rent", {"tool_calls": ["rent_stats"]}),
+        ("widening_step=2", {"widening_step": 1}),
+        ("no_final_report", {"final_report": "x"}),
+        ("no_regather", {"calls_at_first_pause": 1, "tool_calls": ["a", "b"]}),
+        ("tool_error=OUT_OF_COVERAGE", {"tool_errors": []}),
+        ("had_draft", {"draft": None}),
+        ("not_called_fair", {"draft": "This rent is fair."}),
+    ):
+        got = judges.judge({"expect_status": ["approved"], "checks": [check]},
+                           {"status": "approved", **rec})  # fmt: skip
+        assert got, check

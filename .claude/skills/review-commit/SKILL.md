@@ -11,6 +11,7 @@ Use this instead of committing by hand. Never skip a step, never commit with ope
    - `uv run mypy src`
    - `uv run pytest -q` (exit 5, no tests collected, counts as a failure)
    - recordings scan: `uv run pytest -q tests/test_recordings_clean.py` (also part of the run above; fail if any recording holds a key, token, signature, URL, email, path or unexpected free text)
+2b. Run the replay evals: `uv run python evals/run_evals.py --provider gemini --model <ID>`. Block on a regression (a task that passed before and does not now). If the commit changes a prompt, schema, model or the data facts in a prompt, list the tasks reporting `no_recording` as stale and require a `--live` re-record (the user runs it) before committing. Evals are not part of pytest.
 3. Run the reviewers (agents, in parallel, each told which files changed):
    - spec-reviewer, security-reviewer, architecture-reviewer: always.
    - data-reviewer: also when any changed path is SQL (`*.sql`), under `migrations/`, a loader, an adapter, or a schema or data file.

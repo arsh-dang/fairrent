@@ -219,6 +219,12 @@ def test_recording_key_depends_on_provider_model_and_prompt() -> None:
     assert base != recording_key("gemini", "m1", "q")
 
 
+def patch_runner(runner: ModuleType, stub: Any) -> None:
+    """Replace the graph run and the judge so these tests exercise only the runner's own logic."""
+    runner.run_task = stub
+    runner.judge = lambda _task, _rec: []
+
+
 # ---- eval runner -----------------------------------------------------------------------------
 
 
@@ -253,13 +259,13 @@ def test_replay_is_the_default_and_live_is_explicit(runner: ModuleType) -> None:
 def test_no_model_default(runner: ModuleType, tmp_path: Path) -> None:
     args = runner.parse_args(["--recordings", str(tmp_path)])
     with pytest.raises(SystemExit, match="--model"):
-        runner.build_client(args, {}, Redactor())
+        runner.client_factory(args, {}, Redactor())
 
 
 def test_live_needs_the_provider_key(runner: ModuleType, tmp_path: Path) -> None:
     args = runner.parse_args(["--model", MODEL, "--live", "--recordings", str(tmp_path)])
     with pytest.raises(SystemExit, match="GEMINI_API_KEY"):
-        runner.build_client(args, {}, Redactor())
+        runner.client_factory(args, {}, Redactor())
 
 
 def test_replay_run_makes_zero_live_calls(runner: ModuleType, tmp_path: Path) -> None:
@@ -267,10 +273,13 @@ def test_replay_run_makes_zero_live_calls(runner: ModuleType, tmp_path: Path) ->
     RecordingBackend(lambda p: "ok", path, "gemini", MODEL, Redactor())("prompt-1")
     args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path), "--only", "E1,E2"])
 
-    def run_task(task: dict[str, Any], client: LLMClient) -> dict[str, Any]:
+    def run_task(
+        task: dict[str, Any], client: LLMClient, _fx: Any = None, _as_of: Any = None
+    ) -> dict[str, Any]:
         return {"status": "ok", "text": client.complete("prompt-1")}
 
-    assert runner.run(args, {}, run_task) == 0
+    patch_runner(runner, run_task)
+    assert runner.run(args, {}) == 0
 
 
 def test_replay_run_reports_missing_recordings(
@@ -278,10 +287,13 @@ def test_replay_run_reports_missing_recordings(
 ) -> None:
     args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path), "--only", "E1"])
 
-    def run_task(task: dict[str, Any], client: LLMClient) -> dict[str, Any]:
+    def run_task(
+        task: dict[str, Any], client: LLMClient, _fx: Any = None, _as_of: Any = None
+    ) -> dict[str, Any]:
         return {"status": "ok", "text": client.complete("unrecorded")}
 
-    assert runner.run(args, {}, run_task) == 5
+    patch_runner(runner, run_task)
+    assert runner.run(args, {}) == 5
     assert "no_recording" in capsys.readouterr().out
 
 
@@ -290,17 +302,15 @@ def test_quota_stop_is_incomplete_not_a_pass(
 ) -> None:
     args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path), "--only", "E1,E2"])
 
-    def run_task(task: dict[str, Any], client: LLMClient) -> dict[str, Any]:
+    def run_task(
+        task: dict[str, Any], client: LLMClient, _fx: Any = None, _as_of: Any = None
+    ) -> dict[str, Any]:
         raise DailyQuotaExceeded("daily limit")
 
-    assert runner.run(args, {}, run_task) == 4
-    out = json.loads(capsys.readouterr().out)
-    assert out["results"][0]["status"] == "incomplete" and out["tasks_run"] == 1
-
-
-def test_run_without_agent_says_so(runner: ModuleType, tmp_path: Path) -> None:
-    args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path)])
-    assert runner.run(args, {}, None) == 3
+    patch_runner(runner, run_task)
+    assert runner.run(args, {}) == 4
+    out = json.loads(capsys.readouterr().out.split("README row")[0])
+    assert out["results"][0]["outcome"] == "incomplete" and len(out["results"]) == 1
 
 
 # ---- scripts/list_models.py ------------------------------------------------------------------
@@ -471,14 +481,15 @@ def test_replay_never_builds_a_live_backend(
 
     monkeypatch.setattr(runner, "make_langchain_backend", forbidden)
     args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path), "--only", "E1"])
-    assert runner.run(args, {"GEMINI_API_KEY": KEY}, lambda t, c: {"status": "ok"}) == 0
+    patch_runner(runner, lambda t, c, f=None, a=None: {"status": "ok"})
+    assert runner.run(args, {"GEMINI_API_KEY": KEY}) == 0
 
 
 def test_live_refuses_debug_and_tracing_settings(runner: ModuleType, tmp_path: Path) -> None:
     args = runner.parse_args(["--model", MODEL, "--live", "--recordings", str(tmp_path)])
     env = {"GEMINI_API_KEY": KEY, "LANGCHAIN_TRACING_V2": "true"}
     with pytest.raises(SystemExit, match="LANGCHAIN_TRACING_V2"):
-        runner.build_client(args, env, Redactor.from_env(env))
+        runner.client_factory(args, env, Redactor.from_env(env))
 
 
 def test_live_only_accepts_task_files_under_evals(runner: ModuleType, tmp_path: Path) -> None:
@@ -489,7 +500,7 @@ def test_live_only_accepts_task_files_under_evals(runner: ModuleType, tmp_path: 
     )
     env = {"GEMINI_API_KEY": KEY}
     with pytest.raises(SystemExit, match="under evals"):
-        runner.build_client(args, env, Redactor.from_env(env))
+        runner.client_factory(args, env, Redactor.from_env(env))
 
 
 def test_eval_output_is_scrubbed(
@@ -498,10 +509,13 @@ def test_eval_output_is_scrubbed(
     args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path), "--only", "E1"])
     env = {"GEMINI_API_KEY": KEY}
 
-    def run_task(task: dict[str, Any], client: LLMClient) -> dict[str, Any]:
-        return {"status": "ok", "text": f"the model echoed {KEY}"}
+    def run_task(
+        task: dict[str, Any], client: LLMClient, _fx: Any = None, _as_of: Any = None
+    ) -> dict[str, Any]:
+        raise LLMError("LLM_CALL_FAILED", f"the model echoed {KEY}")
 
-    assert runner.run(args, env, run_task) == 0
+    patch_runner(runner, run_task)
+    assert runner.run(args, env) == 1
     out = capsys.readouterr().out
     assert KEY not in out and "[REDACTED]" in out
 
@@ -511,12 +525,15 @@ def test_llm_error_in_a_task_is_reported_not_fatal(
 ) -> None:
     args = runner.parse_args(["--model", MODEL, "--recordings", str(tmp_path), "--only", "E1,E2"])
 
-    def run_task(task: dict[str, Any], client: LLMClient) -> dict[str, Any]:
+    def run_task(
+        task: dict[str, Any], client: LLMClient, _fx: Any = None, _as_of: Any = None
+    ) -> dict[str, Any]:
         raise LLMError("LLM_CALL_FAILED", "boom")
 
-    assert runner.run(args, {}, run_task) == 1
-    out = json.loads(capsys.readouterr().out)
-    assert out["tasks_run"] == 2 and out["results"][0]["status"] == "error"
+    patch_runner(runner, run_task)
+    assert runner.run(args, {}) == 1
+    out = json.loads(capsys.readouterr().out.split("README row")[0])
+    assert len(out["results"]) == 2 and out["results"][0]["outcome"] == "error"
 
 
 def test_list_models_http_error_branch_is_scrubbed(

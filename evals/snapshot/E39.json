@@ -1,0 +1,138 @@
+{
+ "compare_rent": {
+  "area": {
+   "granularity": "postcode",
+   "kind": "postcode",
+   "name": "2300",
+   "postcode": "2300",
+   "state": "NSW"
+  },
+  "asking_vs_median_aud": 0,
+  "asking_vs_median_pct": 0.0,
+  "asking_vs_p25_aud": 40,
+  "asking_vs_p75_aud": -40,
+  "asking_weekly_rent_aud": 520,
+  "available": true,
+  "band": "within",
+  "band_basis": "quartiles",
+  "basis": "record",
+  "data_as_of": "2026-11-01",
+  "fair_range": {
+   "high": 560,
+   "kind": "observed_iqr",
+   "low": 480
+  },
+  "indicative_range": null,
+  "licence": "CC BY 4.0",
+  "low_sample": false,
+  "matched": {
+   "bedrooms": true,
+   "dwelling_type": true,
+   "pooled": false
+  },
+  "max": 620,
+  "median_weekly_aud": 520,
+  "min": 440,
+  "months_present": 6,
+  "n": 30,
+  "null_reason": null,
+  "p25": 480,
+  "p75": 560,
+  "percentile": 50,
+  "period": {
+   "from": "2026-06-01",
+   "to": "2026-11-30"
+  },
+  "source": "nsw_bonds",
+  "source_updated": "2026-12-01",
+  "window_months": 6
+ },
+ "nearby_areas": {
+  "nearby": [
+   {
+    "area": "2293",
+    "basis": "record",
+    "relation": "adjacent"
+   },
+   {
+    "area": "2294",
+    "basis": "record",
+    "relation": "adjacent"
+   }
+  ],
+  "source": "nsw_bonds",
+  "source_updated": "2026-12-01"
+ },
+ "rent_stats": {
+  "2293": {
+   "area": {
+    "granularity": "postcode",
+    "kind": "postcode",
+    "name": "2293",
+    "postcode": "2293",
+    "state": "NSW"
+   },
+   "available": true,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": false,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": 600,
+   "median_weekly_aud": 500,
+   "min": 420,
+   "months_present": 6,
+   "n": 25,
+   "null_reason": null,
+   "p25": 460,
+   "p75": 540,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  },
+  "2294": {
+   "area": {
+    "granularity": "postcode",
+    "kind": "postcode",
+    "name": "2294",
+    "postcode": "2294",
+    "state": "NSW"
+   },
+   "available": true,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": false,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": 650,
+   "median_weekly_aud": 550,
+   "min": 470,
+   "months_present": 6,
+   "n": 25,
+   "null_reason": null,
+   "p25": 510,
+   "p75": 590,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  }
+ }
+}

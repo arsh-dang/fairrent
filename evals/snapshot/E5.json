@@ -1,0 +1,218 @@
+{
+ "compare_rent": {
+  "area": {
+   "granularity": "postcode",
+   "kind": "suburb",
+   "name": "Charlestown",
+   "postcode": "2290",
+   "state": "NSW"
+  },
+  "asking_vs_median_aud": -50,
+  "asking_vs_median_pct": -10.0,
+  "asking_vs_p25_aud": -10,
+  "asking_vs_p75_aud": -90,
+  "asking_weekly_rent_aud": 450,
+  "available": true,
+  "band": "below",
+  "band_basis": "quartiles",
+  "basis": "record",
+  "data_as_of": "2026-11-01",
+  "fair_range": {
+   "high": 540,
+   "kind": "observed_iqr",
+   "low": 460
+  },
+  "indicative_range": null,
+  "licence": "CC BY 4.0",
+  "low_sample": false,
+  "matched": {
+   "bedrooms": true,
+   "dwelling_type": true,
+   "pooled": false
+  },
+  "max": 600,
+  "median_weekly_aud": 500,
+  "min": 420,
+  "months_present": 6,
+  "n": 30,
+  "null_reason": null,
+  "p25": 460,
+  "p75": 540,
+  "percentile": 12,
+  "period": {
+   "from": "2026-06-01",
+   "to": "2026-11-30"
+  },
+  "source": "nsw_bonds",
+  "source_updated": "2026-12-01",
+  "window_months": 6
+ },
+ "nearby_areas": {
+  "nearby": [
+   {
+    "area": "2289",
+    "basis": "record",
+    "relation": "adjacent"
+   },
+   {
+    "area": "2287",
+    "basis": "record",
+    "relation": "adjacent"
+   },
+   {
+    "area": "2280",
+    "basis": "record",
+    "relation": "adjacent"
+   },
+   {
+    "area": "2285",
+    "basis": "record",
+    "relation": "adjacent"
+   }
+  ],
+  "source": "nsw_bonds",
+  "source_updated": "2026-12-01"
+ },
+ "rent_stats": {
+  "2280": {
+   "area": {
+    "granularity": "postcode",
+    "kind": "postcode",
+    "name": "2280",
+    "postcode": "2280",
+    "state": "NSW"
+   },
+   "available": true,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": false,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": 620,
+   "median_weekly_aud": 520,
+   "min": 440,
+   "months_present": 6,
+   "n": 24,
+   "null_reason": null,
+   "p25": 480,
+   "p75": 560,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  },
+  "2285": {
+   "area": {
+    "granularity": "postcode",
+    "kind": "postcode",
+    "name": "2285",
+    "postcode": "2285",
+    "state": "NSW"
+   },
+   "available": true,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": true,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": null,
+   "median_weekly_aud": 300,
+   "min": null,
+   "months_present": 6,
+   "n": 6,
+   "null_reason": "n<8",
+   "p25": null,
+   "p75": null,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  },
+  "2287": {
+   "area": {
+    "granularity": "postcode",
+    "kind": "postcode",
+    "name": "2287",
+    "postcode": "2287",
+    "state": "NSW"
+   },
+   "available": true,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": false,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": 570,
+   "median_weekly_aud": 470,
+   "min": 390,
+   "months_present": 6,
+   "n": 30,
+   "null_reason": null,
+   "p25": 430,
+   "p75": 510,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  },
+  "2289": {
+   "area": {
+    "granularity": "postcode",
+    "kind": "postcode",
+    "name": "2289",
+    "postcode": "2289",
+    "state": "NSW"
+   },
+   "available": true,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": false,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": 530,
+   "median_weekly_aud": 430,
+   "min": 350,
+   "months_present": 6,
+   "n": 25,
+   "null_reason": null,
+   "p25": 390,
+   "p75": 470,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  }
+ }
+}

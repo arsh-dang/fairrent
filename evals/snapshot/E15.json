@@ -1,0 +1,220 @@
+{
+ "compare_rent": [
+  {
+   "area": {
+    "granularity": "postcode",
+    "kind": "suburb",
+    "name": "Wangi Wangi",
+    "postcode": "2267",
+    "state": "NSW"
+   },
+   "asking_vs_median_aud": 30,
+   "asking_vs_median_pct": 5.8,
+   "asking_vs_p25_aud": null,
+   "asking_vs_p75_aud": null,
+   "asking_weekly_rent_aud": 550,
+   "available": true,
+   "band": null,
+   "band_basis": null,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "fair_range": null,
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": true,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": null,
+   "median_weekly_aud": 520,
+   "min": null,
+   "months_present": 3,
+   "n": 3,
+   "null_reason": "n<8",
+   "p25": null,
+   "p75": null,
+   "percentile": null,
+   "period": {
+    "from": "2026-06-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 6
+  },
+  {
+   "area": {
+    "granularity": "postcode",
+    "kind": "suburb",
+    "name": "Wangi Wangi",
+    "postcode": "2267",
+    "state": "NSW"
+   },
+   "asking_vs_median_aud": 30,
+   "asking_vs_median_pct": 5.8,
+   "asking_vs_p25_aud": null,
+   "asking_vs_p75_aud": null,
+   "asking_weekly_rent_aud": 550,
+   "available": true,
+   "band": null,
+   "band_basis": null,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "fair_range": null,
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": true,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "pooled": false
+   },
+   "max": null,
+   "median_weekly_aud": 520,
+   "min": null,
+   "months_present": 5,
+   "n": 5,
+   "null_reason": "n<8",
+   "p25": null,
+   "p75": null,
+   "percentile": null,
+   "period": {
+    "from": "2025-12-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 12
+  },
+  {
+   "area": {
+    "granularity": "suburb_group",
+    "kind": "suburb",
+    "members": [
+     "2267",
+     "2291",
+     "2293"
+    ],
+    "name": "Wangi Wangi",
+    "postcode": "2267",
+    "state": "NSW"
+   },
+   "asking_vs_median_aud": 30,
+   "asking_vs_median_pct": 5.8,
+   "asking_vs_p25_aud": null,
+   "asking_vs_p75_aud": null,
+   "asking_weekly_rent_aud": 550,
+   "available": true,
+   "band": null,
+   "band_basis": null,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "fair_range": null,
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": true,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "home_share_pct": 60,
+    "pooled": true,
+    "pooled_members": [
+     "2291",
+     "2293"
+    ]
+   },
+   "max": null,
+   "median_weekly_aud": 520,
+   "min": null,
+   "months_present": 6,
+   "n": 6,
+   "null_reason": "n<8",
+   "p25": null,
+   "p75": null,
+   "percentile": null,
+   "period": {
+    "from": "2025-12-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 12
+  },
+  {
+   "area": {
+    "granularity": "suburb_group",
+    "kind": "suburb",
+    "members": [
+     "2267",
+     "2291",
+     "2293"
+    ],
+    "name": "Wangi Wangi",
+    "postcode": "2267",
+    "state": "NSW"
+   },
+   "asking_vs_median_aud": 30,
+   "asking_vs_median_pct": 5.8,
+   "asking_vs_p25_aud": null,
+   "asking_vs_p75_aud": null,
+   "asking_weekly_rent_aud": 550,
+   "available": true,
+   "band": null,
+   "band_basis": null,
+   "basis": "record",
+   "data_as_of": "2026-11-01",
+   "fair_range": null,
+   "indicative_range": null,
+   "licence": "CC BY 4.0",
+   "low_sample": true,
+   "matched": {
+    "bedrooms": true,
+    "dwelling_type": true,
+    "home_share_pct": 60,
+    "pooled": true,
+    "pooled_members": [
+     "2291",
+     "2293"
+    ]
+   },
+   "max": 620,
+   "median_weekly_aud": 520,
+   "min": 440,
+   "months_present": 12,
+   "n": 12,
+   "null_reason": "n<20",
+   "p25": 480,
+   "p75": 560,
+   "percentile": null,
+   "period": {
+    "from": "2024-12-01",
+    "to": "2026-11-30"
+   },
+   "source": "nsw_bonds",
+   "source_updated": "2026-12-01",
+   "window_months": 24
+  }
+ ],
+ "nearby_areas": {
+  "nearby": [
+   {
+    "area": "2291",
+    "basis": "record",
+    "relation": "adjacent"
+   }
+  ],
+  "source": "nsw_bonds",
+  "source_updated": "2026-12-01"
+ },
+ "rent_stats": {
+  "*": {
+   "error": {
+    "code": "INTERNAL",
+    "message": "unused",
+    "retryable": false
+   }
+  }
+ }
+}

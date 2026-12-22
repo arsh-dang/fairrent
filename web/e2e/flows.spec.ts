@@ -262,6 +262,21 @@ test("rejecting leaves no report", async ({ page }) => {
   expect(seen.apiBodies).toBeGreaterThanOrEqual(3); // start, read and decision were looked at
 });
 
+test("the heading the code focuses shows no ring; a keyboard focus still does", async ({
+  page,
+}) => {
+  await fill(page);
+  await page.getByLabel("Weekly rent").press("Enter");
+  await ready(page);
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toHaveCSS("outline-style", "solid");
+  await press(page, "Reject");
+  await says(page, "Rejected. No report was made");
+});
+
 test("a change request brings a new draft, by keyboard", async ({ page }) => {
   await fill(page);
   await page.getByLabel("Weekly rent").press("Enter");

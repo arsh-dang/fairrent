@@ -41,8 +41,9 @@ export function Report({ view }: { view: View }) {
     ["Percentile", view.percentile],
     ["Typical range", view.fair_range],
   ].filter((figure): figure is [string, string] => Boolean(figure[1]));
+  const baseline = view.nearby_baseline ? `${view.nearby_baseline}'s median` : "this area's median";
   return (
-    <article className="mt-lg rounded-card bg-canvas p-lg tabular-nums shadow-raised">
+    <article className="mt-lg rounded-card bg-canvas p-lg shadow-raised">
       <h2 className="text-display">{view.subject}</h2>
       <p
         className={`mt-md inline-flex items-center gap-base rounded-pill px-md py-base text-label ${badge.surface}`}
@@ -57,32 +58,35 @@ export function Report({ view }: { view: View }) {
         {figures.map(([name, value]) => (
           <div key={name}>
             <dt className="text-caption text-ink-muted">{name}</dt>
-            <dd className="text-title">{value}</dd>
+            <dd className="text-title tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>
       <p className="mt-md text-caption text-ink-muted">Based on {view.basis_label}</p>
-      <section className="mt-xl">
-        <h3 id="nearby" className="text-title">
-          Cheaper areas nearby
-        </h3>
-        {view.nearby_cheaper.length ? (
-          <ul aria-labelledby="nearby" className="mt-base">
-            {view.nearby_cheaper.map((row) => (
-              <li key={row.area} className="flex justify-between gap-md border-b border-hairline py-sm">
-                <span>{row.area}</span>
-                <span>
-                  {row.median}, cheaper by {row.cheaper_by}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-base">
-            {view.nearby_compared ? "None found." : "We couldn't compare nearby areas fairly this time."}
-          </p>
-        )}
-      </section>
+      {/* not offered to someone already paying less than typical */}
+      {view.nearby_shown !== false && (
+        <section className="mt-xl">
+          <h3 id="nearby" className="text-title">
+            Cheaper areas nearby
+          </h3>
+          {view.nearby_cheaper.length ? (
+            <ul aria-labelledby="nearby" className="mt-base">
+              {view.nearby_cheaper.map((row) => (
+                <li key={row.area} className="flex justify-between gap-md border-b border-hairline py-sm">
+                  <span>{row.area}</span>
+                  <span className="tabular-nums">
+                    {`median ${row.median}, ${row.cheaper_by} below ${baseline}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-base">
+              {view.nearby_compared ? "None found." : "We couldn't compare nearby areas fairly this time."}
+            </p>
+          )}
+        </section>
+      )}
       {view.sections.map((section) => (
         <Lines key={section.title} title={section.title} lines={section.lines} />
       ))}

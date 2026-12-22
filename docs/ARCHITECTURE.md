@@ -41,7 +41,7 @@ src/fairrent/
     tools/             reserved (the three tools are registered in server.py until they grow)
   agent/
     state.py           Request (validated) and the JSON-able graph state (built)
-    rules.py           deterministic rules: retry ladder, check_results, nearby_summary, facts, draft check, sanitise, the client `view` and the data credits (built; no LLM, no I/O)
+    rules.py           deterministic rules: retry ladder, check_results, nearby_summary, facts, draft check, sanitise, the client `view` and the data credits (built; no LLM, no I/O). Its postcode-to-state table only names the state in the not-covered message: coverage is decided by the adapter alone
     graph.py           the six nodes, routing, interrupt for approval, start_run/resume_run (built; one file until it needs splitting into nodes/)
     tools.py           Tools protocol + McpTools: the only way the graph reaches rent data (built)
     prompts.py         the two prompt templates (built)

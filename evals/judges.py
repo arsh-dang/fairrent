@@ -167,6 +167,9 @@ def _cheaper_below(rec: dict[str, Any], _w: str) -> str | None:
         return "cheaper areas are not cheapest first"
     if any(r.get("difference_aud") != home - r["median_weekly_aud"] for r in rows):
         return "a dollar difference is wrong"
+    text = _text(rec)
+    if any(f"Area {r['area']}:" not in text for r in rows):
+        return "the report does not show the cheaper areas"
     return None
 
 

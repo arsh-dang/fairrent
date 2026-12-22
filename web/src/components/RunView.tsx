@@ -52,6 +52,8 @@ const DOUBLE_TAP_MS = 500;
 // the run has moved on from the draft in front of the reader: show how it is now
 const MOVED = ["EXPIRED", "NOT_AWAITING", "NOT_FOUND"];
 
+const notCovered = (run: Run) => run.reason_code === "OUT_OF_COVERAGE";
+
 /** What the live region says about a run that has been read. */
 function announce(run: Run): string {
   if (run.status === "awaiting_approval" && run.redraft_error) {
@@ -61,8 +63,9 @@ function announce(run: Run): string {
   if (said) return said;
   const why =
     run.reason_code && run.status !== "expired"
-      ? reasonMessage(run.reason_code)
+      ? reasonMessage(run.reason_code, run.uncovered_state)
       : "";
+  if (notCovered(run)) return why; // one message, without the card's usual heading
   return `${cardFor(run).label}. ${why}`.trim();
 }
 
@@ -87,6 +90,9 @@ function Outcome({ run }: { run: Run }) {
     );
   }
   const code = run.reason_code;
+  if (code && notCovered(run)) {
+    return <StateCard card={{ label: reasonMessage(code, run.uncovered_state), icon: "info" }} />;
+  }
   return (
     <StateCard card={cardFor(run)}>
       {code && run.status !== "expired" && (
@@ -193,7 +199,12 @@ export function RunView({
         Your rent check
       </h1>
       {/* the one live region: always present, so that changes in it are read out */}
-      <p role="status" aria-atomic="true" className="mt-md">
+      <p
+        role="status"
+        aria-atomic="true"
+        // the card below shows it: read out here, not shown twice
+        className={run && notCovered(run) ? "sr-only" : "mt-md"}
+      >
         {spoken}
         {working && stepWords(step) && <span className="sr-only"> Now: {stepWords(step)}.</span>}
         {sending && <span className="sr-only"> Sending your decision…</span>}

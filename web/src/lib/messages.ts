@@ -6,7 +6,6 @@ const MESSAGES: Record<string, string> = {
   LEGAL_ADVICE: "This tool can't give legal or tenancy advice.",
   OUT_OF_SCOPE: "This tool only checks whether a weekly rent is fair.",
   IMPLAUSIBLE_VALUE: "One of the values doesn't look right. Check it and try again.",
-  OUT_OF_COVERAGE: "That area isn't covered yet. Try a postcode or suburb around Newcastle.",
   NO_ROWS: "There are no records for that kind of home in this area.",
   SUPPRESSED: "The publisher withholds this figure because there are too few homes behind it.",
   BELOW_MIN_N: "There are too few records to compare.",
@@ -34,7 +33,10 @@ const REDRAFT: Record<string, string> = {
   NO_RECORDING: "This demo can't redraft that note. Try running live.",
 };
 
-export function reasonMessage(code: string): string {
+export function reasonMessage(code: string, uncoveredState?: string | null): string {
+  if (code === "OUT_OF_COVERAGE") {
+    return `${uncoveredState || "That area"} isn't covered yet. This version covers New South Wales.`;
+  }
   return MESSAGES[code] ?? "The check could not be completed.";
 }
 

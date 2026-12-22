@@ -704,6 +704,7 @@ def test_the_view_is_the_draft_as_data_and_follows_its_version(web: Harness) -> 
     assert set(view) == {
         "subject", "asking", "basis", "basis_label", "records", "median", "gap", "verdict",
         "verdict_text", "percentile", "fair_range", "nearby_cheaper", "nearby_compared",
+        "nearby_baseline", "nearby_shown",
         "sections", "caveats", "sources",
     }  # fmt: skip
     assert view["asking"] == "$520" and view["verdict"] in ("below", "within", "above")
@@ -852,6 +853,20 @@ def test_a_bad_body_is_refused_and_does_not_count(
         assert code(found) == (422, "INVALID") and found.json()["error"]["fields"] == [field]
     for _ in range(10):  # the hourly limit is untouched
         web.paused()
+
+
+@pytest.mark.parametrize(("area", "named"), [("3216", "Victoria"), ("2999", None)])
+def test_an_uncovered_run_names_the_state_and_nothing_else(
+    store: PostgresStore,  # noqa: F811
+    area: str,
+    named: str | None,
+) -> None:
+    nowhere = {"error": {"code": "OUT_OF_COVERAGE", "message": "no", "retryable": False}}
+    made = Harness(store, cmp=nowhere)
+    run_id = str(uuid.uuid4())
+    assert ask_form(made, run_id, area_text=area).status_code == 202
+    made.jobs.run()
+    assert made.get(run_id)["uncovered_state"] == named
 
 
 def test_every_started_run_counts_even_when_out_of_coverage(store: PostgresStore) -> None:  # noqa: F811

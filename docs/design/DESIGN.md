@@ -397,7 +397,7 @@ Inter, self-hosted, with a system stack behind it. One family for everything.
 | `caption` | 14px | 400 | 1.4 | Secondary text, counter, attribution |
 
 ### Principles
-Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothing is smaller than 14px. Money and counts use tabular figures. Sentence case everywhere.
+Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothing is smaller than 14px. Money and counts use tabular figures, set on the figure itself: on running text they also widen hyphens. Sentence case everywhere.
 
 ## Layout
 
@@ -425,7 +425,7 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **States:** loading (skeleton), empty, error, rate limited (with when to retry), quota reached, service unreachable, expired, rejected, out of scope, needs detail (name what is missing; for an ambiguous suburb ask for the postcode) and not enough data. Each says what happened and what to do next. Errors show plain words and the safe code, never raw text.
 - **Attribution footer:** every line of `view.sources`, exactly as given: the data credits the CC BY licences require, the licence and the data period. Never shortened, truncated or hidden behind a control.
 
-Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` with a 2px white offset. Never remove it without that replacement. Targets are at least 44px by 44px. Motion is short and non-essential; with `prefers-reduced-motion` there is none, including skeleton shimmer.
+Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` with a 2px white offset. Never remove it without that replacement. The one exception: a `tabindex="-1"` heading that code focuses shows none, as no keyboard can reach it. Targets are at least 44px by 44px. Motion is short and non-essential; with `prefers-reduced-motion` there is none, including skeleton shimmer.
 
 ## Responsive
 

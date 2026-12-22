@@ -459,7 +459,9 @@ def build_graph(
         matched = (state.get("comparison") or {}).get("matched") or {}
         explained = rules.explanation(facts, pooled=bool(matched.get("pooled")))
         text = f"{explained}\n\n{written}".strip()
-        body = rules.assemble_draft(facts, text)
+        area = (state.get("comparison") or {}).get("area") or {}
+        home = str(area.get("postcode") or area.get("name") or "") or None
+        body = rules.assemble_draft(facts, text, home=home)
         listed = [str(row["area"]) for row in facts["nearby_cheaper"]]
         found = rules.body_problems(written, listed, required=revisable) + rules.draft_problems(
             body, facts
@@ -495,7 +497,7 @@ def build_graph(
         return {
             **update,
             "draft": full,
-            "draft_view": rules.build_view(facts, text, caveats, sources),
+            "draft_view": rules.build_view(facts, text, caveats, sources, home=home),
             "revisable": revisable,
             "draft_version": int(state.get("draft_version", 0)) + 1,
             "caveats": caveats,

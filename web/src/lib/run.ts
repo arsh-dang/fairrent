@@ -15,6 +15,8 @@ export type View = {
   fair_range: string | null;
   nearby_cheaper: { area: string; median: string; cheaper_by: string }[];
   nearby_compared: boolean;
+  nearby_baseline?: string | null;
+  nearby_shown?: boolean; // absent in older stored views: shown
   sections: { title: string; lines: string[] }[];
   caveats: string[];
   sources: string[];
@@ -26,6 +28,7 @@ export type Run = {
   /** set when the last redraft failed and this is still the draft from before it */
   redraft_error?: string | null;
   missing: string[];
+  uncovered_state?: string | null;
   draft: string | null;
   draft_version: number | null;
   revisions_left: number | null;

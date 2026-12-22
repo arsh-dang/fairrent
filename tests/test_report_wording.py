@@ -31,6 +31,10 @@ STATE: dict[str, Any] = {
 }
 
 
+# cheaper areas are not shown below typical, so the nearby wording needs a rent above it
+ABOVE = {**CMP, "band": "above", "asking_vs_median_aud": 475, "asking_vs_median_pct": 33.3}
+
+
 def headline() -> str:
     return rules.headline_block(rules.build_facts(STATE))
 
@@ -62,7 +66,9 @@ def test_percentiles_are_ordinals(number: int, word: str) -> None:
 
 
 def test_nearby_areas_that_cannot_be_compared_are_said_plainly() -> None:
-    assert "We couldn't compare nearby areas fairly this time." in headline()
+    assert "We couldn't compare nearby areas fairly this time." in rules.headline_block(
+        rules.build_facts({**STATE, "comparison": ABOVE})
+    )
 
 
 def test_the_footer_period_is_in_months() -> None:

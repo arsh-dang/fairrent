@@ -10,7 +10,10 @@ it("shows a 2px ring with a 2px offset on every focused element", () => {
   const rule = /:focus-visible\s*\{([^}]*)\}/.exec(css)![1]!;
   expect(rule).toContain("outline: 2px solid var(--color-primary)");
   expect(rule).toContain("outline-offset: 2px");
-  expect(css).not.toMatch(/outline:\s*(none|0)/);
+  // the one exception: focus the code moves to a heading, which no keyboard can reach
+  const moved = /\[tabindex="-1"\]:focus,\s*\[tabindex="-1"\]:focus-visible\s*\{([^}]*)\}/;
+  expect(moved.exec(css)![1]).toContain("outline: none");
+  expect(css.replace(moved, "")).not.toMatch(/outline:\s*(none|0)/);
 });
 
 it("stops motion for people who ask for less", () => {

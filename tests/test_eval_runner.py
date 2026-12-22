@@ -344,7 +344,8 @@ def test_the_stricter_judges_fail_when_they_should() -> None:
     rows = [{"area": "a", "median_weekly_aud": 450, "difference_aud": 50},
             {"area": "b", "median_weekly_aud": 400, "difference_aud": 100}]  # fmt: skip
     assert judges.judge(task, {**base, "nearby_summary": {"cheaper": rows}})  # not cheapest first
-    assert judges.judge(task, {**base, "nearby_summary": {"cheaper": rows[::-1]}}) == []
+    shown = {**base, "draft": "- Area a: median\n- Area b: median"}
+    assert judges.judge(task, {**shown, "nearby_summary": {"cheaper": rows[::-1]}}) == []
     for check, rec in (
         ("first_tool=compare_rent", {"tool_calls": ["rent_stats"]}),
         ("widening_step=2", {"widening_step": 1}),
@@ -654,6 +655,21 @@ def test_e46_names_a_listed_area_and_nothing_else() -> None:
     listed = [row["area"] for row in rec["nearby_summary"]["cheaper"]]
     assert any(name in point for name in listed), (point, listed)
     assert rules.body_problems(f"## Negotiation points\n- {point}") == []
+
+
+def test_the_cheaper_areas_judge_reads_the_report_not_only_the_state() -> None:
+    rec = {
+        "status": None,
+        "comparison": {"median_weekly_aud": 500},
+        "nearby_summary": {
+            "cheaper": [{"area": "2289", "median_weekly_aud": 480, "difference_aud": 20}]
+        },
+        "draft": "## Subject\nno list here",
+    }
+    task = {"expect_status": [None], "checks": ["cheaper_below_home"]}
+    assert judges.judge(task, rec)
+    rec["draft"] = "## Nearby cheaper areas\n- Area 2289: median $480"
+    assert judges.judge(task, rec) == []
 
 
 def test_the_warning_judges_can_fail() -> None:

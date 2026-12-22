@@ -7,13 +7,13 @@
    "postcode": "2290",
    "state": "NSW"
   },
-  "asking_vs_median_aud": -50,
-  "asking_vs_median_pct": -10.0,
-  "asking_vs_p25_aud": -10,
-  "asking_vs_p75_aud": -90,
-  "asking_weekly_aud": 450,
+  "asking_vs_median_aud": -20,
+  "asking_vs_median_pct": -4.0,
+  "asking_vs_p25_aud": 20,
+  "asking_vs_p75_aud": -60,
+  "asking_weekly_aud": 480,
   "available": true,
-  "band": "below",
+  "band": "within",
   "band_basis": "quartiles",
   "basis": "record",
   "data_as_of": "2026-11-01",
@@ -38,7 +38,7 @@
   "null_reason": null,
   "p25": 460,
   "p75": 540,
-  "percentile": 12,
+  "percentile": 40,
   "period": {
    "from": "2026-06-01",
    "to": "2026-11-30"

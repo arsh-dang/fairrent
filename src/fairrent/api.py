@@ -37,6 +37,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from fairrent import ask, dbconfig
 from fairrent.agent import graph as agent_graph
+from fairrent.agent import rules
 from fairrent.agent.budget import CallBudget, Limits
 from fairrent.agent.limits import DEFAULT_LIMITS
 from fairrent.agent.llm import UNMETERED, LLMClient, client_from_config
@@ -238,6 +239,9 @@ class Service:
             "reason_code": None if status in ("running", "awaiting_approval") else code,
             "redraft_error": values.get("redraft_error") if awaiting else None,
             "missing": values.get("missing") or [],
+            "uncovered_state": (
+                rules.uncovered_state(values.get("request")) if code == "OUT_OF_COVERAGE" else None
+            ),
             "usage": {
                 key: values.get(key, 0)
                 for key in ("llm_calls", "tokens_total", "cost_usd", "active_s")

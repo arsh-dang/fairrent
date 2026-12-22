@@ -142,7 +142,7 @@ it("shows the approved report with its stamp", async () => {
 it.each([
   ["rejected_by_human", null, "Rejected. No report was made"],
   ["expired", "EXPIRED", "Expired without a decision"],
-  ["rejected_request", "OUT_OF_COVERAGE", "Not something this tool answers"],
+  ["rejected_request", "OUT_OF_SCOPE", "Not something this tool answers"],
   ["needs_clarification", "MISSING_FIELDS", "A few details are missing"],
   ["insufficient_data", "TOO_FEW_RECORDS", "Not enough data to compare"],
   ["error", "DRAFT_FAILED", "Something went wrong"],
@@ -253,11 +253,11 @@ it("shows the plain report of an approved run without a view", async () => {
   expect(await screen.findByText("Final text.")).toBeTruthy();
 });
 
-it("puts the report on a card with tabular figures", async () => {
+it("puts the report on a card", async () => {
   const { container } = show();
   await screen.findByText(view.subject);
   const card = container.querySelector("article")!;
-  for (const name of ["rounded-card", "p-lg", "shadow-raised", "tabular-nums"]) {
+  for (const name of ["rounded-card", "p-lg", "shadow-raised"]) {
     expect(card.className).toContain(name);
   }
 });
@@ -402,4 +402,45 @@ it("says the gap once and labels the figures in plain words", async () => {
   for (const label of ["Recent leases", "Typical range"]) {
     expect(screen.getByText(label)).toBeTruthy();
   }
+});
+
+const cheaper = { area: "2303", median: "$588", cheaper_by: "$152" };
+const withNearby = (over: object) =>
+  run({ view: { ...view, nearby_cheaper: [cheaper], nearby_baseline: "2300", ...over } });
+
+it("says what a nearby area is cheaper than", async () => {
+  reads = [() => Response.json(withNearby({ verdict: "above" }))];
+  show();
+  expect(await screen.findByText("median $588, $152 below 2300's median")).toBeTruthy();
+});
+
+it("hides cheaper areas when the view says so", async () => {
+  reads = [() => Response.json(withNearby({ verdict: "below", nearby_shown: false }))];
+  show();
+  await screen.findByText("Keep in mind");
+  expect(screen.queryByText("Cheaper areas nearby")).toBeNull();
+});
+
+it("uses tabular figures on figures only: they widen hyphens in words", async () => {
+  reads = [() => Response.json(withNearby({ verdict: "above" }))];
+  const { container } = show();
+  await screen.findByText("Keep in mind");
+  expect(container.querySelector("article")!.className).not.toContain("tabular-nums");
+  for (const figure of container.querySelectorAll("dd")) {
+    expect(figure.className).toContain("tabular-nums");
+  }
+});
+
+it.each([
+  ["Victoria", "Victoria isn't covered yet. This version covers New South Wales."],
+  [null, "That area isn't covered yet. This version covers New South Wales."],
+])("shows one message for an uncovered area (%s)", async (uncovered_state, message) => {
+  const over = { status: "rejected_request", reason_code: "OUT_OF_COVERAGE", view: null };
+  reads = [() => Response.json(run({ ...over, uncovered_state, draft: null }))];
+  show();
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(message));
+  expect(screen.getByRole("status").className).toContain("sr-only");
+  expect(screen.getAllByText(message)).toHaveLength(2); // one seen, one read out
+  expect(screen.queryByText(/Not something this tool answers/)).toBeNull();
+  expect(screen.queryByText(/try again or change the details/)).toBeNull();
 });

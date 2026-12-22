@@ -181,6 +181,32 @@ def nearby_summary(comparison: dict[str, Any], stats: list[dict[str, Any]]) -> d
     return {"cheaper": cheaper, "excluded": excluded, "comparable": True}
 
 
+# ---- coverage -------------------------------------------------------------------------------
+
+# Australia Post's ranges, for naming the state of an area we have no data for. NSW is the rest.
+_POSTCODE_STATES: tuple[tuple[int, int, str], ...] = (
+    (200, 299, "ACT"), (800, 999, "Northern Territory"), (2600, 2618, "ACT"),
+    (2900, 2920, "ACT"), (3000, 3999, "Victoria"), (4000, 4999, "Queensland"),
+    (5000, 5999, "South Australia"), (6000, 6999, "Western Australia"), (7000, 7999, "Tasmania"),
+    (8000, 8999, "Victoria"), (9000, 9999, "Queensland"),
+)  # fmt: skip
+_STATE_NAMES = {
+    "VIC": "Victoria", "QLD": "Queensland", "SA": "South Australia", "WA": "Western Australia",
+    "TAS": "Tasmania", "NT": "Northern Territory", "ACT": "ACT",
+}  # fmt: skip
+
+
+def uncovered_state(request: dict[str, Any] | None) -> str | None:
+    """The state to name for an area that is not covered, or None for NSW or unknown. Only one of
+    these fixed names leaves this function: never the reader's own words (AC-111)."""
+    request = request or {}
+    area = str(request.get("area_text") or "").strip()
+    if re.fullmatch(r"[0-9]{4}", area):
+        number = int(area)
+        return next((s for low, high, s in _POSTCODE_STATES if low <= number <= high), None)
+    return _STATE_NAMES.get(str(request.get("state") or "").upper())
+
+
 # ---- facts and caveats ----------------------------------------------------------------------
 
 
@@ -495,8 +521,19 @@ def _sections(written: str) -> list[dict[str, Any]]:
     return list(found.values())
 
 
+def _below_typical(facts: dict[str, Any]) -> bool:
+    """Cheaper areas are not offered to someone already paying less than typical (AC-110)."""
+    verdict = facts.get("verdict")
+    return verdict is not None and verdict["direction"] == "below"
+
+
 def build_view(
-    facts: dict[str, Any], written: str, caveat_lines: list[str], sources: list[str]
+    facts: dict[str, Any],
+    written: str,
+    caveat_lines: list[str],
+    sources: list[str],
+    *,
+    home: str | None = None,
 ) -> dict[str, Any]:
     """The draft as data for a client (SPEC 14), from the same facts as the headline."""
     verdict = facts.get("verdict")
@@ -519,15 +556,17 @@ def build_view(
         "verdict_text": verdict_sentence(facts),
         "percentile": None if percentile is None else ordinal(int(percentile)),
         "fair_range": facts.get("fair_range"),
-        "nearby_cheaper": facts.get("nearby_cheaper") or [],
+        "nearby_cheaper": [] if _below_typical(facts) else facts.get("nearby_cheaper") or [],
         "nearby_compared": facts.get("nearby_compared", True),
+        "nearby_baseline": home,
+        "nearby_shown": not _below_typical(facts),
         "sections": _sections(written),
         "caveats": caveat_lines,
         "sources": sources,
     }
 
 
-def headline_block(facts: dict[str, Any]) -> str:
+def headline_block(facts: dict[str, Any], *, home: str | None = None) -> str:
     """Subject, Verdict, Where this rent sits, Fair range and Nearby cheaper areas, from facts."""
     sits = [f"- Median: {facts['median']}"] if facts.get("median") else []
     sits.append(f"- Basis: {facts['basis_label']}")
@@ -539,9 +578,10 @@ def headline_block(facts: dict[str, Any]) -> str:
         else "- A percentile is not available for this data."
     )
     cheaper = facts.get("nearby_cheaper") or []
+    baseline = f"{home}'s median" if home else "this area's median"
     nearby = (
         "\n".join(
-            f"- Area {row['area']}: median {row['median']}, cheaper by {row['cheaper_by']}"
+            f"- Area {row['area']}: median {row['median']}, {row['cheaper_by']} below {baseline}"
             for row in cheaper
         )
         if cheaper
@@ -549,15 +589,15 @@ def headline_block(facts: dict[str, Any]) -> str:
         if facts.get("nearby_compared", True)
         else "We couldn't compare nearby areas fairly this time."
     )
-    return "\n\n".join(
-        [
-            f"## Subject\n{facts['subject']}, asking {facts['asking']}.",
-            f"## Verdict\n{verdict_sentence(facts)}",
-            "## Where this rent sits\n" + "\n".join(sits),
-            f"## Typical range\n{facts.get('fair_range') or 'The typical range is not available.'}",
-            f"## Nearby cheaper areas\n{nearby}",
-        ]
-    )
+    sections = [
+        f"## Subject\n{facts['subject']}, asking {facts['asking']}.",
+        f"## Verdict\n{verdict_sentence(facts)}",
+        "## Where this rent sits\n" + "\n".join(sits),
+        f"## Typical range\n{facts.get('fair_range') or 'The typical range is not available.'}",
+    ]
+    if not _below_typical(facts):
+        sections.append(f"## Nearby cheaper areas\n{nearby}")
+    return "\n\n".join(sections)
 
 
 # "What this means" is written by code (ADR-0023). No figure appears here: the draft states each
@@ -584,12 +624,12 @@ def explanation(facts: dict[str, Any], *, pooled: bool = False) -> str:
     return f"## {_FIRST_SECTION}\n{text}"
 
 
-def assemble_draft(facts: dict[str, Any], body: str) -> str:
+def assemble_draft(facts: dict[str, Any], body: str, *, home: str | None = None) -> str:
     """The code-built headline followed by the writer's explanation and negotiation points."""
     written = body.strip()
     if written and not _SECTION_HEADING.match(written):  # never let it run on under the headline
         written = f"## {_FIRST_SECTION}\n{written}"
-    return headline_block(facts) + "\n\n" + written
+    return headline_block(facts, home=home) + "\n\n" + written
 
 
 # ---- draft check ----------------------------------------------------------------------------
@@ -905,9 +945,14 @@ _IGNORABLE = re.compile(
 )
 
 
+_PLAIN_HYPHENS = str.maketrans({"\u2010": "-", "\u2011": "-"})
+
+
 def _visible(text: str) -> str:
-    """The text without characters that do not show, which can split a word the checks look for."""
-    return "".join(c for c in _IGNORABLE.sub("", text) if unicodedata.category(c) != "Cf")
+    """The text without characters that do not show, which can split a word the checks look for,
+    and with plain hyphens."""
+    shown = _IGNORABLE.sub("", text).translate(_PLAIN_HYPHENS)
+    return "".join(c for c in shown if unicodedata.category(c) != "Cf")
 
 
 def model_text(text: str) -> str:

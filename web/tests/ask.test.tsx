@@ -32,6 +32,7 @@ function fill(area = "2300") {
   type("Type", "unit");
   type("Weekly rent", "520");
 }
+const posts = () => send.mock.calls.filter(([, init]) => init?.method === "POST").length;
 const sent = (call: number) => {
   const [url, init] = send.mock.calls[call]!;
   const headers = new Headers(init!.headers);
@@ -178,13 +179,13 @@ it("accepts the bounds themselves and an area of 80 characters, not 81", async (
     cleanup();
     keepRunId(null);
   }
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(posts()).toBe(2);
   render(<AskScreen />);
   expect(field("Area").hasAttribute("maxlength")).toBe(false); // never cut without saying
   fill("a".repeat(81));
   submit();
   expect(field("Area").getAttribute("aria-invalid")).toBe("true");
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(posts()).toBe(2);
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -201,7 +202,7 @@ it("keeps the run id, a UUID and nothing else, across a reload", async () => {
   expect(window.localStorage.length).toBe(0);
   cleanup();
   render(<AskScreen />); // a reload
-  expect(screen.getByRole("status").textContent).toContain("has started");
+  await screen.findByText(/has started/);
   fireEvent.click(screen.getByRole("button", { name: "Check another rent" }));
   expect(window.sessionStorage.length).toBe(0);
   expect(field("Area").value).toBe("");
@@ -271,6 +272,6 @@ it("still moves on when the browser lets storage be read but not written", async
   render(<AskScreen />);
   fill();
   submit();
-  expect((await screen.findByRole("status")).textContent).toContain("has started");
+  await screen.findByText(/has started/);
   vi.restoreAllMocks();
 });

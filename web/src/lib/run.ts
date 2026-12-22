@@ -1,0 +1,97 @@
+// Reading one run through the proxy: its state, and the steps as they happen (SPEC 14, AC-103).
+import { readJson, refused } from "@/lib/api";
+import { refusalMessage } from "@/lib/messages";
+
+export type View = {
+  subject: string;
+  asking: string;
+  basis_label: string;
+  records: string | null;
+  median: string | null;
+  gap: string | null;
+  verdict: "below" | "within" | "above" | null;
+  verdict_text: string;
+  percentile: string | null;
+  fair_range: string | null;
+  nearby_cheaper: { area: string; median: string; cheaper_by: string }[];
+  nearby_compared: boolean;
+  sections: { title: string; lines: string[] }[];
+  caveats: string[];
+  sources: string[];
+};
+
+export type Run = {
+  status: string;
+  reason_code: string | null;
+  missing: string[];
+  draft: string | null;
+  view: View | null;
+  report: string | null;
+  approval_stamp: string | null;
+};
+
+export type Progress = { status: string; step: string | null };
+export type Problem = { code: string; message: string };
+export type Read = { run: Run } | { problem: Problem };
+
+// an event is under 100 bytes; more than this with no end is not our API
+const MAX_PENDING = 4096;
+const NOT_READ = "The check could not be read. Try again.";
+
+const problem = (code: string, retryAfter: string | null = null): Read => ({
+  problem: {
+    code,
+    message:
+      code === "NOT_FOUND"
+        ? "This check is no longer available."
+        : refusalMessage(code, retryAfter, NOT_READ),
+  },
+});
+
+export async function getRun(runId: string, signal: AbortSignal): Promise<Read> {
+  let answer: Response;
+  try {
+    answer = await fetch(`/api/runs/${runId}`, { signal, cache: "no-store" });
+  } catch {
+    return problem("API_DOWN");
+  }
+  const body = await readJson(answer);
+  if (answer.ok && typeof body.status === "string") return { run: body as unknown as Run };
+  const { code, retryAfter } = refused(answer, body);
+  return problem(code, retryAfter);
+}
+
+/** Reads the event stream to its end. Any failure just ends it: the caller then asks `getRun`. */
+export async function watchSteps(
+  runId: string,
+  onProgress: (progress: Progress) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    const answer = await fetch(`/api/runs/${runId}/events`, { signal, cache: "no-store" });
+    const isStream = answer.headers.get("content-type")?.startsWith("text/event-stream");
+    if (!answer.ok || !isStream || !answer.body) return;
+    reader = answer.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const events = (pending + decoder.decode(value, { stream: true })).split("\n\n");
+      pending = events.pop() ?? "";
+      for (const event of events) {
+        for (const line of event.split("\n")) {
+          if (!line.startsWith("data: ")) continue; // heartbeats are comments
+          onProgress(JSON.parse(line.slice("data: ".length)) as Progress);
+        }
+      }
+      if (pending.length > MAX_PENDING) return;
+    }
+  } catch {
+    // dropped, aborted or unreadable
+  } finally {
+    // however reading ends, let the connection (and the API's stream slot) go
+    void reader?.cancel().catch(() => {});
+  }
+}

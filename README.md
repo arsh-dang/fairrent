@@ -6,9 +6,9 @@ Enter a suburb or postcode, bedrooms, dwelling type and asking weekly rent. A La
 
 Formerly named CompSight (a sales-comparables tool); renamed FairRent when the product became a rental fair-rent checker.
 
-**Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (`web/`, Ask screen built; run and review screens not yet). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
+**Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (`web/`, Ask and Run screens built; review controls not yet). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
 
-**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), a local HTTP API (`fairrent serve`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: the web run and review screens (the Ask form and proxy are), Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
+**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), a local HTTP API (`fairrent serve`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: the web review controls (the Ask form, run view and proxy are), Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
 
 ## Data (v1; both licences verified by the project owner, 2026-12-21)
 
@@ -59,7 +59,7 @@ curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN
 ```
 
 ## Web frontend (in progress)
-So far: the scaffold, the demo banner, the loopback proxy and the Ask form; no run or review screen yet. `pnpm --dir web install && pnpm --dir web build` once, then `uv run fairrent web` (http://127.0.0.1:3000) beside `uv run fairrent serve`. `fairrent web` needs `FAIRRENT_API_TOKEN`; the browser never receives it. Anyone on this machine who can reach the page can approve reports (ADR-0019). Checks: `pnpm --dir web check`. Needs Node 22 or newer and pnpm 10.
+So far: the scaffold, the demo banner, the loopback proxy, the Ask form and the run view; no review controls yet. `pnpm --dir web install && pnpm --dir web build` once, then `uv run fairrent web` (http://127.0.0.1:3000) beside `uv run fairrent serve`. `fairrent web` needs `FAIRRENT_API_TOKEN`; the browser never receives it. Anyone on this machine who can reach the page can approve reports (ADR-0019). Checks: `pnpm --dir web check`. Needs Node 22 or newer and pnpm 10.
 
 ## Run it without an API key (replay)
 

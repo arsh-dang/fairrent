@@ -6,7 +6,7 @@ Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built 
 
 A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGraph agent turns the request into a validated query, calls a read-only MCP server for rental data, checks the results, drafts a one-page report, and pauses for a human to approve, revise or reject it. The MCP server exposes three common tools. Behind them, one adapter per state hides how that state's data is shaped: NSW publishes record-level bond lodgements by postcode, Victoria publishes suburb medians. Every result carries a `basis` (`record` or `median`) so the report never treats a median as a distribution. The agent never touches the database directly.
 
-Four processes: the **web server** (Next.js on 127.0.0.1, holds the API token and adds it to the requests it forwards, ADR-0019; `web/`, Ask screen built), the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
+Four processes: the **web server** (Next.js on 127.0.0.1, holds the API token and adds it to the requests it forwards, ADR-0019; `web/`, Ask and Run screens built), the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
 
 ## Codemap (built so far: redact, config, cli, fetch/, loaders/nsw_bond, dbconfig, db, adapters/nsw_bond, mcp/server, migrate, budget, replay, llm client, evals; the rest is planned)
 

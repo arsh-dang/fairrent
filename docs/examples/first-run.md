@@ -2,13 +2,13 @@
 
 Newest first: the web app report, then with geography loaded, then with 24 months of data, then the first run. The last section is history, kept unchanged.
 
-## Latest: web app, approved report (2026-12-22)
+## Latest: web app, approved report (2026-12-23)
 
-A different request from the sections below: **2-bed unit, postcode 2300, asking $900 a week** (made up). Live free-tier model, real NSW bond lodgements, run and approved in the web app. The text below is copied by hand from the [approved page](../screenshots/live-report-2300.png). Code writes every figure and "What this means"; the model wrote only the negotiation points.
+A different request from the sections below: **2-bed unit, postcode 2300, asking $900 a week** (made up). Live free-tier model, real NSW bond lodgements, run and approved in the web app. The text below is copied by hand from the [approved page](../screenshots/live-report-2300.png). Code writes every figure and "What this means"; the model wrote only the negotiation points, shown here as rewritten after one "Request changes" asking it not to assume things about the renter.
 
 > **2-bedroom unit, postcode 2300, NSW**
 >
-> Above typical. Approved by arsh on 2026-12-22 23:51 IST.
+> Above typical. Approved by arsh on 2026-12-23 04:23 IST.
 >
 > The asking rent of $900 is above the typical range of recent leases; it is $160 (21.6%) above the median.
 >
@@ -20,8 +20,8 @@ A different request from the sections below: **2-bed unit, postcode 2300, asking
 >
 > **Cheaper areas nearby**
 >
-> - 2303: median $588, $152 below 2300's median
-> - 2291: median $640, $100 below 2300's median
+> - 2303 (includes Hamilton, Hamilton South and others): median $588, $152 below 2300's median
+> - 2291 (includes Merewether, Merewether Heights and others): median $640, $100 below 2300's median
 >
 > **What this means**
 >
@@ -29,9 +29,9 @@ A different request from the sections below: **2-bed unit, postcode 2300, asking
 >
 > **Negotiation points**
 >
-> - Propose a starting figure aligned with the top of the local market range.
-> - Highlight a stable tenancy history, reliable references, or a flexible lease start date to make your application more attractive.
-> - Consider exploring the cheaper areas listed above if flexibility allows.
+> - Highlight that the price sits above the recent local lease figures, and ask the agent if there is room to align with the wider trend.
+> - Point out the alternative options found in the cheaper areas listed above to support a discussion on a more flexible price.
+> - Offer a longer lease term as an incentive for a reduction, without making assumptions about move-in dates.
 >
 > **Keep in mind**
 >

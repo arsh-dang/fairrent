@@ -21,7 +21,7 @@ Non-goals (v1)
 - Ranking or comparing areas across different bases or states.
 - States other than NSW and Victoria; regions other than Newcastle, Lake Macquarie and Greater Geelong. Later: Tasmania (record-level), SA Private Rent Report (medians), Queensland RTA (licence unconfirmed).
 - Accounts and public hosting. The web frontend is local only (§14, ADR-0019). The earlier PSI sales plan is dropped.
-- Real-user traffic on the free LLM tier. Free-tier prompts may be used by the provider; only synthetic or test input until a paid or local model is configured (ADR-0007).
+- Real-user traffic on the free LLM tier. Free-tier prompts may be used by the provider; only synthetic or test input until a local model is configured (paid tiers are refused, K28; ADR-0007).
 
 ## 2. Inputs
 
@@ -448,7 +448,7 @@ Config (`config.py` validates everything at startup and again at the start of ea
 - Call budget (`agent/budget.py`): client-side RPM (default 12) and daily cap (default 480), per model, shared across processes by a locked state file, daily reset at midnight Pacific; a hit daily cap stops with a clear message before the provider's limit. Limits are read from AI Studio and change (ADR-0007, 2026-12-21).
 - Eval replay: recorded responses are keyed by a hash of provider, model and prompt (no prompt text stored, responses scrubbed). `--replay` is the default and never calls a model; a missing recording is a clear failure, not a live call. `--live` makes throttled, recorded calls.
 - Pricing table per model with a check date. Free-tier calls cost $0 and tokens are still logged. Limits: `max_tokens_per_run`, `llm_calls`, then dollars for paid tiers.
-- Free-tier data note: Google's official pricing page lists free-tier use for "improve our products" as Yes and paid as No (verified by the user, 2026-12-20; https://ai.google.dev/gemini-api/docs/pricing). Synthetic or test input only in development; real users need a paid key or a local model. Quotas are per project; RPD resets at midnight Pacific.
+- Free-tier data note: Google's official pricing page lists free-tier use for "improve our products" as Yes and paid as No (verified by the user, 2026-12-20; https://ai.google.dev/gemini-api/docs/pricing). Synthetic or test input only in development; real users need a local model (paid tiers are refused until priced, AC-86). Quotas are per project; RPD resets at midnight Pacific.
 
 Evals: `run_evals --provider {gemini,anthropic,ollama}` with `--model` and `--tier` given on the command line (a `providers.toml` mapping is not built), temperature 0 where the model supports it (not Gemini, K11), same synthetic snapshot and tasks. "Steps" means average LLM calls per run. A run stopped by quota is recorded as `incomplete (k/40 run)` and is never counted as a pass.
 

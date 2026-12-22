@@ -1,67 +1,83 @@
 # FairRent
 
-An AI agent that checks whether an asking weekly rent is fair, and drafts a report a human approves.
+[![CI](https://github.com/arsh-dang/fairrent/actions/workflows/ci.yml/badge.svg)](https://github.com/arsh-dang/fairrent/actions/workflows/ci.yml)
 
-Enter a suburb or postcode, bedrooms, dwelling type and asking weekly rent. A LangGraph agent gathers recent rental data through a custom MCP server, compares the asking rent with similar rentals nearby, and drafts a report: where the rent sits, a fair range where the data supports one, nearby cheaper areas and negotiation points. A human approves before it is final.
+FairRent checks whether an asking weekly rent is fair, using recorded rents for the same area, size and type of home. An AI agent drafts the report, and nothing is final until a human approves it.
 
-Formerly named CompSight (a sales-comparables tool); renamed FairRent when the product became a rental fair-rent checker.
+It is a portfolio project that runs on your own machine, with New South Wales data.
 
-**Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (`web/`, Ask, run and review screens built). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
+## Example
 
-**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), a local HTTP API (`fairrent serve`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
-
-## Data (v1; both licences verified by the project owner, 2026-12-21)
-
-| State | Source | Basis | Start region |
-|---|---|---|---|
-| NSW | Fair Trading rental bond lodgements | record, by postcode | Newcastle, Lake Macquarie |
-| VIC | DataVic "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria) | moving annual median | Greater Geelong |
-
-Medians cannot give a percentile or spread, so reports for median data show the asking rent as a percentage of the suburb median plus an indicative range taken from the data (the min-max of same-type moving annual medians across the suburb and its adjacent suburbs, labelled "Indicative, based on moving annual suburb medians, not individual leases"; no range and no verdict when fewer than 2 adjacent suburbs have data), say whether the asking rent is below, within or above that range, and say why there is no percentile. Nearby cheaper areas are those whose median is below the suburb's, cheapest first. Both sources are CC BY 4.0 (ADR-0006); NSW attribution: "© State of New South Wales. For current information go to www.nsw.gov.au." Geography data (suburb and postcode boundaries): "Source: Australian Bureau of Statistics" (CC BY 4.0, DECISION K2). Raw data files are never committed. Reports are general information, not advice.
-
-### Fetching the data
-
-`uv run fairrent fetch [--source nsw_bonds|vic_moving_annual] [--load]` downloads the latest file for each automatic source (manual sources are skipped; see below) into `data/quarantine/`, checks it, and only then moves it to `data/raw/` (details in SPEC 9.1 and ADR-0008). No file is loaded unless you pass `--load` and an adapter exists. Exit codes: 0 ok or unchanged, 3 held in quarantine, 4 blocked (host, size, 4xx/5xx), 5 network, 6 licence changed, 7 already running, 8 no adapter, 9 loader failed.
-
-Monthly cron example (1st of the month, 06:00), run from the repo directory:
+Request: *2-bed unit in postcode 2300, asking $520/week*. An excerpt from a [real run](docs/examples/first-run.md) on NSW bond lodgements:
 
 ```
-0 6 1 * * cd /path/to/fairrent && uv run fairrent fetch >> data/fetch.log 2>&1
-```
-Checkpoints and reports are deleted 30 days after a run starts, approved ones included. `uv run fairrent purge` lists what is due; `--apply` deletes it. Daily cron example:
+## Verdict
+The asking rent of $520 is below the middle half of recent matching records; it is $220 (29.7%) below the median.
 
-```
-30 6 * * * cd /path/to/fairrent && uv run fairrent purge --apply >> data/purge.log 2>&1
-```
-When `fairrent ask` stops on a model or internal error it shows a short code; the detail (with keys removed, but possibly quoting the request) is in `.fairrent/fairrent.log`, readable only by you and capped at about 2 MB.
+## Where this rent sits
+Median: $740
+Basis: NSW rental bond lodgements (individual records)
+Percentile: 5
 
-Victoria is a manual source (`mode = "manual"` in `config/sources.toml`): the download host answered HTTP 403, and the fetcher stops rather than work around it (ADR-0008 Amendment C). Save the file yourself (for example under `data/inbox/vic_moving_annual/`) and run `uv run fairrent import --source vic_moving_annual --file PATH`. It runs the same checks, quarantine and manifest as fetch and records `acquired: manual`. `fetch` skips manual sources with exit 0, so cron stays quiet.
+## Fair range
+$625 to $850 (the middle half of recent matching records)
 
-Check the exit code and `data/drift/` afterwards. A web page returned instead of a file is refused and never scraped (see ADR-0008).
-
-## Data attribution
-
-All three data sources are licensed CC BY 4.0 and need the credit below. Reports carry the matching line in their "Data sources" section. Raw data files are not part of this repository.
-
-- **NSW rental bond lodgements** (NSW Fair Trading): "© State of New South Wales. For current information go to www.nsw.gov.au." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- **Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town** (Homes Victoria, via DataVic): "Homes Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town, CC BY 4.0." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Not loaded yet.
-- **Australian Statistical Geography Standard boundaries**: "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-The software is MIT licensed (see `LICENSE`); the data keeps its own licence.
-
-## HTTP API
-`uv run fairrent migrate --admin-user <superuser>` once, then `uv run fairrent serve` (127.0.0.1:8000; `--port` to change, `--live` for real model calls). It needs `FAIRRENT_API_TOKEN` (32 or more characters; `openssl rand -hex 32`) and `FAIRRENT_APPROVER` in the env file or the environment. Endpoints and errors: SPEC 14. Send either a `message` or the form's `request` (`area_text`, `bedrooms`, `dwelling_type`, `asking_weekly_rent_aud`), which needs no parse call. In replay mode a request with no recording ends `error` / `NO_RECORDING`.
-
-```
-curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN" \
-  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
-  -d '{"message": "2-bed unit in postcode 2300, asking $520/week", "synthetic": true}'
+Checked against the data: 179 leases, median $740, asking $520, 6 months to Nov 2026.
 ```
 
-## Web frontend (in progress)
-Ask a question, watch the check run, then approve, change or reject the draft. `pnpm --dir web install && pnpm --dir web build` once, then `uv run fairrent web` (http://127.0.0.1:3000) beside `uv run fairrent serve`. `fairrent web` needs `FAIRRENT_API_TOKEN`; the browser never receives it. Anyone on this machine who can reach the page can approve reports (ADR-0019). Checks: `pnpm --dir web check`, and `pnpm --dir web e2e` for the browser tests (replay mode, no key; needs PostgreSQL's `initdb`, `pg_ctl` and `psql`, and `pnpm --dir web exec playwright install chromium` once). Needs Node 22 or newer and pnpm 10.
+© State of New South Wales. For current information go to www.nsw.gov.au.
 
-The screenshots show **demo data**: made-up rents and scripted model text from the browser tests (`pnpm --dir web screenshots`).
+## How it works
+
+1. You give a suburb or postcode, bedrooms, dwelling type and asking weekly rent, in the web form, the HTTP API or the terminal.
+2. A LangGraph agent reads rent records through its own MCP server, which can only read. Too few records widens the search step by step.
+3. Code and SQL compute every median, range and percentile. The model only reads a typed request and writes the explanation, and the draft is checked against the figures.
+4. A human approves, asks for changes or rejects. Only an approved draft becomes a report.
+
+A percentile and a fair range are shown only with at least 20 matching records. With 8 to 19 there is a draft without them, and with fewer than 8 there is no report.
+
+**Stack:** Python 3.12, uv, LangGraph, FastMCP, FastAPI, Postgres, Next.js. The model is one setting (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini's free tier (default) or a local model through Ollama. Paid tiers, Anthropic included, are refused until their costs are accounted for.
+
+## Try it without an API key or a database
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```
+uv sync
+uv run pytest -q
+uv run python evals/run_evals.py --provider gemini --model gemini-3.5-flash-lite
+```
+
+The tests use scripted models, and tests that need Postgres use a throwaway local cluster (skipped if `initdb` is missing). The evals replay recorded model replies through the real agent against made-up data: no network, database or key.
+
+## Run it with real data
+
+Needs PostgreSQL with PostGIS. Create a database (`createdb fairrent`), then copy the example settings, make the copy readable only by you (the program refuses it otherwise) and fill it in:
+
+```
+cp .env.example .env && chmod 600 .env
+```
+
+```
+uv run fairrent migrate --admin-user <superuser>
+uv run fairrent fetch --load                                    # boundaries and the latest NSW month
+uv run fairrent fetch --source nsw_bonds --backfill 24 --load   # 24 months, for enough records
+uv run fairrent doctor
+```
+
+`doctor` reports on the settings and database access without printing any value. Then either ask in the terminal (`uv run fairrent ask "..." --synthetic --live`), or start the API and the web app.
+
+### Web app
+
+```
+pnpm --dir web install && pnpm --dir web build   # once
+uv run fairrent serve                            # one terminal
+uv run fairrent web                              # another, then open http://127.0.0.1:3000
+```
+
+Needs Node 22 or newer and pnpm 10. `serve` replays recorded replies, which only answers requests already recorded: add `--live` for your own (made-up) ones. The web app holds the API token itself, so the browser never receives it. Anyone on your machine who can reach the page can approve reports ([ADR-0019](docs/adr/0019-web-frontend-loopback-proxy.md)): it is not built to be exposed to a network.
+
+The screenshots show **demo data**: made-up rents and scripted model text from the browser tests.
 
 | Screen (demo data) | 390px | 834px | 1280px |
 |---|---|---|---|
@@ -69,29 +85,76 @@ The screenshots show **demo data**: made-up rents and scripted model text from t
 | Run | ![Check running, demo data, 390px](docs/screenshots/run-390.png) | ![Check running, demo data, 834px](docs/screenshots/run-834.png) | ![Check running, demo data, 1280px](docs/screenshots/run-1280.png) |
 | Review | ![Draft under review, demo data, 390px](docs/screenshots/review-390.png) | ![Draft under review, demo data, 834px](docs/screenshots/review-834.png) | ![Draft under review, demo data, 1280px](docs/screenshots/review-1280.png) |
 
-## Run it without an API key (replay)
+Web checks: `pnpm --dir web check` (lint, types, tests, a search of the build for the token). Browser tests: `pnpm --dir web e2e`, in replay mode with no key; they need `initdb`, `pg_ctl`, `psql` and, once, `pnpm --dir web exec playwright install chromium`.
 
-The model calls made by `fairrent ask --live` are recorded in `evals/recordings/` (hashed keys, synthetic requests only; `tests/test_recordings_clean.py` checks every row against a strict schema and rejects key-, token-, URL-, email- and path-shaped strings and free text). **Do not use `--live` with real personal input: the recording is written into this directory and could be committed.** Replay is the default, makes no network call and needs no real key.
+### HTTP API
 
-1. `uv sync` then `uv run pytest -q`: the whole test suite replays scripted models and needs no key. Tests that need Postgres use a throwaway local cluster and skip if `initdb` is missing.
-2. `fairrent ask` in replay: set `MODEL_PROVIDER=gemini`, `MODEL_NAME=gemini-3.5-flash-lite` (the model the recordings were made with; a different name finds no recording) and any placeholder of 24 or more characters for `GEMINI_API_KEY` (it is never sent in replay). Then `uv run fairrent ask "write me a poem" --synthetic` replays the committed recording and is rejected. The recorded rent report depends on the exact rows in the database (the prompt carries the facts), so the full `2-bed unit in postcode 2300` replay only matches a database loaded with the same NSW monthly file; against other data you get a clear "no recording" message, never a model call.
-3. `uv run python evals/run_evals.py --provider gemini --model gemini-3.5-flash-lite` replays the evals through the real graph against synthetic fixtures (no database, network or key). Tasks with no recording report `no_recording`; the 15 Victoria tasks report `skipped_not_built`.
+`uv run fairrent serve` listens on 127.0.0.1:8000 (`--port` to change). It needs `FAIRRENT_API_TOKEN` (32 or more characters; `openssl rand -hex 32`) and `FAIRRENT_APPROVER`. To use the example below, export the same token in your shell. Send either a `message` or the form's `request` (`area_text`, `bedrooms`, `dwelling_type`, `asking_weekly_rent_aud`), which needs no model call to read it. In replay mode a request with no recording ends `error` / `NO_RECORDING`.
 
-## LLM provider and data note (read before using real input)
+```
+curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d '{"message": "2-bed unit in postcode 2300, asking $520/week", "synthetic": true}'
+```
 
-The default provider is the Gemini API free tier. Google's official pricing page lists "Used to improve our products: Yes" for the free tier and "No" for the paid tier ([source](https://ai.google.dev/gemini-api/docs/pricing), checked by the project owner on 2026-12-20), and humans may review free-tier data. So:
+Endpoints and errors: [SPEC](docs/SPEC.md) section 14.
 
-- During development use **only test or synthetic inputs**.
-- Real users require a paid key or a local model (Ollama). The app refuses to start with `MODEL_TIER=free` and `ALLOW_REAL_USER_DATA=true`.
-- `MODEL_NAME` has no default: set it explicitly. API keys live only in `.env`, never in logs, traces, checkpoints or errors. Request text is replaced by a placeholder after parsing.
-- Free-tier quotas are small and per project. A 429 is retried with backoff; a daily-quota error stops with a clear message.
+## Before you type anything real
 
-Details: `docs/adr/0007-provider-agnostic-llm-layer.md`.
+The default model is the Gemini API free tier. Google's pricing page lists "Used to improve our products: Yes" for the free tier ([source](https://ai.google.dev/gemini-api/docs/pricing), checked 2026-12-20), and people may review that data.
+
+- Use **only made-up input** with the free tier. The app refuses to start with `MODEL_TIER=free` and `ALLOW_REAL_USER_DATA=true`. Real users need a local model (Ollama): paid tiers are not supported yet.
+- Do not use `--live` with personal input: replies are recorded under `evals/recordings/` and could be committed.
+- Keys live only in `.env`, never in logs, checkpoints or errors.
+- Checkpoints and reports are due for deletion 30 days after a run starts, but nothing is deleted by itself: `uv run fairrent purge` lists what is due and `--apply` deletes it. Schedule it.
+
+## Data
+
+| State | Source | Used in reports |
+|---|---|---|
+| NSW | Fair Trading rental bond lodgements (individual records, by postcode) | yes |
+| NSW and VIC | ABS statistical boundaries (suburbs and adjacent postcodes) | yes |
+| VIC | Homes Victoria moving annual medians | not yet (see roadmap) |
+
+`uv run fairrent fetch [--source NAME] [--load]` downloads into `data/quarantine/`, checks the file, and only then moves it to `data/raw/`. Nothing loads without `--load`. A blocked download or a web page in place of a file is refused and never worked around ([ADR-0008](docs/adr/0008-automated-source-fetching.md)); such a source is imported by hand with `uv run fairrent import --source NAME --file PATH`, which runs the same checks. Details and exit codes: [SPEC](docs/SPEC.md) section 9.
+
+Raw data files are not part of this repository.
+
+To keep the data current and old runs purged, schedule both from the repository directory, for example with cron:
+
+```
+0 6 1 * * cd /path/to/fairrent && uv run fairrent fetch --load >> data/fetch.log 2>&1
+30 6 * * * cd /path/to/fairrent && uv run fairrent purge --apply >> data/purge.log 2>&1
+```
+
+## Data attribution
+
+All three data sources are licensed CC BY 4.0 and need the credit below. Reports carry the matching line in their "Data sources" section.
+
+- **NSW rental bond lodgements** (NSW Fair Trading): "© State of New South Wales. For current information go to www.nsw.gov.au." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town** (Homes Victoria, via DataVic): "Homes Victoria, Rental Report - Quarterly: Moving Annual Rents by Suburb and Town, CC BY 4.0." Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Not loaded yet.
+- **Australian Statistical Geography Standard boundaries**: "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The software is MIT licensed (see `LICENSE`); the data keeps its own licence. Reports are general information, not advice.
 
 ## Eval results
 
-Compare providers with `uv run python evals/run_evals.py --provider {gemini,anthropic,ollama} --model ID`. Synthetic data only. A run stopped by a quota is reported as incomplete, never as a pass.
+`uv run python evals/run_evals.py --provider gemini --model ID` runs the evals on made-up data; `--live` records new replies (free Gemini only). A run stopped by a quota is reported as incomplete, never as a pass. The row below replays recorded replies, so it measures no latency or tokens.
 
 <!-- run-agent-evals updates this table -->
-| Date | Provider | Model | Tier | Run | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost |
+| Date | Provider | Model | Tier | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost | Run |
 |------|----------|-------|------|-----|-----------|---------|---------------|---------|--------|------|
+| 2026-12-22 | gemini | gemini-3.5-flash-lite | free | 25/25 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.8 | 0.0s | not reported | $0 (free tier) | complete |
+
+## Roadmap
+
+- **Victoria:** the adapter for moving annual medians. Medians give no percentile, so Victorian reports will use a range from adjacent suburbs, labelled as indicative.
+- **Tracing** with Langfuse.
+- **Paid models:** complete cost accounting before any paid tier is allowed (today they are refused).
+- **Ambiguous areas:** show the candidate suburbs with postcodes to pick from.
+
+## Documents
+
+[Specification](docs/SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Decision records](docs/adr/) · [Design system](docs/design/DESIGN.md) · [Build log](BUILD_LOG.md)
+
+Formerly named CompSight, a sales-comparables tool; renamed FairRent when the product became a rental fair-rent checker.

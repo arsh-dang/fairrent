@@ -6,7 +6,7 @@ Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built 
 
 A renter gives an area, bedrooms, dwelling type and asking weekly rent. A LangGraph agent turns the request into a validated query, calls a read-only MCP server for rental data, checks the results, drafts a one-page report, and pauses for a human to approve, revise or reject it. The MCP server exposes three common tools. Behind them, one adapter per state hides how that state's data is shaped: NSW publishes record-level bond lodgements by postcode, Victoria publishes suburb medians. Every result carries a `basis` (`record` or `median`) so the report never treats a median as a distribution. The agent never touches the database directly.
 
-Four processes: the **web server** (Next.js on 127.0.0.1, holds the API token and adds it to the requests it forwards, ADR-0019; `web/`, Ask, run and review screens built), the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse receives traces. Loaders run separately with a write role.
+Four processes: the **web server** (Next.js on 127.0.0.1, holds the API token and adds it to the requests it forwards, ADR-0019; `web/`, Ask, run and review screens built), the **API** (FastAPI, hosts the graph), the **MCP server** (FastMCP, stdio child of the API, SELECT-only DB role) and **Postgres** (rent data plus graph checkpoints). Langfuse will receive traces (planned, not built). Loaders run separately with a write role.
 
 ## Codemap (built so far: redact, config, cli, fetch/, loaders/nsw_bond, dbconfig, db, adapters/nsw_bond, mcp/server, migrate, budget, replay, llm client, evals; the rest is planned)
 
@@ -51,7 +51,8 @@ src/fairrent/
     pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     (nodes/ is planned: split graph.py by node when it grows)
   api.py               local HTTP API: bearer auth, background runs, status-only SSE, /runs endpoints (SPEC 14, ADR-0017) (built); shares tool, replay-client and log wiring with `ask.py`, which owns it
-  tracing.py           Langfuse hooks
+  tracing.py           Langfuse hooks (planned, not built)
+(repo root) .github/workflows/ci.yml  every check with no key or secret: python (PostGIS service, replay evals, pip-audit), web (check, pnpm audit), browser (Playwright)
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
 evals/                 tasks.json (40 tasks), run_evals.py (replay default, --live), recordings/
@@ -124,7 +125,7 @@ flowchart LR
     VIC -->|SELECT-only role| PG
     API -->|checkpoints| PG2[(Postgres<br/>checkpoints)]
     API -->|LLMClient via LangChain chat models| LLM[LLM provider<br/>gemini default / anthropic / ollama]
-    API -->|traces| LF[Langfuse]
+    API -.->|traces, planned| LF[Langfuse]
     SRC1[NSW Fair Trading<br/>bond lodgements] -.->|fairrent fetch, quarantine then data/raw| L1[nsw_bond loader]
     SRC2[Homes Victoria<br/>Rental Report] -.->|fairrent import (manual: dffh host returned 403)| L2[vic loader]
     L1 -->|write role| PG

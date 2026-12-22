@@ -1,0 +1,104 @@
+# Every check, with no API key and no secret: models are scripted or replayed, and rents are made up.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgis:
+        # for the geography tests only; it holds nothing and is thrown away with the job
+        image: postgis/postgis:18-3.6@sha256:530bb81ad6c5993ae870ea66095d9dc758ef5866007186833f31fb2bebdd5791
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    env:
+      REQUIRE_PG: "1"
+      REQUIRE_POSTGIS: "1"
+      FAIRRENT_TEST_POSTGIS: "host=127.0.0.1 port=5432 user=postgres"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - name: Put the Postgres server programs on the path
+        run: pg_config --bindir >> "$GITHUB_PATH"
+      - run: uv sync --locked
+      - name: Lint and types
+        run: |
+          uv run ruff format --check .
+          uv run ruff check .
+          uv run mypy src
+      - name: Tests
+        run: uv run pytest -q
+      - name: Recordings hold no key, address or free text
+        run: uv run pytest -q tests/test_recordings_clean.py
+      - name: Replay evals
+        run: uv run python evals/run_evals.py --provider gemini --model gemini-3.5-flash-lite
+      - name: Audit Python dependencies (any known vulnerability fails)
+        run: |
+          uv export --frozen --all-groups --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+          uv run pip-audit --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: pnpm --dir web install --frozen-lockfile
+      - name: Lint, types, tests, development-server and build checks
+        run: pnpm --dir web check
+      - name: Audit web dependencies
+        run: pnpm --dir web audit --audit-level high
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Put the Postgres programs on the path
+        run: pg_config --bindir >> "$GITHUB_PATH"
+      - run: uv sync --locked
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web exec playwright install --with-deps chromium
+      - name: Browser tests in replay mode
+        run: pnpm --dir web e2e

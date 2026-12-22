@@ -3,7 +3,8 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
-- 2026-12-23: PRODUCT PASS COMMITTED, NOT PUSHED (AC-116..119: shell, hero, range bar, two columns, About). 1778 Python, 182 web, 26 browser tests; replay 31/31. Suburb names not built.
+- 2026-12-23: VISUAL REVIEW FIXES AND SUBURB NAMES COMMITTED, NOT PUSHED (AC-117, AC-119..120). 1802 Python, 182 web, 26 browser tests; replay 31/31. Waiting on the user: LinkedIn URL (`LINKEDIN_URL` in web/src/lib/credits.ts), new README live-report picture.
+- 2026-12-23: PRODUCT PASS COMMITTED, NOT PUSHED (AC-116..119: shell, hero, range bar, two columns, About). 1778 Python, 182 web, 26 browser tests; replay 31/31.
 - 2026-12-23: LANDING REDESIGN AND BRAND COMMITTED, NOT PUSHED (axe in browser tests, AC-114..115). 1768 Python, 176 web, 18 browser tests.
 - 2026-12-22: SECOND LIVE-RUN FIXES PUSHED (up to 6ef5c29, CI passed; AC-110..112, [ADR-0024](adr/0024-v1-scope-all-nsw.md): v1 is all of NSW). Then 28ef464, NOT PUSHED: equal-to-median wording (AC-113) and the real approved report in README and `first-run.md`. 1759 Python, 169 web, 13 browser tests; replay 31/31.
 - 2026-12-22: LIVE-RUN FIXES COMMITTED (930a437; [ADR-0023](adr/0023-unusually-low-verdict-and-code-written-explanation.md), AC-107..109): unusually-low verdict, code-written explanation, model writes only checked points, invisible characters and rebuilt entities removed. 1726 Python, 164 web, 12 browser tests; full replay 31/31. Next: user re-runs the live check, README screenshot, `first-run.md`, public.
@@ -13,15 +14,13 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 - 2026-12-21: Licences verified by the user. `fairrent fetch` (ADR-0008, SPEC 9.1, AC-36..43) and `fairrent import` + wide-median checks (AC-44..47, Amendment C) BUILT, mutation-checked, four review rounds. Real runs: NSW Nov 2026 fetched clean (24,364 rows, 31 rejected, 142 unknown) and sits in `data/raw/nsw_bonds/`; Victoria got HTTP 403 from the dffh host, so it is a manual source: the Jun 2026 file (`data/inbox/vic_moving_annual/`) was imported in learning mode, then released to `data/raw/` once the user approved the 7 `expected_sheets` (DECISION K3; 1,022 rows, 0 rejected). NSW loader BUILT (SPEC 9.2, AC-48..52, ~560 tests): not yet run against the user's database; real file parses to 23,722 loadable rows (32 bad, 610 unknown). NSW query adapter + MCP tools BUILT (adjacency now comes from the ABS-built tables, K16).
 
 ## Decisions made
+- 2026-12-23 DECISION (user; visual review): hero height capped (~640px); sample card ~1.5x with the range bar as focal point; wider Area field; links styled by role; About gets ADR titles as link cards, "Built by Arsh Dang" (LinkedIn URL from the user, never guessed), stack chips, results read from eval/CI output, "How it was built"; retake README screenshot; find the early browser-test failures or note them; checks, reviewers, commit, no push.
+- 2026-12-23 DECISION (user): suburb names as the advisor described (added after the draft check; prompts and recordings unchanged), ranked by the share of the postcode's area each covers, labelled "includes".
 - 2026-12-23 DECISION (user; product pass): one shell on every page (footer at the bottom on a pale band; header "How it works", "About", GitHub); 56/32px hero with a sample report beside it; numbered steps with icons; "Why trust it"; report range bar from facts; two columns with a sticky decision panel from 1024px; About page; suburb names by nearby postcodes; screenshots 390/1024/1440; reviewers, commit, no push.
 - 2026-12-23 DECISION (user): coverage line is a static "Covers New South Wales." from the same constant as the uncovered-state message; no data month, no ADR.
 - 2026-12-23 DECISION (user): commit both SVGs as supplied, content-credential record kept (an exception to "no other company named", K31); README credits "Icon designed with Claude."; add a dark-theme logo (white wordmark, same mark) via `<picture>`; checks, commit, no push.
 - 2026-12-23 DECISION (user; redesign and brand): user's icon and logo (favicon, 180px icon, top bar, README); hero 48/32px; "How it works" on a pale band; landing footer with the report's credit lines; check 390 and 1440px; design reference borrowed for principles only, never committed; DESIGN.md stays authority with a design note; commit, no push.
 - 2026-12-23 DECISION (user; landing page review): test-first with axe checks: button "Check rent" (user: "text on wide screens; icon-only below the breakpoint"; built as DESIGN.md's wide, 1128px, because from 744px the Area field was clipped), proper labels, 32px h1, "$" and "/week", example link, 3-step how it works, coverage line from data, 390px stacked; commit, no push.
-- 2026-12-22 DECISION (user): provider-side rate and quota limits show the neutral limit card like our own (draft still kept). `first-run.md` old section is labelled Dec 22 (local date). One more spec review of the eval gate, then commit all and push.
-- 2026-12-22 DECISION (user; redraft brief): option C, ADR-0022: a redraft that fails for a listed reason (no recording, draft check, model quota, rate limit, unavailable, unreadable budget) returns to review with the old draft; limit breaches and unknown errors still end the run. Spec and security re-review. Then gitleaks.
-- 2026-12-22 DECISION (user): go-public order: README, CI (with `pip-audit` and `pnpm audit`, failing on high severity), redraft advisor brief, final gitleaks scan. The user does a manual live run before going public and reports back. README gets a roadmap: Victoria adapter, Langfuse tracing, paid-model cost accounting, area candidates with postcodes.
-- 2026-12-22 DECISION (user, step 6 review): apply fixes 1-8 test-first, re-run security-reviewer only, commit and push if clean. CI is on the go-public checklist; the 390px decision bar is polish. Then the go-public pass: README, CI, redraft-keeps-draft, gitleaks.
 - 2026-12-22 DECISION K38 (user, [ADR-0019](adr/0019-web-frontend-loopback-proxy.md) Amendment 2): the web client keeps only the run id in `sessionStorage` (exception to "no storage"), so a reload does not lose a run; no renter text.
 - 2026-12-22 DECISION K37 (user; structured-input brief, option A approved): [ADR-0021](adr/0021-structured-request-input.md): `POST /runs` takes `message` or `request`; no parse call for the form. Ambiguous area: ask for a postcode. Every run that starts counts towards the hourly limit (out of coverage too); a 422 does not. New `NO_RECORDING` code for unrecorded replay requests.
 - 2026-12-22 DECISION K36 (user; step 2 review, advisor brief skipped by the user): fix all 12. `--dev` removed from the token-holding launcher; UI work uses plain `next dev` with no token against a stub API; `AGENTS.md` gitignored and Next's MCP endpoint off. Then the structured-input advisor brief, before step 3.
@@ -103,7 +102,6 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Decision bar at 390px: "Reject" wraps to a second row.
 
 ## Open questions
-- 2026-12-23: suburb names beside nearby postcodes: decision-advisor recommends an output-only `suburbs` field on `nearby_areas` items (largest two, "and others"); waiting for the user.
 - Backlog, after launch: show area candidates with postcodes for the renter to pick (tool contract change).
 - Runs paused before 53ba813 would publish their old draft uncleaned on approval (only possible if `fairrent serve` was used before it): reject them.
 - Before supplying prices: a failed attempt that a retry then recovers from adds no cost (`llm.py` counts only returned replies), and usage shown for an `INTERNAL` run omits the failed node's calls.
@@ -116,13 +114,15 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Deferred (security review, low): add `defusedxml` so openpyxl uses it (expat already limits entity expansion); stream loader inserts if a month ever exceeds ~250k rows (MAX_ROWS refuses beyond that).
 
 ## Next steps
+- Backlog: rank nearby suburb names by ABS census population instead of area.
 - NEXT: user pushes, then public (live checks passed 2026-12-23: 2000 unusually low, 2300 above, 2650 regional, 3216 not covered; 2000 and 2650 first ran in old web code). Polish: at 390px the decision bar's Reject wraps. See Go-public checklist.
-- Backlog: show suburb names beside nearby postcodes (user, second live run).
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.
 4. Later: runtime `db.py` pool, tracing. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output in LLMClient (usage counting done in K11 step 1; limits enforced since K20); dependency audit in CI; langfuse dep.
 
 ## Gotchas learned
+- 2026-12-23: the intermittent browser-test failures were the header `<Link>` prefetching `/about`: the token-leak check could not read the unfinished response. Fixed with `prefetch={false}`. Repeating tests in one server (`--repeat-each`) fails on the run limit; run the suite again instead.
+- 2026-12-23: a container token named like a spacing token (`pill`) silently takes the spacing value in `max-w-*`.
 - 2026-12-22: the web theme resets Tailwind's spacing base, so `p-0`, `py-0`, `gap-0` etc. generate nothing and fail silently (a styles test bans them). Next allows one dev server per project: stop `next dev` before `pnpm --dir web check`.
 - 2026-12-22: A Starlette `StreamingResponse` generator may never start when the client leaves at once, so its `finally` never runs: release resources around the response's `__call__`. The test needs a `send` that yields.
 - 2026-12-22: Clean user text only after redacting it: stripping characters splits a secret so the redactor cannot match it.

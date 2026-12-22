@@ -2,6 +2,12 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Visual review fixes and suburb names
+- Hero spaced by padding, larger sample card with the figures on its range bar, links styled by role, About with decision cards, results counted by `scripts/results.py`, tech stack and authorship. Nearby cheaper areas now read "2291 (includes X, Y and others)" (ADR-0014 amendment 1).
+- Decision: user's review and the advisor's option for suburb names. Overridden: n/a.
+- Caught by the data reviewer: the first ranking multiplied the overlap area by the share of the suburb; the test fixture tied the two together and hid it.
+- The intermittent browser failures were the header prefetching `/about` under the token-leak check.
+
 ## 2026-12-23: Product pass on the web app
 - One shell on every page, a 56px hero with a labelled sample report, numbered steps, "Why trust it", a range bar from code-computed positions (`view.range`), a sticky decision panel from 1024px and an About page.
 - Decision: user's specification. Overridden: n/a. The range bar is for individual records only, after review: the draft prints no range for median data.

@@ -23,7 +23,9 @@ def suburb(
     parts: list[tuple[str, float]],
     state: str = "NSW",
     key: str | None = None,
+    area: float | None = None,
 ) -> None:
+    """`area` is the overlap with each postcode, m2; by default it follows the share."""
     from fairrent.areanames import name_key
 
     best = max(parts, key=lambda p: p[1])[0]
@@ -33,7 +35,7 @@ def suburb(
                 "INSERT INTO rent.suburb_postcode (state, suburb_code, suburb_name, name_key, "
                 "postcode, area_m2, share, is_primary, source_edition) "
                 "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                (state, code, name, key or name_key(name), postcode, 1e6 * share, share,
+                (state, code, name, key or name_key(name), postcode, area or 1e6 * share, share,
                  postcode == best, EDITION),
             )  # fmt: skip
 
@@ -256,3 +258,27 @@ def test_pooling_with_no_neighbour_data_stays_unpooled_and_says_so(
 def test_the_adapter_has_no_adjacency_argument_or_file() -> None:
     assert not hasattr(adapter, "ADJACENCY_FILE") and not hasattr(adapter, "_load_adjacency")
     assert not (Path(adapter.__file__).parent / "data" / "nsw_postcode_adjacency.json").exists()
+
+
+def test_nearby_names_the_suburbs_that_cover_most_of_each_postcode(
+    clean: Path, server: Any
+) -> None:
+    border(clean, "2300", "2291", 1600)
+    add(clean, [500] * 3, postcode="2300")
+    add(clean, [500] * 3, postcode="2291")
+    # ranked by the area each covers in the postcode, not by how much of the suburb that is:
+    # share is of the suburb's own area, area_m2 is the overlap itself
+    suburb(clean, "20001", "Small Corner", [("2291", 1.0)], area=2_000)
+    suburb(clean, "20002", "Merewether (NSW)", [("2291", 0.2)], area=900_000)
+    suburb(clean, "20003", "The Junction", [("2291", 0.9)], area=500_000)
+    suburb(clean, "20004", "<b>Odd</b>", [("2291", 0.8)], area=800_000)  # not a name: left out
+    (item,) = call(server, "nearby_areas", area="2300")["nearby"]
+    assert item["suburbs"] == ["Merewether", "The Junction"] and item["more_suburbs"] is True
+
+
+def test_a_postcode_with_no_suburb_keeps_just_its_number(clean: Path, server: Any) -> None:
+    border(clean, "2300", "2291", 1600)
+    add(clean, [500] * 3, postcode="2300")
+    add(clean, [500] * 3, postcode="2291")
+    (item,) = call(server, "nearby_areas", area="2300")["nearby"]
+    assert "suburbs" not in item and "more_suburbs" not in item

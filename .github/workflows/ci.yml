@@ -50,8 +50,11 @@ jobs:
         run: uv run pytest -q
       - name: Recordings hold no key, address or free text
         run: uv run pytest -q tests/test_recordings_clean.py
+      # scripts/results.py counts the same run: change the model in both
       - name: Replay evals
         run: uv run python evals/run_evals.py --provider gemini --model gemini-3.5-flash-lite
+      - name: The About page's eval and test figures are current
+        run: uv run python scripts/results.py --check evals,python
       - name: Audit Python dependencies (any known vulnerability fails)
         run: |
           uv export --frozen --all-groups --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
@@ -100,5 +103,7 @@ jobs:
       - run: uv sync --locked
       - run: pnpm --dir web install --frozen-lockfile
       - run: pnpm --dir web exec playwright install --with-deps chromium
+      - name: The About page's web and browser test counts are current
+        run: uv run python scripts/results.py --check web,browser
       - name: Browser tests in replay mode
         run: pnpm --dir web e2e

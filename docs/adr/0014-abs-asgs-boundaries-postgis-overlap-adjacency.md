@@ -19,3 +19,14 @@ NSW bond data is by postcode, but renters name suburbs. The ABS publishes no 202
 - One new dependency (`pyshp`); PostGIS tests need a PostGIS-capable Postgres and are skipped without one.
 - A raised cap is per source and bounded in code, so it cannot spread to other sources. A wrong share or adjacency value would quietly pool the wrong postcodes, so the derived tables are rebuilt from the pinned files only and tested with corner, sliver and multi-postcode fixtures.
 - Reversible: drop the three tables and the `geo` schema; nothing else depends on them.
+
+## Amendment 1 (2026-12-23): suburb names on nearby postcodes
+
+Accepted by the user. Each `nearby_areas` item may carry `suburbs` (at most two) and `more_suburbs`, so "The tool contract keeps its shape" now means apart from these two optional fields.
+
+- Ranked by the overlap area (`rent.suburb_postcode.area_m2`), which within one postcode is the order of the share of the postcode each suburb covers. The label is "includes".
+- A name is printed only if it is letters, spaces, apostrophes, hyphens and full stops, after any trailing bracketed note.
+- Names join the draft and view after the writer's text has been checked. No prompt holds them, so recordings are unchanged, and a name such as "Five Dock" cannot trip the check for figures written as words.
+- Rejected: names in the model's facts (every drafting recording would need a live re-record); a fourth tool.
+- Later: rank by ABS census population instead of area.
+

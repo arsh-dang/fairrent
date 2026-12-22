@@ -75,13 +75,16 @@ breakpoints:
   md: 744px
   split: 1024px
   lg: 1128px
-  xl: 1280px
+  xl: 1440px
 containers:
   report: 720px
   search: 960px
-  entry: 800px
+  entry: 816px
   panel: 320px
   page: 1184px
+  stage: 1344px
+  sample: 480px
+  area: 200px
 touch-target: 44px
 rounded:
   button: 8px
@@ -464,7 +467,7 @@ Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothi
 Base 8px with a 4px half step: `xxs` 4, `base` 8, `sm` 12, `md` 16, `lg` 24, `xl` 32, `xxl` 48, `section` 64, `band` 80.
 
 ### Container
-One centred column: 720px for the report alone, at most 800px for the search pill, 1184px for two columns (a 320px panel). 24px inside cards, 32px between blocks, 64px between page sections.
+One centred column: 720px for the report alone, at most 816px for the search pill, 1184px for two columns (a 320px panel). 24px inside cards, 32px between blocks, 64px between page sections.
 
 ### Order and space
 Order on the run view: headline, verdict badge, gap to the median, comparables, nearby cheaper areas (cheapest first), what this means, caveats, data sources. One thing at a time: space, not boxes, separates them.
@@ -477,13 +480,16 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") and a blue pill button named "Check rent": icon and words on wide screens (1128px and over), icon only below. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
 - **Below the pill:** an example that fills the form without sending it.
 - **App bar:** every page, under the demo banner: the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
-- **Hero:** fills the first screen, centred vertically. The headline, one line and the pill; a sample report card beside them from 1280px, below them otherwise. The picture of the product is the only decoration.
-- **Sample report:** a still report card labelled "Example", with made-up figures that say so.
+- **Hero:** spaced by padding (80px), at most about 640px tall on a wide screen. The headline, one line and the pill; a sample report card beside them from 1440px, below them otherwise. The picture of the product is the only decoration.
+- **Sample report:** a still report card labelled "Example", with made-up figures that say so. It is 480px wide, and its range bar is large, with the figures written on it.
 - **Range bar:** for individual records only: a soft track, the typical range as an outlined band (the outline is the 3:1 control border), a tick at the median and a round marker at the asking rent in the verdict's colour. The four figures are written under it and one sentence says where the rent sits; the drawing is hidden from screen readers.
 - **Step band:** "How it works" in three numbered circles with a simple line icon and a title, side by side from 744px, on the soft surface from edge to edge. No borders, no shadows.
 - **Trust strip:** "Why trust it", three short points on the canvas.
 - **Site footer:** every page, on the soft surface at the bottom of the window or lower: "FairRent" and "Covers New South Wales." on the left; the same credit and licence lines as a report ("CC BY 4.0" is the link) and "General information, not advice." on the right.
 - **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
+- **Links by role:** top-bar links in ink without underline (underlined and darker blue on hover); GitHub a quiet ghost button with an icon; the example a soft pill chip; "Check another rent" and "Try again" outlined buttons; links inside prose always underlined. All keep the focus ring.
+- **Link cards:** About's decision links: a hairline card with the decision's title and its number.
+- **Chips:** the tech stack, soft-surface pills; not interactive.
 - **Step stream:** the run's steps in plain words with done, current and waiting marks; a polite live region.
 - **Report card:** the headline written by code (verdict, median and gap, percentile, typical range, recent leases), then the sections listed under Layout, ending with negotiation points when the report has them.
 - **Verdict badge:** icon and words. "No verdict" appears only when the data cannot support one (thin record data, or a median area with fewer than two adjacent suburbs or no matching bedrooms or type); median areas otherwise get a verdict against the indicative range. It never guesses.
@@ -503,7 +509,7 @@ Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` 
 | Narrow | under 744px | 16px page gutter |
 | Medium | 744px to 1127px | 32px gutter; from 1024px (`split`) a report has its decision panel beside it |
 | Wide | 1128px and over | Column at its maximum width; 48px gutter |
-| Extra wide | 1280px and over (`xl`) | The sample report sits beside the form |
+| Extra wide | 1440px and over (`xl`) | The sample report sits beside the form |
 
 ### Touch targets
 At least 44px by 44px; the search button and the approval buttons are 48px high.

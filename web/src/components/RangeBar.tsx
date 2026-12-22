@@ -10,15 +10,27 @@ const MARKER: Record<NonNullable<Verdict>, string> = {
   unusually_low: "fill-above-ink",
 };
 
-export function RangeBar({ range, verdict }: { range: Range; verdict: Verdict }) {
+// `large` is the landing card's drawing, where the bar is the picture: the figures sit on it
+export function RangeBar({ range, verdict, large }: { range: Range; verdict: Verdict; large?: boolean }) {
+  const [top, height] = large ? [40, 24] : [10, 12];
+  const middle = top + height / 2;
+  const figure = (at: number, y: number, text: string) => (
+    <text x={`${at}%`} y={y} textAnchor="middle" className="fill-ink text-step tabular-nums">
+      {text}
+    </text>
+  );
   return (
     <figure className="mt-lg">
       <figcaption className="text-caption text-ink-muted">{range.label}</figcaption>
-      <svg aria-hidden="true" width="100%" height="32" className="mt-base overflow-visible">
-        <rect y="12" width="100%" height="8" rx="4" className="fill-surface-soft" />
-        <rect x={`${range.low_at}%`} y="10" width={`${range.high_at - range.low_at}%`} height="12" rx="6" strokeWidth="1" className="fill-hairline stroke-border-control" />
-        <line x1={`${range.median_at}%`} x2={`${range.median_at}%`} y1="6" y2="26" strokeWidth="3" className="stroke-ink" />
-        <circle cx={`${range.asking_at}%`} cy="16" r="9" strokeWidth="3" className={`stroke-canvas ${MARKER[verdict ?? "within"]}`} />
+      <svg aria-hidden="true" width="100%" height={large ? 104 : 32} className="mt-base overflow-visible">
+        <rect y={middle - 4} width="100%" height="8" rx="4" className="fill-surface-soft" />
+        <rect x={`${range.low_at}%`} y={top} width={`${range.high_at - range.low_at}%`} height={height} rx={height / 2} strokeWidth="1" className="fill-hairline stroke-border-control" />
+        <line x1={`${range.median_at}%`} x2={`${range.median_at}%`} y1={top - 4} y2={top + height + 4} strokeWidth="3" className="stroke-ink" />
+        <circle cx={`${range.asking_at}%`} cy={middle} r={large ? 16 : 9} strokeWidth="3" className={`stroke-canvas ${MARKER[verdict ?? "within"]}`} />
+        {large && figure(range.asking_at, 18, range.asking)}
+        {large && figure(range.low_at, 96, range.low)}
+        {large && figure(range.median_at, 96, range.median)}
+        {large && figure(range.high_at, 96, range.high)}
       </svg>
       <p className="mt-base text-caption">{range.text}</p>
     </figure>

@@ -72,10 +72,13 @@
   --breakpoint-md: 744px;
   --breakpoint-split: 1024px;
   --breakpoint-lg: 1128px;
-  --breakpoint-xl: 1280px;
+  --breakpoint-xl: 1440px;
   --container-report: 720px;
   --container-search: 960px;
-  --container-entry: 800px;
+  --container-entry: 816px;
   --container-panel: 320px;
   --container-page: 1184px;
+  --container-stage: 1344px;
+  --container-sample: 480px;
+  --container-area: 200px;
 }

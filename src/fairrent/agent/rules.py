@@ -15,6 +15,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fairrent.agent.state import MAX_RETRIES
+from fairrent.areanames import SUBURBS_SHOWN, plain_name
 
 # SPEC 5.5: bedrooms and dwelling type are never widened.
 LADDER: tuple[dict[str, Any], ...] = (
@@ -179,6 +180,26 @@ def nearby_summary(comparison: dict[str, Any], stats: list[dict[str, Any]]) -> d
             excluded += 1
     cheaper.sort(key=lambda row: (row["median_weekly_aud"], str(row["area"])))
     return {"cheaper": cheaper, "excluded": excluded, "comparable": True}
+
+
+def name_nearby(facts: dict[str, Any], nearby: list[dict[str, Any]]) -> dict[str, Any]:
+    """The facts with each cheaper postcode followed by its suburbs, for the printed draft only.
+
+    Applied after the writer's text has been checked, so the model never sees the names (AC-120).
+    """
+    named: dict[str, str] = {}
+    for item in nearby:
+        names = [n for raw in (item.get("suburbs") or [])[:SUBURBS_SHOWN] if (n := plain_name(raw))]
+        if names:
+            if item.get("more_suburbs"):
+                listed = f"{', '.join(names)} and others"
+            else:
+                listed = " and ".join(names)
+            named[str(item.get("area"))] = f"{item.get('area')} (includes {listed})"
+    rows = [
+        {**row, "area": named.get(str(row["area"]), row["area"])} for row in facts["nearby_cheaper"]
+    ]
+    return {**facts, "nearby_cheaper": rows}
 
 
 # ---- coverage -------------------------------------------------------------------------------

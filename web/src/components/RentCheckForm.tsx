@@ -109,7 +109,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
     // no field has a name and the method is post: before the script loads, nothing is sent
     <form method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xl">
       <div className="flex flex-col gap-xxs rounded-card border border-border-control bg-canvas shadow-raised max-md:p-base md:p-xxs md:flex-row md:items-center md:rounded-pill md:pr-base">
-        <div className={`${SEGMENT} md:flex-1`}>
+        <div className={`${SEGMENT} md:flex-1 lg:min-w-area`}>
           {label("area_text", "Area")}
           <input
             {...control("area_text")}
@@ -117,7 +117,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             placeholder="Suburb or postcode"
           />
         </div>
-        <div className={SEGMENT}>
+        <div className={`${SEGMENT} md:shrink-0`}>
           {label("bedrooms", "Bedrooms")}
           <select {...control("bedrooms")}>
             <option value="">Choose</option>
@@ -129,7 +129,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             ))}
           </select>
         </div>
-        <div className={SEGMENT}>
+        <div className={`${SEGMENT} md:shrink-0`}>
           {label("dwelling_type", "Type")}
           <select {...control("dwelling_type")}>
             <option value="">Choose</option>
@@ -138,7 +138,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             <option value="other">Other</option>
           </select>
         </div>
-        <div className={SEGMENT}>
+        <div className={`${SEGMENT} min-w-touch`}>
           {label("asking_weekly_rent_aud", "Weekly rent")}
           <div className="flex items-center gap-xxs">
             <span aria-hidden="true" className="text-ink-muted">
@@ -175,7 +175,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
       <button
         type="button"
         onClick={fillExample}
-        className="mt-base min-h-touch text-left text-body text-primary underline"
+        className="mt-md inline-flex min-h-touch items-center rounded-pill bg-surface-soft px-md text-left text-label text-ink hover:bg-selected-tint"
       >
         Try an example: 2-bed unit in 2300 at $650 a week
       </button>

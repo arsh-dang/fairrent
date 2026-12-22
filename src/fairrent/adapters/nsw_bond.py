@@ -19,7 +19,7 @@ import psycopg
 from psycopg import errors as pg_errors
 
 from fairrent.adapters.errors import AdapterError
-from fairrent.areanames import display_name, name_key
+from fairrent.areanames import SUBURBS_SHOWN, display_name, name_key, plain_name
 
 log = logging.getLogger(__name__)
 
@@ -116,6 +116,25 @@ WHERE a.postcode = %(postcode)s AND a.state = 'NSW'
 ORDER BY a.shared_border_m DESC, a.neighbour
 LIMIT %(limit)s
 """
+
+
+# the suburbs in a postcode, the one covering most of it first. area_m2 is the overlap itself, so
+# within one postcode it ranks by the share of the postcode covered (`share` is of the suburb)
+_SUBURBS_IN_SQL = """
+SELECT suburb_name FROM rent.suburb_postcode
+WHERE state = 'NSW' AND postcode = %(postcode)s
+ORDER BY area_m2 DESC, suburb_name
+LIMIT 50
+"""
+
+
+def _suburbs(conn: psycopg.Connection[Any], postcode: str) -> dict[str, Any]:
+    """`suburbs` and `more_suburbs` for a nearby item, or nothing when no name is fit to print."""
+    rows = conn.execute(_SUBURBS_IN_SQL, {"postcode": postcode}).fetchall()
+    names = list(dict.fromkeys(name for row in rows if (name := plain_name(row[0]))))
+    if not names:
+        return {}
+    return {"suburbs": names[:SUBURBS_SHOWN], "more_suburbs": len(names) > SUBURBS_SHOWN}
 
 
 @dataclass(frozen=True)
@@ -353,7 +372,13 @@ class NswBondAdapter:
             return {
                 "area": {"name": target.name, "kind": target.kind, "state": STATE},
                 "nearby": [
-                    {"area": name, "relation": "adjacent", "basis": "record"} for name in names
+                    {
+                        "area": name,
+                        "relation": "adjacent",
+                        "basis": "record",
+                        **_suburbs(conn, name),
+                    }
+                    for name in names
                 ],
                 **({} if names else {"reason": "no_adjacency_data"}),
                 "source": meta["source"],

@@ -54,7 +54,7 @@ export function Report({ view }: { view: View }) {
           {view.nearby_cheaper.length ? (
             <ul aria-labelledby="nearby" className="mt-base">
               {view.nearby_cheaper.map((row) => (
-                <li key={row.area} className="flex justify-between gap-md border-b border-hairline py-sm">
+                <li key={row.area} className="flex flex-col gap-x-md border-b border-hairline py-sm md:flex-row md:justify-between">
                   <span>{row.area}</span>
                   <span className="tabular-nums">
                     {`median ${row.median}, ${row.cheaper_by} below ${baseline}`}

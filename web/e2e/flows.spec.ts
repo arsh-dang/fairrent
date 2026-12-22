@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import axe from "axe-core";
 
+import results from "../src/lib/results.json" with { type: "json" };
+
 const ORIGIN = "http://127.0.0.1:3101";
 const WIDTHS = [390, 1024, 1440];
 const LANDING = [390, 834, 1024, 1280, 1440];
@@ -191,6 +193,7 @@ const ready = (page: Page) => says(page, "The draft is ready for your review.");
 
 async function shot(page: Page, screen: string, width: number) {
   if (!SHOTS) return;
+  await page.mouse.move(0, 0); // no hover state in the picture
   await page.screenshot({
     path: `${FOLDER}${screen}-${width}.png`,
     fullPage: screen !== "report" || width >= 744, // narrow: show the bar where it sticks
@@ -307,12 +310,44 @@ for (const width of LANDING) {
     expect(parseFloat(await h1.evaluate((h) => getComputedStyle(h).letterSpacing))).toBeLessThan(0);
     await expect(page.getByText("Compare a weekly rent")).toHaveCSS("font-size", "20px");
 
+    // styled by role: the top bar's links are ink and not underlined until pointed at
+    const about = header.getByRole("link", { name: "About" });
+    await expect(about).toHaveCSS("color", "rgb(34, 34, 34)");
+    await expect(about).toHaveCSS("text-decoration-line", "none");
+    await about.hover();
+    await expect(about).toHaveCSS("text-decoration-line", "underline");
+
+    // the whole placeholder, with room to spare for another font
+    const spare = await page.getByLabel("Area").evaluate((input: HTMLInputElement) => {
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = getComputedStyle(input).font;
+      return input.clientWidth - pen.measureText(input.placeholder).width;
+    });
+    expect(spare).toBeGreaterThanOrEqual(width >= 1128 ? 16 : 0);
+    // and no list is squeezed below the width of its own words
+    const squeezed = await page.locator("form select").evaluateAll((all) =>
+      (all as HTMLElement[]).map((select) => {
+        const drawn = select.getBoundingClientRect().width;
+        select.style.width = "max-content";
+        select.style.flexShrink = "0";
+        const wanted = select.getBoundingClientRect().width;
+        select.removeAttribute("style");
+        return Math.round(Math.max(0, wanted - drawn));
+      }),
+    );
+    expect(squeezed).toEqual([0, 0]);
+
     // the sample report sits beside the form on a wide screen, below it otherwise
     const pill = (await page.locator("form > div").first().boundingBox())!;
     const card = (await page.getByRole("figure", { name: "Example report" }).boundingBox())!;
-    expect(pill.width).toBeLessThanOrEqual(800);
-    if (width >= 1280) expect(card.x).toBeGreaterThan(pill.x + pill.width);
-    else expect(card.y).toBeGreaterThan(pill.y + pill.height);
+    expect(pill.width).toBeLessThanOrEqual(816);
+    if (width >= 1440) {
+      expect(card.x).toBeGreaterThan(pill.x + pill.width);
+      expect(card.width).toBe(480);
+      const how = (await page.locator("#how").boundingBox())!;
+      const top = (await header.boundingBox())!;
+      expect(how.y - (top.y + top.height)).toBeLessThanOrEqual(640);
+    } else expect(card.y).toBeGreaterThan(pill.y + pill.height);
 
     const band = page.getByRole("region", { name: "How it works" });
     await expect(band).toHaveCSS("background-color", "rgb(244, 244, 244)");
@@ -350,7 +385,15 @@ test("the about page", async ({ page }) => {
     await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
     const links = page.getByRole("list", { name: `Decisions about ${name}` }).getByRole("link");
     expect(await links.first().getAttribute("href")).toContain("/blob/master/docs/adr/");
+    expect(await links.first().textContent()).toMatch(/^[A-Z].* .*ADR \d{4}$/);
   }
+  await expect(page.getByRole("list", { name: "Tech stack" }).getByRole("listitem")).toHaveCount(6);
+  await expect(page.getByText("Built by Arsh Dang.")).toBeVisible();
+  const shown = page.getByRole("region", { name: "Results" }).locator("dd");
+  const { evals, tests } = results;
+  await expect(shown).toHaveText(
+    [`${evals.passed}/${evals.total}`, tests.python, tests.web, tests.browser].map(String),
+  );
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     expect(await broken(page)).toEqual([]);

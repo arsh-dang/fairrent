@@ -463,6 +463,12 @@ def build_graph(
         home = str(area.get("postcode") or area.get("name") or "") or None
         body = rules.assemble_draft(facts, text, home=home)
         listed = [str(row["area"]) for row in facts["nearby_cheaper"]]
+        nearby = (state.get("nearby") or {}).get("nearby") or []
+        # the writer may not point at a listed area by a suburb's name either (AC-109)
+        listed += [
+            str(name) for item in nearby if item.get("area") in listed
+            for name in item.get("suburbs") or []
+        ]  # fmt: skip
         found = rules.body_problems(written, listed, required=revisable) + rules.draft_problems(
             body, facts
         )
@@ -477,6 +483,9 @@ def build_graph(
                 )
                 return {**update, **_end("error", DRAFT_FAILED, "DRAFT_FAILED")}
             return {**update, "draft_checks": checks, "draft_problems": found}
+        # the names join only now: the check above, and the model, saw postcodes alone
+        facts = rules.name_nearby(facts, nearby)
+        body = rules.assemble_draft(facts, text, home=home)
         cmp = state["comparison"] or {}
         if rules.credit_state(cmp) is None:  # no report without the credit its licence needs
             log.error("run %s: no data credit for this state", state.get("run_id"))

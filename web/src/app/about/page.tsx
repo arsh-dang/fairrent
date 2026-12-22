@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 
-import { REPO_URL } from "@/lib/credits";
+import { AUTHOR, AUTHOR_GITHUB, LINKEDIN_URL, REPO_URL } from "@/lib/credits";
 import { GUTTER } from "@/lib/gutter";
+import results from "@/lib/results.json";
+import { PROSE_LINK } from "@/lib/styles";
 
 export const metadata: Metadata = { title: "About FairRent" };
 
@@ -19,26 +21,28 @@ const SECTIONS = [
   {
     title: "MCP tools",
     text: "The agent reaches rental data only through three read-only tools: rent_stats, compare_rent and nearby_areas. Each checks its input, returns errors as data and says whether a figure comes from individual records or published medians.",
-    adrs: ["0006-rental-data-sources-per-state-adapters.md", "0010-store-nsw-raw-dwelling-code.md", "0014-abs-asgs-boundaries-postgis-overlap-adjacency.md"],
+    adrs: [["0006-rental-data-sources-per-state-adapters.md", "Rental data per state adapter"], ["0010-store-nsw-raw-dwelling-code.md", "Keeping the raw NSW dwelling code"], ["0014-abs-asgs-boundaries-postgis-overlap-adjacency.md", "Suburbs and neighbours from ABS boundaries"]],
   },
   {
     title: "Evals",
     text: "A set of made-up requests runs against made-up data and recorded model replies, so a change that breaks behaviour is caught without calling a model.",
-    adrs: ["0015-eval-runner-on-synthetic-tool-fixtures.md"],
+    adrs: [["0015-eval-runner-on-synthetic-tool-fixtures.md", "Evals on made-up data"]],
   },
   {
     title: "Human approval",
     text: "The graph stops before any report is final. A person approves the draft, asks for changes or rejects it. A draft nobody decides expires after seven days.",
-    adrs: ["0005-human-approval-placement.md", "0016-postgres-checkpoints-and-30-day-purge.md", "0022-keep-reviewed-draft-when-redraft-fails.md"],
+    adrs: [["0005-human-approval-placement.md", "Where a person approves"], ["0016-postgres-checkpoints-and-30-day-purge.md", "Saved runs, purged after 30 days"], ["0022-keep-reviewed-draft-when-redraft-fails.md", "A failed redraft keeps the reviewed draft"]],
   },
   {
     title: "Security",
     text: "The app and its API listen on this computer only. The browser never holds the API token. The model has no tools, code computes every figure, and text the model writes is checked before it is shown.",
-    adrs: ["0017-local-http-api.md", "0019-web-frontend-loopback-proxy.md", "0020-model-text-allowlist-by-removal.md"],
+    adrs: [["0017-local-http-api.md", "A local-only API"], ["0019-web-frontend-loopback-proxy.md", "The token stays on the server"], ["0020-model-text-allowlist-by-removal.md", "Cleaning what the model writes"]],
   },
-];
+] as const;
 
-const file = (name: string) => `${REPO_URL}/blob/master/docs/adr/${name}`;
+const file = (path: string) => `${REPO_URL}/blob/master/${path}`;
+
+const STACK = ["LangGraph", "MCP", "FastAPI", "Postgres / PostGIS", "Next.js", "Playwright"];
 
 export default function About() {
   return (
@@ -76,17 +80,77 @@ export default function About() {
           <section key={section.title} className="mt-section">
             <h2 className="text-headline">{section.title}</h2>
             <p className="mt-md">{section.text}</p>
-            <ul aria-label={`Decisions about ${section.title}`} className="mt-sm">
-              {section.adrs.map((name) => (
+            <ul aria-label={`Decisions about ${section.title}`} className="mt-md grid gap-sm md:grid-cols-2">
+              {section.adrs.map(([name, title]) => (
                 <li key={name}>
-                  <a href={file(name)} rel="noreferrer" className="inline-flex min-h-touch items-center break-all text-label text-primary-active underline">
-                    ADR {name.slice(0, 4)}: {name.slice(5, -3).replaceAll("-", " ")}
+                  <a href={file(`docs/adr/${name}`)} rel="noreferrer" className="block h-full rounded-card border border-hairline p-md hover:bg-surface-soft">
+                    <span className="block text-label">{title}</span>
+                    <span className="block text-caption text-ink-muted">ADR {name.slice(0, 4)}</span>
                   </a>
                 </li>
               ))}
             </ul>
           </section>
         ))}
+
+        <section aria-labelledby="results" className="mt-section">
+          <h2 id="results" className="text-headline">
+            Results
+          </h2>
+          <dl className="mt-md grid gap-md md:grid-cols-4">
+            {[
+              ["Evals passing", `${results.evals.passed}/${results.evals.total}`] as const,
+              ["Python tests", results.tests.python] as const,
+              ["Web tests", results.tests.web] as const,
+              ["Browser tests", results.tests.browser] as const,
+            ].map(([name, value]) => (
+              <div key={name}>
+                <dt className="text-caption text-ink-muted">{name}</dt>
+                <dd className="text-display tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-sm text-caption text-ink-muted">
+            Counted from the eval run and the test suites, and checked again by CI.{" "}
+            {results.evals.skipped} eval tasks wait for the Victoria adapter.
+          </p>
+        </section>
+
+        <section aria-labelledby="stack" className="mt-section">
+          <h2 id="stack" className="text-headline">
+            Tech stack
+          </h2>
+          <ul aria-labelledby="stack" className="mt-md flex flex-wrap gap-base">
+            {STACK.map((name) => (
+              <li key={name} className="rounded-pill bg-surface-soft px-md py-base text-label">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="built" className="mt-section">
+          <h2 id="built" className="text-headline">
+            How it was built
+          </h2>
+          <p className="mt-md">
+            With Claude Code, kept in line by a{" "}
+            <a href={file("CLAUDE.md")} rel="noreferrer" className={PROSE_LINK}>project instruction file (CLAUDE.md)</a>,{" "}
+            <a href={file("docs/adr")} rel="noreferrer" className={PROSE_LINK}>architecture decision records</a>,{" "}
+            <a href={file(".claude/agents")} rel="noreferrer" className={PROSE_LINK}>reviewer subagents</a> and{" "}
+            <a href={file(".claude/settings.json")} rel="noreferrer" className={PROSE_LINK}>hooks</a>. The{" "}
+            <a href={file("docs")} rel="noreferrer" className={PROSE_LINK}>docs</a> hold the spec and the history.
+          </p>
+          <p className="mt-lg text-label">
+            Built by {AUTHOR}.{" "}
+            {LINKEDIN_URL && (
+              <>
+                <a href={LINKEDIN_URL} rel="noreferrer" className={PROSE_LINK}>LinkedIn</a>{" · "}
+              </>
+            )}
+            <a href={AUTHOR_GITHUB} rel="noreferrer" className={PROSE_LINK}>GitHub profile</a>
+          </p>
+        </section>
       </div>
     </main>
   );

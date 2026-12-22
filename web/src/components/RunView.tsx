@@ -12,6 +12,7 @@ import { reasonMessage, redraftMessage } from "@/lib/messages";
 import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
 import { useWide } from "@/lib/useWide";
+import { OUTLINE } from "@/lib/styles";
 
 const ENDS: Record<string, Card> = {
   rejected_by_human: { label: "Rejected. No report was made", icon: "cross" },
@@ -227,7 +228,7 @@ export function RunView({
             heading.current?.focus(); // this button is about to go
             retry();
           }}
-          className="mt-md min-h-touch text-label text-primary underline"
+          className={`mt-md ${OUTLINE}`}
         >
           Try again
         </button>
@@ -245,7 +246,7 @@ export function RunView({
             setSeen(run.draft_version);
             setRefusal(null);
           }}
-          className="mt-xl h-control rounded-button border border-ink bg-canvas px-lg text-label text-ink hover:bg-surface-soft"
+          className={`mt-xl ${OUTLINE}`}
         >
           Review the new draft
         </button>
@@ -281,7 +282,7 @@ export function RunView({
       <button
         type="button"
         onClick={onDone}
-        className="mt-xl block min-h-touch text-label text-primary underline"
+        className={`mt-xl ${OUTLINE}`}
       >
         Check another rent
       </button>

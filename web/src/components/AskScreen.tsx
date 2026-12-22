@@ -17,9 +17,9 @@ export function AskScreen() {
   if (runId === null) {
     return (
       <>
-        {/* the hero has the first screen to itself */}
-        <div className={`flex min-h-[80svh] flex-col justify-center py-section ${GUTTER}`}>
-          <div className="mx-auto flex w-full max-w-page flex-col items-center gap-xxl xl:flex-row xl:items-center xl:justify-between">
+        {/* space from padding, not from the window's height */}
+        <div className={`py-band ${GUTTER}`}>
+          <div className="mx-auto flex w-full max-w-stage flex-col items-center gap-xxl xl:flex-row xl:items-center xl:justify-between">
             <div className="w-full max-w-entry">
               <h1 className="text-display md:text-hero">Is this rent fair?</h1>
               <p className="mt-md text-lead text-ink-muted">

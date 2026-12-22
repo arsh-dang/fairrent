@@ -72,6 +72,8 @@ The screenshots in this table show **demo data**: made-up rents and scripted mod
 | Progress | ![Check running, demo data, 390px](docs/screenshots/progress-390.png) | ![Check running, demo data, 1024px](docs/screenshots/progress-1024.png) | ![Check running, demo data, 1440px](docs/screenshots/progress-1440.png) |
 | Report | ![Draft under review, demo data, 390px](docs/screenshots/report-390.png) | ![Draft under review, demo data, 1024px](docs/screenshots/report-1024.png) | ![Draft under review, demo data, 1440px](docs/screenshots/report-1440.png) |
 
+The About page's eval score and test counts come from `uv run python scripts/results.py`; run it after adding tests, or CI fails.
+
 Web checks: `pnpm --dir web check` (lint, types, tests, a search of the build for the token). Browser tests: `pnpm --dir web e2e`, in replay mode with no key; they need `initdb`, `pg_ctl`, `psql` and, once, `pnpm --dir web exec playwright install chromium`.
 
 ### HTTP API

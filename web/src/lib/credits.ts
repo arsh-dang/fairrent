@@ -8,3 +8,7 @@ export const CREDITS = [
 export const COVERED = "New South Wales";
 export const GENERAL_INFORMATION = "General information, not advice.";
 export const REPO_URL = "https://github.com/arsh-dang/fairrent";
+export const AUTHOR = "Arsh Dang";
+export const AUTHOR_GITHUB = "https://github.com/arsh-dang";
+// set only from the author: never guessed
+export const LINKEDIN_URL: string | null = null;

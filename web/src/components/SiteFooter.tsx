@@ -5,7 +5,7 @@ import { GUTTER } from "@/lib/gutter";
 export function SiteFooter() {
   return (
     <footer className={`bg-surface-soft py-xl text-caption text-ink-muted ${GUTTER}`}>
-      <div className="mx-auto grid max-w-page gap-lg md:grid-cols-2">
+      <div className="mx-auto grid max-w-stage gap-lg md:grid-cols-2">
         <div>
           <p className="text-title text-ink">FairRent</p>
           <p className="mt-xxs">Covers {COVERED}.</p>

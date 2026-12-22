@@ -890,3 +890,51 @@ def test_entity_and_private_use_tricks_do_not_hide_a_contradiction(tail: str) ->
 
 def test_an_overlong_draft_is_rejected_before_the_regexes_run() -> None:
     assert rules.draft_problems("x" * 30_000, _above_facts()) == ["the draft is too long"]
+
+
+@pytest.mark.parametrize(
+    ("suburbs", "more", "label"),
+    [
+        (["Five Dock"], False, "2304 (includes Five Dock)"),
+        (["Seven Hills", "Mayfield"], False, "2304 (includes Seven Hills and Mayfield)"),
+        (["Five Dock", "Mayfield"], True, "2304 (includes Five Dock, Mayfield and others)"),
+        (["http://x.test", "<b>Odd</b>"], False, "2304"),
+    ],
+)
+def test_suburb_names_join_the_report_after_the_check_and_never_reach_the_model(
+    suburbs: list[str], more: bool, label: str
+) -> None:
+    def stats(args: dict[str, Any]) -> dict[str, Any]:
+        return {"area": {"name": "2304"}, "median_weekly_aud": 480, "available": True,
+                "low_sample": False, "basis": "record"}  # fmt: skip
+
+    tools = FakeTools({
+        "compare_rent": comparison(),
+        "nearby_areas": {"nearby": [{"area": "2304", "relation": "adjacent", "basis": "record",
+                                     "suburbs": suburbs, "more_suburbs": more}]},
+        "rent_stats": stats,
+    })  # fmt: skip
+    model = Model()
+    out = agent_graph.start_run(make(model, tools), ASK, as_of=AS_OF)
+    assert out["status"] == "awaiting_approval"
+    assert [row["area"] for row in out["draft_view"]["nearby_cheaper"]] == [label]
+    assert label in out["draft"]
+    for name in suburbs:
+        assert not any(name in prompt for prompt in model.prompts)
+
+
+def test_the_writer_may_not_point_at_a_listed_area_by_its_suburb() -> None:
+    def stats(args: dict[str, Any]) -> dict[str, Any]:
+        return {"area": {"name": "2304"}, "median_weekly_aud": 480, "available": True,
+                "low_sample": False, "basis": "record"}  # fmt: skip
+
+    tools = FakeTools({
+        "compare_rent": comparison(),
+        "nearby_areas": {"nearby": [{"area": "2304", "relation": "adjacent", "basis": "record",
+                                     "suburbs": ["Mayfield"], "more_suburbs": False}]},
+        "rent_stats": stats,
+    })  # fmt: skip
+    model = Model()
+    model.writer = lambda _prompt: "## Negotiation points\n- Say you have looked at Mayfield."
+    out = agent_graph.start_run(make(model, tools), ASK, as_of=AS_OF)
+    assert out["status"] == "error" and out["reason_code"] == "DRAFT_FAILED"

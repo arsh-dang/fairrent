@@ -9,7 +9,7 @@ const STEPS = [
 export function HowItWorks() {
   return (
     <section id="how" aria-labelledby="how-title" className={`bg-surface-soft py-band ${GUTTER}`}>
-      <div className="mx-auto max-w-page">
+      <div className="mx-auto max-w-stage">
         <h2 id="how-title" className="text-display">
           How it works
         </h2>

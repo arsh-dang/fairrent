@@ -9,7 +9,7 @@ const POINTS = [
 export function WhyTrust() {
   return (
     <section aria-labelledby="trust" className={`py-band ${GUTTER}`}>
-      <div className="mx-auto max-w-page">
+      <div className="mx-auto max-w-stage">
         <h2 id="trust" className="text-display">
           Why trust it
         </h2>

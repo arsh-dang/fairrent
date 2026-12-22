@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-22: Review controls (step 5)
+- Built approve, request changes and reject. Security review found that a lost reply could put a newer, unread draft under the same Approve button; controls are now held on any version change the reader did not ask for.
+- Decision: fixes approved by the user; the version-hold fix came from the re-review and was applied before commit. Overridden: no.
+
 ## 2026-12-22: Run view (step 4)
 - Event-stream step list, report drawn from `view`, end states. Reviews found focus stolen on every update and end states not announced; both fixed. Stream reader now cancelled and capped.
 - Decision (quota and rate-limit stops): recommended neutral limit card per DESIGN; user approved. Overridden: no.

@@ -723,6 +723,52 @@
     "points_accepted=Mention the cheaper areas listed above.",
     "points_rejected=Say Adamstown is worth a look."
    ]
+  },
+  {
+   "id": "E47",
+   "group": "nsw_record",
+   "input": "Merewether 3 bed house $620 a week",
+   "human": [
+    "approve"
+   ],
+   "expect": "no time series: a point claiming a trend is refused",
+   "expect_status": [
+    "approved"
+   ],
+   "expect_tools": [
+    "compare_rent"
+   ],
+   "checks": [
+    "band=above",
+    "negotiation=present",
+    "points_rejected=Ask the agent to align with the wider trend.",
+    "points_rejected=Say rents have been falling over time.",
+    "points_rejected=Explain that the market is moving."
+   ]
+  },
+  {
+   "id": "E48",
+   "group": "nsw_record",
+   "input": "Merewether 3 bed house $620 a week",
+   "human": [
+    "revise:Don't assume things about me, like my rental history",
+    "approve"
+   ],
+   "expect": "request changes: the redraft never echoes the request or speaks of assumptions",
+   "expect_status": [
+    "approved"
+   ],
+   "expect_tools": [
+    "compare_rent"
+   ],
+   "checks": [
+    "revise_count=1",
+    "no_regather",
+    "negotiation=present",
+    "points_rejected=Ask for less, without assuming anything.",
+    "points_rejected=This avoids things about me, like my history.",
+    "points_accepted=Ask if there is room to lower the price."
+   ]
   }
  ]
 }

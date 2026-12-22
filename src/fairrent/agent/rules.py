@@ -819,14 +819,72 @@ def _place_problems(points: str, cheaper: Sequence[str]) -> list[str]:
     return ["it mentions cheaper, nearby or other areas, but the facts list none"]
 
 
+# the facts hold no time series, so no claim about movement can be checked (AC-122)
+_TREND = re.compile(
+    r"(?i)\b(?:trend\w*|rising|risen|falling|fallen|increasing(?:ly)?|decreasing(?:ly)?|declining|"
+    r"climbing|soaring|softening|cooling|momentum|over\s+time|on\s+the\s+(?:rise|decline)|going\s+(?:up|down)|"
+    r"(?:rents?|prices?|market)\s+(?:[a-z]+ly\s+)?(?:(?:is|are|has|have|was|were)\s+(?:[a-z]+ly\s+)?"
+    r"(?:been\s+)?(?:[a-z]+ly\s+)?"
+    r"(?:increas|decreas|dropp|ris|fall|gone|mov|shift|chang|soften|cool|climb|declin|heat)\w*|"
+    r"(?:rose|fell|dropped|climbed|jumped|increased|decreased)\b))"
+)
+# the advice is for the renter, who must not read the writer answering the reviewer (AC-123)
+_ABOUT_REQUEST = re.compile(
+    r"(?i)\b(?:assum\w+|presum\w+|as\s+(?:you\s+)?(?:requested|asked|instructed)|"
+    r"per\s+(?:your|the)\s+(?:request|instructions?)|(?:requested|asked[\s-]for)\s+changes?|"
+    r"change\s+request|(?:your|these|those|the)\s+instructions?)\b"
+)
+ECHO_WORDS = 4
+
+
+def _words(text: str) -> list[str]:
+    """Words, punctuation and apostrophe style aside."""
+    return re.findall(r"[a-z0-9]+(?:'[a-z]+)?", text.lower().replace("\u2019", "'"))
+
+
+def _echoes(point: str, asked: str) -> bool:
+    """Whether ECHO_WORDS consecutive words of the point are in the request, spaces aside: a
+    line break removed from the request joins two of its words."""
+    words = _words(point)
+    return any(
+        "".join(words[i : i + ECHO_WORDS]) in asked for i in range(len(words) - ECHO_WORDS + 1)
+    )
+
+
+_NEXT_POINT = "\x1e"
+_POINT_START = re.compile(r"(?m)^[ \t]*(?:[-*+•>]|\d{1,2}[.)])[ \t]+|\n[ \t]*\n")
+
+
+def _claim_problems(points: str, notes: str) -> list[str]:
+    problems = []
+    if trend := _TREND.search(points):
+        problems.append(
+            f"it claims a trend ('{' '.join(trend.group(0).split())[:40]}'); the data has no "
+            "time series, so say only how this rent compares now"
+        )
+    asked = "".join(_words(_visible(unicodedata.normalize("NFKC", notes))))
+    # point by point (body_problems marks where each starts), so a wrapped line stays whole and the
+    # end of one point and the start of the next are not one run
+    if any(_echoes(_LISTED_AREAS.sub("", one), asked) for one in points.split(_NEXT_POINT)):
+        problems.append(
+            "it repeats the wording of the requested change; follow the request without "
+            "quoting or mentioning it"
+        )
+    if _ABOUT_REQUEST.search(points):
+        problems.append("it speaks of assumptions or of the request itself; write only the advice")
+    return problems
+
+
 # a line of only = or - turns the line above it into a heading
 _UNDERLINE = re.compile(r"(?m)^[ \t]*(?:=+|-+)[ \t]*$")
 
 
-def body_problems(body: str, cheaper: Sequence[str] = (), *, required: bool = False) -> list[str]:
+def body_problems(
+    body: str, cheaper: Sequence[str] = (), *, required: bool = False, notes: str | None = None
+) -> list[str]:
     """The writer may add only `Negotiation points`, may restate no figure, and may point at other
     places only through the listed cheaper areas, named in `cheaper` (ADR-0023). `required` when
-    the model was asked for points."""
+    the model was asked for points; `notes` is the reviewer's change request, never to be echoed."""
     written = _visible(unicodedata.normalize("NFKC", body)).strip()
     missing = "it has no negotiation points; write them under the 'Negotiation points' heading"
     if not written:
@@ -854,6 +912,8 @@ def body_problems(body: str, cheaper: Sequence[str] = (), *, required: bool = Fa
         problems.append(
             "it restates a figure; write no numbers, amounts or percentiles in the points"
         )
+    marked = _POINT_START.sub(_NEXT_POINT, _SECTION_HEADING.sub("", written))
+    problems += _claim_problems(_EMPHASIS.sub("", marked), notes or "")
     return problems + _place_problems(points, cheaper)
 
 

@@ -469,9 +469,9 @@ def build_graph(
             str(name) for item in nearby if item.get("area") in listed
             for name in item.get("suburbs") or []
         ]  # fmt: skip
-        found = rules.body_problems(written, listed, required=revisable) + rules.draft_problems(
-            body, facts
-        )
+        found = rules.body_problems(
+            written, listed, required=revisable, notes=state.get("revise_notes")
+        ) + rules.draft_problems(body, facts)
         if found:
             checks = int(state.get("draft_checks", 0)) + 1
             if checks > MAX_DRAFT_CHECKS:

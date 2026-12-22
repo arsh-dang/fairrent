@@ -4,7 +4,7 @@ Newest first: the web app report, then with geography loaded, then with 24 month
 
 ## Latest: web app, approved report (2026-12-23)
 
-A different request from the sections below: **2-bed unit, postcode 2300, asking $900 a week** (made up). Live free-tier model, real NSW bond lodgements, run and approved in the web app. The text below is copied by hand from the [approved page](../screenshots/live-report-2300.png). Code writes every figure and "What this means"; the model wrote only the negotiation points, shown here as rewritten after one "Request changes" asking it not to assume things about the renter.
+A different request from the sections below: **2-bed unit, postcode 2300, asking $900 a week** (made up). Live free-tier model, real NSW bond lodgements, run and approved in the web app. The text below is copied by hand from the [approved page](../screenshots/live-report-2300.png). Code writes every figure and "What this means"; the model wrote only the negotiation points, shown here as rewritten after one "Request changes" asking it not to assume things about the renter. Two of these points had faults the draft check now refuses: a "wider trend" the data cannot show, and the change request echoed into the advice (SPEC AC-122, AC-123).
 
 > **2-bedroom unit, postcode 2300, NSW**
 >

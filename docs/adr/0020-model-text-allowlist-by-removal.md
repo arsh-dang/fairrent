@@ -23,3 +23,15 @@ We will remove `< > [ ]` from all model text before any other sanitising. Allowl
 
 Invisible and format characters are removed from model text before any check, as `< > [ ] @` are: Unicode category Cf, plus the joiners, fillers, variation selectors and tags that are also invisible. Entities are decoded first. Reason: `che<U+034F>aper` read as "cheaper" to the reader and passed the draft checks. The draft check also ignores emphasis marks, so `near**by**` is read as "nearby". Visible look-alike letters are handled by the draft check's non-ASCII rule, not here.
 
+## Amendment 2 (2026-12-23, user): trend claims and echoed change requests
+
+A live redraft said "align with the wider trend" (the facts hold no time series) and "without making assumptions about move-in dates" (the change request copied into the advice). Both passed. The draft check now refuses trend wording in the points (SPEC AC-122), and points that repeat 4 or more consecutive words of the change request or speak of assumptions or of the request (AC-123). One redraft with the reason, as for other checks.
+
+### Known limits
+- Both are word lists. A trend said another way ("rents used to be lower", "demand is high now") passes.
+- A paraphrase of the request, or an echo of 3 words or fewer, passes.
+- Only the latest change request is compared, not an earlier one.
+- A point that uses 4 words of the request in an honest way ("how this rent compares with recent leases") is refused too.
+- "Assume" and "trend" are refused even in harmless advice.
+- A redraft refused twice keeps the reviewed draft and uses up one revision (ADR-0022); a first draft refused twice ends the run as a failed draft.
+

@@ -83,7 +83,9 @@ def _point_problems(rec: dict[str, Any], point: str) -> list[str]:
     """The draft check on one negotiation point, with this run's listed cheaper areas."""
     rows = (rec.get("nearby_summary") or {}).get("cheaper") or []
     listed = [str(row["area"]) for row in rows]
-    return rules.body_problems(f"## Negotiation points\n- {point}", listed)
+    return rules.body_problems(
+        f"## Negotiation points\n- {point}", listed, notes=rec.get("revise_notes")
+    )
 
 
 def _points_rejected(rec: dict[str, Any], want: str) -> str | None:

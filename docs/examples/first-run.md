@@ -1,8 +1,50 @@
-# Live runs of one synthetic request, latest first
+# Live runs of synthetic requests, latest first
 
-Newest first: with geography loaded, then with 24 months of data, then the first run. The last section is history, kept unchanged.
+Newest first: the web app report, then with geography loaded, then with 24 months of data, then the first run. The last section is history, kept unchanged.
 
-## Latest: geography loaded (2026-12-22, fourth live run, same request)
+## Latest: web app, approved report (2026-12-22)
+
+A different request from the sections below: **2-bed unit, postcode 2300, asking $900 a week** (made up). Live free-tier model, real NSW bond lodgements, run and approved in the web app. The text below is copied by hand from the [approved page](../screenshots/live-report-2300.png). Code writes every figure and "What this means"; the model wrote only the negotiation points.
+
+> **2-bedroom unit, postcode 2300, NSW**
+>
+> Above typical. Approved by arsh on 2026-12-22 23:51 IST.
+>
+> The asking rent of $900 is above the typical range of recent leases; it is $160 (21.6%) above the median.
+>
+> | Asking rent | Median | Recent leases | Percentile | Typical range |
+> |---|---|---|---|---|
+> | $900 | $740 | 179 | 84th | $625 to $850 |
+>
+> Based on NSW rental bond lodgements (individual records)
+>
+> **Cheaper areas nearby**
+>
+> - 2303: median $588, $152 below 2300's median
+> - 2291: median $640, $100 below 2300's median
+>
+> **What this means**
+>
+> This rent is higher than what similar homes here have been going for. You have grounds to ask for less.
+>
+> **Negotiation points**
+>
+> - Propose a starting figure aligned with the top of the local market range.
+> - Highlight a stable tenancy history, reliable references, or a flexible lease start date to make your application more attractive.
+> - Consider exploring the cheaper areas listed above if flexibility allows.
+>
+> **Keep in mind**
+>
+> - Based on rental bond lodgements for postcode 2300 (NSW), not advertised asking rents; the two can differ.
+> - Covers leases lodged in the 6 months to Nov 2026.
+> - General information, not advice.
+>
+> © State of New South Wales. For current information go to www.nsw.gov.au.
+> Source: Australian Bureau of Statistics
+> Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Figures are calculated from this data.
+> Period: Jun 2026 – Nov 2026; latest data month: Nov 2026.
+
+## Before: geography loaded (2026-12-22, fourth live run of the $520 request)
 
 Same command, same data (179 leases), after the ABS boundaries were loaded (K16: 7,486 NSW and VIC suburbs, 7,579 suburb-to-postcode overlaps, 7,112 adjacent-postcode pairs). Nothing in the numbers changed; what changed is that nearby areas now exist.
 

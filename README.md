@@ -8,22 +8,9 @@ It is a portfolio project that runs on your own machine, with New South Wales da
 
 ## Example
 
-Request: *2-bed unit in postcode 2300, asking $520/week*. An excerpt from a [real run](docs/examples/first-run.md) on NSW bond lodgements:
+A [live run](docs/examples/first-run.md) on real NSW bond lodgements, with a made-up asking rent: *2-bed unit in postcode 2300, $900/week*. The report as approved in the web app:
 
-```
-## Verdict
-The asking rent of $520 is below the middle half of recent matching records; it is $220 (29.7%) below the median.
-
-## Where this rent sits
-Median: $740
-Basis: NSW rental bond lodgements (individual records)
-Percentile: 5
-
-## Fair range
-$625 to $850 (the middle half of recent matching records)
-
-Checked against the data: 179 leases, median $740, asking $520, 6 months to Nov 2026.
-```
+<img src="docs/screenshots/live-report-2300.png" width="470" alt="Approved report for a 2-bedroom unit in postcode 2300 asking $900: above typical, median $740, 179 recent leases, 84th percentile, typical range $625 to $850, two cheaper areas nearby and three negotiation points.">
 
 © State of New South Wales. For current information go to www.nsw.gov.au.
 
@@ -77,7 +64,7 @@ uv run fairrent web                              # another, then open http://127
 
 Needs Node 22 or newer and pnpm 10. `serve` replays recorded replies, which only answers requests already recorded: add `--live` for your own (made-up) ones. The web app holds the API token itself, so the browser never receives it. Anyone on your machine who can reach the page can approve reports ([ADR-0019](docs/adr/0019-web-frontend-loopback-proxy.md)): it is not built to be exposed to a network.
 
-The screenshots show **demo data**: made-up rents and scripted model text from the browser tests.
+The screenshots in this table show **demo data**: made-up rents and scripted model text from the browser tests.
 
 | Screen (demo data) | 390px | 834px | 1280px |
 |---|---|---|---|

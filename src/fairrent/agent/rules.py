@@ -392,6 +392,8 @@ BAND_WORDS = ("below", "within", "above")
 
 def gap_text(diff: int, pct: float, direction: str) -> str:
     """The one place the asking-vs-median wording is built."""
+    if diff == 0:
+        return "the same as the median"  # "$0 (0.0%) equal to" read as a fault (AC-113)
     return f"{money(abs(diff))} ({signed_percent(pct)}) {direction} the median"
 
 

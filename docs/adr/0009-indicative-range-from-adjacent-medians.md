@@ -37,3 +37,7 @@ The first version of this ADR went further than the user chose: it removed the m
 ## Amended by ADR-0023
 
 Safety-warning thresholds (under the 5th percentile; under 60% of the indicative range's low end; under half the median with no verdict) decide whether a warning is shown, never a range or a band. ([ADR-0023](0023-unusually-low-verdict-and-code-written-explanation.md))
+
+## Amendment 2 (2026-12-22, user)
+
+When the asking rent equals the median, the report says "the same as the median" instead of "$0 (0.0%) equal to the median" (SPEC AC-113). The tool fields `asking_vs_median_aud` and `_pct` are unchanged.

@@ -113,3 +113,11 @@ def test_a_unit_count_with_a_special_hyphen_is_still_allowed() -> None:
 )
 def test_the_state_of_an_uncovered_request(area: str, state: str | None, named: str | None) -> None:
     assert rules.uncovered_state({"area_text": area, "state": state}) == named
+
+
+def test_a_rent_at_the_median_says_so_without_zero_figures() -> None:
+    made = facts("within", 740)
+    assert made["asking_vs_median"] == "the same as the median"
+    assert made["verdict"]["sentence"].endswith("; it is the same as the median.")
+    draft = rules.assemble_draft(made, rules.explanation(made), home="2300")
+    assert "$0" not in draft and rules.draft_problems(draft, made) == []

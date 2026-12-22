@@ -119,7 +119,7 @@ Pooling: the adapter pools the home postcode with up to 3 adjacent postcodes tha
 ### 5.6 NSW record-basis behaviour (decision J step 2; `adapters/nsw_bond.py`)
 Fills the gaps in 5.1-5.4 for the only adapter built so far. The server (`fairrent.mcp.server`, FastMCP over stdio) connects as `fairrent_tools` only (`FAIRRENT_DB_HOST`, `FAIRRENT_DB_PORT`, `FAIRRENT_DB_NAME`, `FAIRRENT_TOOLS_PASSWORD`; same host and TLS rules as the loader), one short connection per call, and gets no other secret.
 - Area input: a 4-digit postcode, or a NSW suburb name resolved through `rent.suburb_postcode` as in section 6 (nothing is guessed; an unknown name is `OUT_OF_COVERAGE`, without echoing it). A suburb of a border town can resolve to a postcode that does not start with 2 (for example a 3xxx code); a bare 3xxx postcode input is still treated as Victorian. `state`, if given, must be `NSW` (`VIC` returns `OUT_OF_COVERAGE`: the Victorian adapter is not built). A postcode outside 2000..2999 is `OUT_OF_COVERAGE`.
-- Coverage is data-derived until the user supplies an explicit list: a postcode is covered if the table has at least one row for it (any month, type or bedrooms). A covered postcode with no matching rows is a success with `available: false`, `reason: "no_rows"`; an unknown postcode is `OUT_OF_COVERAGE`.
+- Coverage is data-derived (ADR-0024): a postcode is covered if the table has at least one row for it (any month, type or bedrooms). A covered postcode with no matching rows is a success with `available: false`, `reason: "no_rows"`; an unknown postcode is `OUT_OF_COVERAGE`.
 - `data_as_of` = the latest `lodgement_month` loaded for the source (first day of that month). The window of `window_months` N covers the N calendar months ending with `data_as_of`'s month (inclusive); `period.from` is the first day of the oldest month and `period.to` the last day of the newest. With nothing loaded, every postcode is uncovered and the result is `OUT_OF_COVERAGE`.
 - Bedrooms 0..6 and dwelling type house|unit|other are matched exactly and never widened; `matched.bedrooms` and `matched.dwelling_type` are always true for NSW (the source has no buckets).
 - Money in results is whole dollars, rounded half up from the database value. `asking_vs_median_aud` = asking minus the reported (rounded) median; `asking_vs_median_pct` = that difference over the reported median, to 1 decimal.
@@ -141,8 +141,8 @@ Interface `RentAdapter`: `resolve_area`, `rent_stats`, `compare_rent` (shared lo
 
 | Adapter | Source (licence verified 2026-12-21; other facts unverified) | Basis | Granularity | Cadence | v1 coverage |
 |---|---|---|---|---|---|
-| nsw_bond | NSW Fair Trading rental bond lodgements, CC BY 4.0 via the nsw.gov.au copyright notice; attribution "© State of New South Wales. For current information go to www.nsw.gov.au." | record | postcode | monthly | explicit postcode list for Newcastle and Lake Macquarie |
-| vic_rental_report | DataVic dataset "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria, CC BY 4.0); never discover or scrape on dffh.vic.gov.au (download only the file URLs the DataVic CKAN resource listing returns, ADR-0008); expect a 4-5 month lag; values are moving annual medians | median (moving annual) | suburb or suburb group (to confirm) | quarterly | Greater Geelong suburb list |
+| nsw_bond | NSW Fair Trading rental bond lodgements, CC BY 4.0 via the nsw.gov.au copyright notice; attribution "© State of New South Wales. For current information go to www.nsw.gov.au." | record | postcode | monthly | all NSW postcodes with data (ADR-0024) |
+| vic_rental_report | DataVic dataset "Rental Report - Quarterly: Moving Annual Rents by Suburb and Town" (Homes Victoria, CC BY 4.0); never discover or scrape on dffh.vic.gov.au (download only the file URLs the DataVic CKAN resource listing returns, ADR-0008); expect a 4-5 month lag; values are moving annual medians | median (moving annual) | suburb or suburb group (to confirm) | quarterly | pending adapter (ADR-0024) |
 
 Area resolution
 - A bare 4-digit postcode with no `state`: 2xxx → NSW, 3xxx → VIC. NSW postcodes resolve directly; a Victorian postcode spanning several suburbs returns `AMBIGUOUS_AREA` (a Victorian postcode is not a suburb, and Victoria is median-basis by suburb).
@@ -437,6 +437,7 @@ Also covered by tests, not evals: missing field → `needs_clarification`; appro
 - AC-110. (second live run, 2026-12-22) A nearby cheaper area reads "median $640, $100 below 2300's median": the difference is against the home area's median, never the asking rent. On a `below` verdict (unusually low included) the draft, the view and the web page show no cheaper-areas section.
 - AC-111. The page for an uncovered area shows one message: "<State> isn't covered yet. This version covers New South Wales.", with "That area" for NSW or an unknown state.
 - AC-112. U+2010 and U+2011 in model text become `-` before any check. Tabular figures apply to figures only, because they also widen the hyphen. Focus that code moves to a `tabindex="-1"` heading shows no ring; keyboard focus rings are unchanged.
+- AC-113. When the asking rent equals the median, the gap reads "the same as the median", with no dollar or percent figure.
 
 ## 12. LLM layer
 Authority: this section holds the numbers; ADR-0007 holds the reasoning. LLM nodes: `understand_request` (structured output into `Request`) and `draft_report` (negotiation points only; code renders the headline sections and the explanation). Both are tool-less. All medians, ranges, percentiles, differences and dollar gaps come from SQL and Python; the LLM only parses and words.
@@ -471,7 +472,7 @@ Evals: `run_evals --provider {gemini,anthropic,ollama}` with `--model` and `--ti
 Numbers are kept from the first list; decided items are under "Decided" below.
 1. Victorian data: publication cadence still to confirm.
 3. Thresholds `n >= 20` and `n >= 8` are provisional; revisit with real distributions.
-4. The explicit coverage lists. (Suburb-to-postcode map and adjacency: DECIDED, K2.)
+4. Victorian coverage, when its adapter is built. (NSW coverage: DECIDED, ADR-0024. Suburb-to-postcode map and adjacency: DECIDED, K2.)
 5. Bond lodgement vs advertised asking rent gap, and caveat wording.
 6. Langfuse retention and region settings, when tracing is built.
 9. Still unverified: the 3.8 Flash model ID; structured-output method per provider; real 429 and error formats and usage reporting for Gemini, Anthropic and Ollama; the Langfuse `mask` signature and that span status messages, names, tags and ids are scrubbed at the source (test with the real client, when tracing is built).

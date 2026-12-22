@@ -467,16 +467,16 @@ def test_two_failed_drafts_end_in_error() -> None:
 
 VERDICT = {
     "direction": "within",
-    "figure": "$0 (0.0%) equal to the median",
+    "figure": "the same as the median",
     "sentence": "The asking rent of $520 is within the middle half of recent matching "
     "records; "
-    "it is $0 (0.0%) equal to the median.",
+    "it is the same as the median.",
 }
 VS = "## Verdict\n" + VERDICT["sentence"] + "\n"  # a correct Verdict section for FACTS
 
 FACTS = {
     "subject": "2-bedroom unit, postcode 2300, NSW", "asking": "$520", "median": "$520",
-    "asking_vs_median": "$0 (0.0%) equal to the median", "verdict": VERDICT, "percentile": 50,
+    "asking_vs_median": "the same as the median", "verdict": VERDICT, "percentile": 50,
     "fair_range": "$460 to $580 (the middle half)", "negotiation_allowed": False,
     "recent_leases": 25, "nearby_cheaper": [],
 }  # fmt: skip
@@ -494,13 +494,13 @@ FACTS = {
         (
             "## Verdict\nThe asking rent of $520 is above the middle half of recent "
             "matching records; "
-            "it is $0 (0.0%) equal to the median.",
+            "it is the same as the median.",
             "direction differs",
         ),
         (
             "## Verdict\nThe asking rent of $520 is within the middle half of recent "
             "matching records; "
-            "it is $0 (0.0%) equal to the median, so above average.",
+            "it is the same as the median, so above average.",
             "direction differs",
         ),
         (
@@ -813,7 +813,7 @@ def test_the_verdict_sentence_copied_exactly_is_accepted_even_across_line_wraps(
 @pytest.mark.parametrize(
     ("band", "diff", "pct", "gap_word"),
     [("within", 20, 4.0, "above"), ("within", -20, 4.0, "below"), ("below", -90, 15.0, "below"),
-     ("within", 0, 0.0, "equal to")],
+     ("within", 0, 0.0, "the same as")],
 )  # fmt: skip
 def test_verdict_direction_is_the_band_while_the_figure_follows_the_median_gap(
     band: str, diff: int, pct: float, gap_word: str

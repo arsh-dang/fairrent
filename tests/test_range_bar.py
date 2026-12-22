@@ -84,3 +84,19 @@ def test_the_flow_diagram_uses_the_card_radius() -> None:
     drawing = (ROOT / "web/src/components/FlowDiagram.tsx").read_text(encoding="utf-8")
     card = re.search(r"^  card: (\d+)px", design, re.M)
     assert card and f"const RADIUS = {card.group(1)};" in drawing
+
+
+def test_the_landing_samples_other_figures_agree_with_its_bar() -> None:
+    sample = json.loads((ROOT / "web/src/lib/sample.json").read_text(encoding="utf-8"))
+
+    def number(text: str) -> int:
+        return int(re.sub(r"\D", "", text))
+
+    median, asking = number(sample["range"]["median"]), number(sample["range"]["asking"])
+    gap = asking - median
+    assert sample["headline"] == f"${gap} above median"
+    share = f"{100 * gap / median:.1f}%"
+    assert sample["detail"] == f"Asking ${asking} a week, {share} more than similar homes."
+    assert len(sample["cheaper"]) == int(sample["stats"][2][0])
+    for area in sample["cheaper"]:
+        assert area["below"] == f"${median - number(area['median'])} below"

@@ -2,11 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 
+import { CallToAction } from "@/components/CallToAction";
 import { HowItWorks } from "@/components/HowItWorks";
+import { ProofStrip } from "@/components/ProofStrip";
 import { RentCheckForm } from "@/components/RentCheckForm";
 import { RunView } from "@/components/RunView";
 import { SampleReport } from "@/components/SampleReport";
-import { GUTTER } from "@/lib/gutter";
+import { WhatYouGet } from "@/components/WhatYouGet";
+import { COVERED } from "@/lib/credits";
+import { GUTTER, WRAP } from "@/lib/gutter";
 import { keepRunId, readRunId, watchRunId } from "@/lib/runId";
 
 const onServer = () => null;
@@ -16,20 +20,26 @@ export function AskScreen() {
   if (runId === null) {
     return (
       <>
-        {/* space from padding, not from the window's height */}
-        <div className={`py-band ${GUTTER}`}>
-          <div className="mx-auto flex w-full max-w-stage flex-col items-center gap-xxl xl:flex-row xl:items-stretch xl:justify-between">
-            <div className="w-full max-w-entry">
-              <h1 className="text-display md:text-hero">Is this rent fair?</h1>
-              <p className="mt-md text-lead text-ink-muted">
-                Compare a weekly rent with rents recorded nearby.
+        <div className={`${WRAP} pt-xl`}>
+          <div data-hero className="grid gap-xxl rounded-panel bg-hero-tint px-lg py-roomy split:grid-cols-[1.15fr_0.85fr] split:items-center split:px-broad split:py-section">
+            <div className="min-w-0">
+              <p className="inline-flex items-center gap-base rounded-pill bg-canvas px-sm py-xxs text-label text-primary-active">
+                <span aria-hidden="true">●</span>
+                <span>Covers {COVERED}</span>
+              </p>
+              <h1 className="mt-lg text-heading md:text-hero">Is this rent fair?</h1>
+              <p className="mt-md max-w-sample text-lead text-ink-muted">
+                Compare a weekly rent with real lease records for similar homes nearby.
               </p>
               <RentCheckForm onStarted={keepRunId} />
             </div>
             <SampleReport />
           </div>
+          <ProofStrip />
         </div>
         <HowItWorks />
+        <WhatYouGet />
+        <CallToAction />
       </>
     );
   }

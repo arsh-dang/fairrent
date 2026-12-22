@@ -31,7 +31,7 @@ const EXAMPLE: Values = {
 
 // the ring goes round the whole segment: round the input alone it would cut through the label
 const SEGMENT =
-  "group flex min-h-pill flex-col justify-center rounded-pill px-md md:px-sm lg:px-md hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
+  "group flex min-h-pill min-w-0 flex-col justify-center border-b border-hairline px-md md:odd:border-r hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
 const INPUT =
   "min-h-touch bg-transparent text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
 
@@ -108,9 +108,9 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
 
   return (
     // no field has a name and the method is post: before the script loads, nothing is sent
-    <form method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xxl">
-      <div className="flex flex-col gap-xxs rounded-card border border-border-control bg-canvas shadow-raised max-md:p-base md:p-xxs md:flex-row md:items-center md:rounded-pill md:pr-base">
-        <div className={`${SEGMENT} md:flex-1 lg:min-w-area`}>
+    <form id="check" method="post" noValidate onSubmit={submit} aria-busy={sending} className="mt-xl">
+      <div className="grid grid-cols-1 gap-xxs rounded-feature border border-border-control bg-canvas p-base shadow-raised md:grid-cols-2">
+        <div className={SEGMENT}>
           {label("area_text", "Area")}
           <input
             {...control("area_text")}
@@ -118,7 +118,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             placeholder="Suburb or postcode"
           />
         </div>
-        <div className={`${SEGMENT} md:shrink-0`}>
+        <div className={SEGMENT}>
           {label("bedrooms", "Bedrooms")}
           <select {...control("bedrooms")}>
             <option value="">Choose</option>
@@ -130,7 +130,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             ))}
           </select>
         </div>
-        <div className={`${SEGMENT} md:shrink-0`}>
+        <div className={SEGMENT}>
           {label("dwelling_type", "Type")}
           <select {...control("dwelling_type")}>
             <option value="">Choose</option>
@@ -139,7 +139,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             <option value="other">Other</option>
           </select>
         </div>
-        <div className={`${SEGMENT} min-w-touch`}>
+        <div className={SEGMENT}>
           {label("asking_weekly_rent_aud", "Weekly rent")}
           <div className="flex items-center gap-xxs">
             <span aria-hidden="true" className="text-ink-muted">
@@ -164,22 +164,22 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
         <button
           type="submit"
           disabled={sending}
-          className="flex h-control w-full shrink-0 items-center justify-center gap-base rounded-pill bg-primary text-label text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-disabled disabled:text-on-primary-disabled md:w-control lg:w-auto lg:px-lg"
+          className="col-span-full mt-xxs flex h-control w-full items-center justify-center gap-base rounded-pill bg-primary text-label text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-disabled disabled:text-on-primary-disabled"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" width="20" height="20">
             <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M10.5 10.5 14 14" fill="none" stroke="currentColor" strokeWidth="2" />
           </svg>
-          <span className="sr-only lg:not-sr-only">Check rent</span>
+          <span>Check rent</span>
         </button>
       </div>
-      <div className="mt-lg flex flex-wrap items-center gap-md">
+      <div className="mt-md flex flex-wrap items-center gap-sm">
       <button
         type="button"
         onClick={fillExample}
-        className="inline-flex min-h-touch items-center rounded-pill bg-surface-soft px-md text-left text-label text-ink hover:underline"
+        className="inline-flex min-h-touch items-center rounded-pill border border-hairline bg-canvas px-md text-left text-label text-ink hover:underline"
       >
-        Try an example: 2-bed unit in 2300 at $650 a week
+        Try: 2-bed unit in 2300 at $650
       </button>
         <DemoNote />
       </div>

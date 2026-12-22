@@ -33,3 +33,7 @@ One exception to "one visible focus style everywhere": a `tabindex="-1"` heading
 ## Amendment 2 (2026-12-23, user)
 
 `axe-core` (development only, pinned, already in the lockfile through the lint plugin) is the browser accessibility check that the Consequences above call for: WCAG A and AA on the landing and review pages (SPEC AC-114).
+
+## Amendment 3 (2026-12-23, user)
+
+"Pale tint only for selection and row hover" no longer covers the landing page: following the user's mockup it has a pale `hero-tint` panel behind the hero and behind the preview card, and one dark call to action. `selected-tint` keeps its old rule. Every pair on the new surfaces is declared, so the contrast test covers it.

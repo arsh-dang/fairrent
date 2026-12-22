@@ -253,7 +253,7 @@ export function RunView({
       )}
       </div>
       {/* below two columns it is not a box, so the bar can stick to the window as before */}
-      <aside aria-label="Verdict and decision" className="contents split:sticky split:top-md split:mt-lg split:block split:self-start">
+      <aside aria-label="Verdict and decision" className="contents split:sticky split:top-band split:mt-lg split:block split:self-start">
         {view && wide && (
           <div className="rounded-card bg-canvas p-lg shadow-raised">
             <Badge verdict={view.verdict} />

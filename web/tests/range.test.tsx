@@ -31,8 +31,9 @@ it("labels the landing card as an example with made-up figures", () => {
   render(<SampleReport />);
   expect(screen.getByText("Example")).toBeTruthy();
   expect(screen.getByText("Made-up figures, to show what a report looks like.")).toBeTruthy();
+  expect(screen.getByText(sample.headline)).toBeTruthy();
   // the large bar, with its four figures drawn on it
   const drawn = [...document.querySelectorAll("svg text")].map((one) => one.textContent);
   const { asking, low, median, high } = sample.range;
-  expect(drawn).toEqual([asking, low, median, high]);
+  expect(drawn).toEqual([`median ${median}`, asking, low, high]);
 });

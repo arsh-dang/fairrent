@@ -17,6 +17,8 @@ colors:
   on-primary: "#FFFFFF"
   on-primary-disabled: "#4A5560"
   on-ink: "#FFFFFF"
+  on-ink-muted: "#CCCCCC"
+  hero-tint: "#F2F8FD"
   below-ink: "#1A6B35"
   below-surface: "#E6F4EA"
   above-ink: "#7D4A00"
@@ -61,6 +63,39 @@ typography:
     fontSize: 16px
     fontWeight: 400
     lineHeight: 1.5
+  heading:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 36px
+    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: -0.028em
+  subhead:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 24px
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: -0.02em
+  subtitle:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 18px
+    fontWeight: 600
+    lineHeight: 1.3
+  intro:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 18px
+    fontWeight: 400
+    lineHeight: 1.5
+  tag:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 12px
+    fontWeight: 600
+    lineHeight: 1.4
+    letterSpacing: 0.05em
+  micro:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 12px
+    fontWeight: 400
+    lineHeight: 1.7
   code:
     fontFamily: ui-monospace, SFMono-Regular, Menlo, monospace
     fontSize: 12px
@@ -88,6 +123,7 @@ containers:
   panel: 320px
   page: 1184px
   stage: 1344px
+  shell: 1120px
   sample: 480px
   area: 200px
 touch-target: 44px
@@ -95,6 +131,9 @@ rounded:
   button: 8px
   field: 8px
   card: 14px
+  feature: 20px
+  mini: 28px
+  panel: 32px
   pill: 9999px
 spacing:
   xxs: 4px
@@ -106,6 +145,10 @@ spacing:
   xxl: 48px
   section: 64px
   band: 80px
+  block: 88px
+  snug: 28px
+  roomy: 40px
+  broad: 56px
 shadows:
   raised: "0 0 0 1px rgba(0,0,0,0.04), 0 2px 8px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.08)"
 components:
@@ -133,6 +176,34 @@ components:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.caption}"
+  hero-panel:
+    backgroundColor: "{colors.hero-tint}"
+    textColor: "{colors.ink}"
+    typography: "{typography.hero}"
+  hero-panel-text:
+    backgroundColor: "{colors.hero-tint}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.lead}"
+  icon-tile:
+    backgroundColor: "{colors.hero-tint}"
+    textColor: "{colors.primary-active}"
+    typography: "{typography.subtitle}"
+  eyebrow:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.primary-active}"
+    typography: "{typography.label}"
+  cta-band:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-ink}"
+    typography: "{typography.heading}"
+  cta-band-text:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-ink-muted}"
+    typography: "{typography.body}"
+  field-error-on-tint:
+    backgroundColor: "{colors.hero-tint}"
+    textColor: "{colors.error-ink}"
+    typography: "{typography.caption}"
   focus-ring:
     outlineColor: "{colors.primary}"
     offsetColor: "{colors.canvas}"
@@ -157,12 +228,11 @@ components:
     textColor: "{colors.ink}"
     typography: "{typography.body}"
     height: 64px
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.feature}"
   rent-check-segment:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.label}"
-    rounded: "{rounded.pill}"
   rent-check-segment-hover:
     backgroundColor: "{colors.surface-soft}"
     textColor: "{colors.ink}"
@@ -434,7 +504,7 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 - **Disabled** is the tint `#CCE4F5` with `#4A5560` text, still readable.
 
 ### Surface
-- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; there are no coloured bands: sections are separated by 80px of space and a hairline.
+- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the landing page has two pale-tint panels (the hero and behind the preview) and one dark call to action; elsewhere sections are set apart by space and hairlines.
 - **Soft surface** `#F4F4F4`: neutral notices, skeletons, chips and hover on quiet controls.
 - **Selected tint** `#EAF5FD`: selected chips and rows, and row hover. Never a section or page background.
 
@@ -459,7 +529,8 @@ Inter, self-hosted, with a system stack behind it. One family for everything, ex
 | Token | Size | Weight | Line height | Use |
 |---|---|---|---|---|
 | `hero` | 56px | 600 | 1.1 | The landing question, from 744px (tracking -0.02em) |
-| `display` | 32px | 600 | 1.25 | Page title; the landing question on a phone (tracking -0.01em) |
+| `heading` | 36px | 600 | 1.15 | The landing question on a phone; landing section headings |
+| `display` | 32px | 600 | 1.25 | Page title (tracking -0.01em) |
 | `lead` | 20px | 400 | 1.4 | The line under the landing question |
 | `headline` | 28px | 600 | 1.25 | Report headline |
 | `title` | 20px | 600 | 1.3 | Section headings and key figures |
@@ -468,7 +539,7 @@ Inter, self-hosted, with a system stack behind it. One family for everything, ex
 | `caption` | 14px | 400 | 1.4 | Secondary text, counter, attribution |
 
 ### Principles
-Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothing is smaller than 14px. Money and counts use tabular figures, set on the figure itself: on running text they also widen hyphens. Sentence case everywhere.
+Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothing is smaller than 14px, except the 12px `tag`, `micro` and `code` styles: card eyebrows, figure notes, credit lines and code names. Money and counts use tabular figures, set on the figure itself: on running text they also widen hyphens. Sentence case everywhere.
 
 ## Layout
 
@@ -476,24 +547,28 @@ Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothi
 Base 8px with a 4px half step: `xxs` 4, `base` 8, `sm` 12, `md` 16, `lg` 24, `xl` 32, `xxl` 48, `section` 64, `band` 80.
 
 ### Container
-One centred column: 720px for the report alone, at most 816px for the search pill, 1184px for two columns (a 320px panel). 24px inside cards, 32px between blocks, 80px between page sections.
+The landing page, top bar and footer share a 1120px column with 24px sides and 88px between sections (64px on a phone). The report alone is 720px; two columns are 1184px (a 320px panel). 24px inside cards, 32px between blocks.
 
 ### Order and space
 Order on the run view: headline, verdict badge, gap to the median, comparables, nearby cheaper areas (cheapest first), what this means, caveats, data sources. One thing at a time: space, not boxes, separates them.
 
 ## Elevation
-One shadow, `raised`, for the search pill, the report card and the approval bar when it floats over content. Everything else is flat, separated by a hairline or space.
+One shadow, `raised`, for the form box, the report and landing cards and the approval bar when it floats over content. Everything else is flat, separated by a hairline or space.
 
 ## Components
-- **Demo note:** "Demo. Don't enter personal details." in muted caption under the search bar, not dismissible.
-- **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") and a blue pill button named "Check rent": icon and words on wide screens (1128px and over), icon only below. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
+- **Demo note:** "Demo. Don't enter personal details." in muted caption beside the example button, not dismissible.
+- **Rent-check box:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") in a rounded box, two by two from 744px and one per row below, with hairlines between, and under them a full-width blue pill button, icon and "Check rent" at every width. An invalid field shows red text below, linked to its input, and takes focus on submit.
 - **Below the pill:** an example that fills the form without sending it.
 - **App bar:** every page, the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
-- **Hero:** spaced by padding (80px), at most about 640px tall on a wide screen. The headline, one line and the pill; a sample report card beside them from 1440px, below them otherwise. The picture of the product is the only decoration.
-- **Sample report:** a still report card labelled "Example", with made-up figures that say so. It is 480px wide and as tall as the form column beside it, and its range bar is large, with the figures written on it.
+- **Sample report:** a still report card labelled "Example", with made-up figures that say so: the verdict badge, the gap as its large figure, a range bar with the figures on it, three counts.
 - **Range bar:** for individual records only: a soft track, the typical range as an outlined band (the outline is the 3:1 control border), a tick at the median and a round marker at the asking rent in the verdict's colour. The four figures are written under it and one sentence says where the rent sits; the drawing is hidden from screen readers.
-- **How it works:** one section under a hairline on the white canvas: three columns, each a line icon, a title and one line; stacked below 744px. No cards, numbers or connectors, and it also says why the answer can be trusted.
-- **Site footer:** every page, on the white canvas under a hairline: one row ("FairRent" and "Covers New South Wales."; the links How it works, About, GitHub, LinkedIn; "© 2026 Arsh Dang · General information, not advice"), then the report's credit and licence lines as one small line. The row stacks below 1128px.
+- **Hero panel:** an eyebrow naming the coverage, the headline (36px on a phone, 56px above), one line, the form in a rounded box (one field per row on a phone, two by two above), the example button and the demo line, on a pale-tint panel; the sample card beside them from 1024px.
+- **Proof strip:** three short claims under the panel, above a hairline.
+- **How it works:** three outlined cards, each an icon tile, "Step n", a title and two lines.
+- **What you get:** three points beside a made-up preview card on a pale-tint panel.
+- **Call to action:** the one dark surface: a heading, a line and a button that brings the reader back to the form.
+- **Top bar:** sticks to the top, slightly see-through; its links give way to the footer's below 744px.
+- **Site footer:** every page, under a hairline: one row (mark and "FairRent"; How it works, About, GitHub, LinkedIn; "© 2026 Arsh Dang · General information, not advice"), then the report's credit and licence lines in small type.
 - **Flow diagram:** About's agent graph in SVG: nodes outlined in the control border, card radius, with plain labels and the code name in the `code` style, curved loop-backs, the data server beside gathering, a person on approval (the node outlined in blue). Left to right from 1024px, top to bottom below; hidden from screen readers, which get the same steps as a list.
 - **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
 - **Links by role:** top-bar links in ink without underline (underlined and darker blue on hover); GitHub a quiet ghost button with an icon; the example a soft pill chip; "Check another rent" and "Try again" outlined buttons; links inside prose always underlined. All keep the focus ring.
@@ -524,7 +599,7 @@ Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` 
 At least 44px by 44px; the search button and the approval buttons are 48px high.
 
 ### Collapsing
-- The search pill becomes a stacked card below 744px: one segment per row, then a full-width icon-only search button.
+- Below 744px the form is one field per row, and the full-width button keeps its words.
 - The approval bar is fixed to the bottom on narrow screens and sits after the report otherwise.
 - Comparables stack into one column; nearby rows never scroll sideways.
 

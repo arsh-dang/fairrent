@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
+import { AskScreen } from "@/components/AskScreen";
 import About from "@/app/about/page";
 import { SiteFooter } from "@/components/SiteFooter";
 import { COVERED } from "@/lib/credits";
@@ -19,9 +20,9 @@ it("ships the supplied icon as the favicon and the header's logo", () => {
   expect([apple.readUInt32BE(16), apple.readUInt32BE(20)]).toEqual([180, 180]);
 });
 
-it("says what is covered in the footer and in the not-covered message alike", () => {
-  render(<SiteFooter />);
-  expect(screen.getByText(`Covers ${COVERED}.`)).toBeTruthy();
+it("says what is covered above the headline and in the not-covered message alike", () => {
+  render(<AskScreen />);
+  expect(screen.getByText(`Covers ${COVERED}`)).toBeTruthy();
   expect(COVERED).toBe("New South Wales");
   expect(reasonMessage("OUT_OF_COVERAGE")).toContain(`covers ${COVERED}.`);
 });

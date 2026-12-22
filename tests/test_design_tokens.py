@@ -11,7 +11,12 @@ import yaml
 
 DOC = Path(__file__).resolve().parent.parent / "docs" / "design" / "DESIGN.md"
 REFERENCE = re.compile(r"\{([a-z]+)\.([A-Za-z0-9-]+)\}")
-SURFACES = ("canvas", "surface-soft", "selected-tint")  # what a ring or a border can sit on
+SURFACES = (
+    "canvas",
+    "surface-soft",
+    "selected-tint",
+    "hero-tint",
+)  # what a ring or a border can sit on
 REQUIRED = (
     "rent-check-pill", "rent-check-segment", "search-orb", "demo-note", "step-stream-item",
     "report-card", "verdict-badge-below", "verdict-badge-within", "verdict-badge-above",
@@ -86,6 +91,11 @@ def test_rings_and_control_borders_stand_out_on_every_surface(surface: str) -> N
     assert contrast(resolve(ring["outlineColor"]), resolve(ring["offsetColor"])) >= 3.0
     assert contrast(resolve(ring["outlineColor"]), behind) >= 3.0, surface
     assert contrast(made["colors"]["border-control"], behind) >= 3.0
+
+
+def test_the_ring_stands_out_on_the_dark_call_to_action() -> None:
+    colours = tokens()["colors"]
+    assert contrast(colours["primary"], colours["ink"]) >= 3.0  # a ring only: no field sits there
 
 
 def test_the_accent_and_its_states() -> None:

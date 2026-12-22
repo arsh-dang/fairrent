@@ -13,5 +13,33 @@
     "high_at": 76.7,
     "median_at": 43.1,
     "asking_at": 92.0
-  }
+  },
+  "headline": "$160 above median",
+  "detail": "Asking $900 a week, 21.6% more than similar homes.",
+  "stats": [
+    [
+      "179",
+      "recent leases"
+    ],
+    [
+      "84th",
+      "percentile"
+    ],
+    [
+      "2",
+      "cheaper areas"
+    ]
+  ],
+  "cheaper": [
+    {
+      "area": "Area A",
+      "median": "$588",
+      "below": "$152 below"
+    },
+    {
+      "area": "Area B",
+      "median": "$640",
+      "below": "$100 below"
+    }
+  ]
 }

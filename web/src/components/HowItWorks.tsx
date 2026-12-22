@@ -1,31 +1,33 @@
-// One plain section under a hairline: the steps, and why the answer can be trusted.
-import { GUTTER } from "@/lib/gutter";
+import { Icon, ICON_TILE } from "@/components/Icon";
+import { WRAP } from "@/lib/gutter";
 
 const STEPS = [
-  ["Describe the home", "Enter the area, size, type and weekly rent.", "M4 11l8-7 8 7M6 10v10h12V10"],
-  ["See how it compares", "Code, not AI, compares it with real lease records, not ads.", "M5 20v-7M12 20V5M19 20v-10"],
-  ["Review the report", "Nothing is final until you approve it.", "M5 13l4 4L19 7"],
+  ["Describe the home", "Area, bedrooms, type and the weekly rent you've been quoted.", "M3 11l9-7 9 7M5 10v10h14V10"],
+  ["See how it compares", "Median, typical range and percentile from recent leases, plus cheaper suburbs nearby.", "M6 20V10M12 20V4M18 20v-6"],
+  ["Review and approve", "Read the draft, ask for changes, then approve. Nothing is final before that.", "M5 12l5 5 9-10"],
 ] as const;
 
 export function HowItWorks() {
   return (
-    <section id="how" aria-labelledby="how-title" className={GUTTER}>
-      <div className="mx-auto max-w-stage border-t border-hairline py-band">
-        <h2 id="how-title" className="text-headline">
-          How it works
-        </h2>
-        <ol aria-labelledby="how-title" className="mt-xl grid gap-xl md:grid-cols-3">
-          {STEPS.map(([title, text, icon]) => (
-            <li key={title}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" className="text-primary-active">
-                <path d={icon} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <h3 className="mt-md text-step">{title}</h3>
-              <p className="mt-xxs text-ink-muted">{text}</p>
-            </li>
-          ))}
-        </ol>
-      </div>
+    <section id="how" aria-labelledby="how-title" className={`${WRAP} py-section md:py-block`}>
+      <h2 id="how-title" className="text-heading">
+        How it works
+      </h2>
+      <p className="mt-sm max-w-sample text-intro text-ink-muted">
+        Three steps. The figures come from data, and the advice only goes out once you&apos;ve read it.
+      </p>
+      <ol aria-labelledby="how-title" className="mt-xxl grid gap-lg md:grid-cols-3">
+        {STEPS.map(([title, text, icon], index) => (
+          <li key={title} className="rounded-feature border border-hairline p-snug">
+            <span className={ICON_TILE}>
+              <Icon d={icon} />
+            </span>
+            <p className="mt-lg text-label text-primary-active">Step {index + 1}</p>
+            <h3 className="mt-xxs text-subtitle">{title}</h3>
+            <p className="mt-xxs text-ink-muted">{text}</p>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

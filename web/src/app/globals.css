@@ -2,6 +2,11 @@
 @import "./theme.css";
 @import "tailwindcss/utilities.css";
 
+/* what is scrolled to or focused stops below the bar that sticks to the top */
+html {
+  scroll-padding-top: var(--spacing-section);
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink);

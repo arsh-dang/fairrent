@@ -1,23 +1,26 @@
 "use client";
 
 import Link from "next/link";
+import { Fragment } from "react";
 
 import { Credit } from "@/components/Credit";
-import { AUTHOR, COVERED, CREDITS, GENERAL_INFORMATION, LINKEDIN_URL, REPO_URL } from "@/lib/credits";
-import { GUTTER } from "@/lib/gutter";
+import { AUTHOR, CREDITS, GENERAL_INFORMATION, LINKEDIN_URL, REPO_URL } from "@/lib/credits";
+import { WRAP } from "@/lib/gutter";
 import { NAV_LINK } from "@/lib/styles";
 import { useHowHref } from "@/lib/useHowHref";
 
 export function SiteFooter() {
   const how = useHowHref();
   return (
-    <footer className={`text-caption text-ink-muted ${GUTTER}`}>
-      <div className="mx-auto max-w-stage border-t border-hairline py-md">
-        <div className="flex flex-col gap-base lg:flex-row lg:items-center lg:gap-md">
-          <p className="lg:flex-1">
-            <span className="text-title text-ink">FairRent</span> <span className="ml-xxs">Covers {COVERED}.</span>
-          </p>
-          <nav aria-label="Footer" className="flex flex-wrap gap-x-md">
+    <footer className="mt-block border-t border-hairline text-caption">
+      <div className={`${WRAP} pt-roomy pb-xl`}>
+        <div className="flex flex-wrap items-center justify-between gap-lg">
+          <Link href="/" prefetch={false} className="flex min-h-touch items-center gap-base text-subtitle">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.svg" alt="" width={22} height={22} />
+            FairRent
+          </Link>
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-lg">
             <a href={how} className={NAV_LINK}>
               How it works
             </a>
@@ -31,15 +34,18 @@ export function SiteFooter() {
               LinkedIn
             </a>
           </nav>
-          <p className="lg:flex-1 lg:text-right">
+          <p className="text-ink-muted">
             © 2026 {AUTHOR} · {GENERAL_INFORMATION.replace(/\.$/, "")}
           </p>
         </div>
-        <p className="mt-base break-words">
-          {CREDITS.map((line) => (
-            <span key={line} className="mr-base">
-              <Credit line={line} />
-            </span>
+        <p className="mt-lg text-micro break-words text-ink-muted">
+          {CREDITS.map((line, index) => (
+            <Fragment key={line}>
+              {index > 0 && " · "}
+              <span>
+                <Credit line={line} />
+              </span>
+            </Fragment>
           ))}
         </p>
       </div>

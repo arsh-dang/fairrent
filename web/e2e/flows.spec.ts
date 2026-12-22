@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import axe from "axe-core";
 
 import results from "../src/lib/results.json" with { type: "json" };
@@ -186,7 +186,8 @@ async function fill(page: Page) {
 }
 
 const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
-const submit = (page: Page) => press(page, "Check rent");
+const submit = (page: Page) =>
+  page.locator("#check").getByRole("button", { name: "Check rent" }).click();
 const says = (page: Page, text: string) =>
   expect(page.getByRole("status")).toContainText(text, { timeout: 20_000 }); // a whole run
 const ready = (page: Page) => says(page, "The draft is ready for your review.");
@@ -225,23 +226,23 @@ for (const width of LANDING) {
       ["textbox", "Weekly rent"],
       ["button", "Check rent"],
     ] as const) {
-      await expect(page.getByRole(role, { name, exact: true })).toHaveCount(1);
+      await expect(page.locator("#check").getByRole(role, { name, exact: true })).toHaveCount(1);
     }
     const h1 = page.getByRole("heading", { level: 1 });
-    await expect(h1).toHaveCSS("font-size", width >= 744 ? "56px" : "32px");
+    await expect(h1).toHaveCSS("font-size", width >= 744 ? "56px" : "36px");
     await expect(h1).toHaveCSS("font-weight", "600");
 
-    // the button's words show on a wide screen only; below the wide breakpoint it is the icon
-    const words = await page.getByText("Check rent", { exact: true }).boundingBox();
-    expect(words!.width > 1).toBe(width >= 1128);
+    // the button says what it does at every width
+    const form = page.locator("#check");
+    expect((await form.getByText("Check rent", { exact: true }).boundingBox())!.width).toBeGreaterThan(1);
 
-    // narrow: one segment per row; wide: side by side
+    // one field per row on a phone, two by two above
     const tops = await page.locator("form input, form select").evaluateAll((all) =>
       all.map((one) => Math.round(one.getBoundingClientRect().top)),
     );
-    expect(new Set(tops).size).toBe(width < 744 ? 4 : 1);
+    expect(new Set(tops).size).toBe(width < 744 ? 4 : 2);
 
-    await page.getByRole("button", { name: /^Try an example/ }).click();
+    await page.getByRole("button", { name: /^Try: / }).click();
     await expect(page.getByLabel("Area")).toHaveValue("2300");
     await expect(page.getByLabel("Bedrooms")).toHaveValue("2");
     await expect(page.getByLabel("Type")).toHaveValue("unit");
@@ -250,7 +251,7 @@ for (const width of LANDING) {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
     // nothing typed or hinted is cut off, here and at the narrowest width of each row layout
-    for (const at of width === 834 ? [width, 744] : width === 1280 ? [width, 1128] : [width]) {
+    for (const at of width === 834 ? [width, 744] : width === 1280 ? [width, 1024] : [width]) {
       await page.setViewportSize({ width: at, height: 844 });
       await page.getByLabel("Weekly rent").fill("5000");
       const cut = await page
@@ -269,7 +270,7 @@ for (const width of LANDING) {
 
     // with every field marked wrong
     await page.goto("/");
-    await page.getByRole("button", { name: "Check rent" }).click();
+    await page.locator("#check").getByRole("button", { name: "Check rent" }).click();
     expect(await broken(page)).toEqual([]);
   });
 }
@@ -284,20 +285,26 @@ async function pictures(page: Page, screen: string) {
 }
 
 for (const width of LANDING) {
-  test(`the shell, hero, sample and sections at ${width}px`, async ({ page }) => {
+  test(`the shell, hero and sections at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
 
     const header = page.getByRole("banner");
     const logo = header.locator("img");
     expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-    for (const [name, href] of [
-      ["How it works", "#how"],
-      ["About", "/about"],
-      ["GitHub", "https://github.com/arsh-dang/fairrent"],
-    ] as const) {
-      await expect(header.getByRole("link", { name })).toHaveAttribute("href", href);
-    }
+    await expect(header).toHaveCSS("position", "sticky");
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(66);
+    // the top bar's links give way to the footer's on a phone
+    const nav = header.getByRole("navigation");
+    if (width >= 744) {
+      for (const [name, href] of [
+        ["How it works", "#how"],
+        ["About", "/about"],
+        ["GitHub", "https://github.com/arsh-dang/fairrent"],
+      ] as const) {
+        await expect(nav.getByRole("link", { name })).toHaveAttribute("href", href);
+      }
+    } else await expect(nav).toHaveCount(0);
     for (const rel of ["icon", "apple-touch-icon"]) {
       const href = await page.locator(`head link[rel="${rel}"]`).first().getAttribute("href");
       const served = await page.request.get(href!);
@@ -306,92 +313,56 @@ for (const width of LANDING) {
     }
 
     const h1 = page.getByRole("heading", { level: 1 });
-    await expect(h1).toHaveCSS("font-size", width >= 744 ? "56px" : "32px");
-    expect(parseFloat(await h1.evaluate((h) => getComputedStyle(h).letterSpacing))).toBeLessThan(0);
-    await expect(page.getByText("Compare a weekly rent")).toHaveCSS("font-size", "20px");
+    await expect(h1).toHaveCSS("font-size", width >= 744 ? "56px" : "36px");
+    await expect(page.getByText("Covers New South Wales", { exact: true })).toBeVisible();
+    await expect(page.getByText("Compare a weekly rent with real lease records")).toHaveCSS("font-size", "20px");
 
-    // styled by role: the top bar's links are ink and not underlined until pointed at
-    const about = header.getByRole("link", { name: "About" });
-    await expect(about).toHaveCSS("color", "rgb(34, 34, 34)");
-    await expect(about).toHaveCSS("text-decoration-line", "none");
-    await about.hover();
-    await expect(about).toHaveCSS("text-decoration-line", "underline");
-
-    // the whole placeholder, with room to spare for another font
-    const spare = await page.getByLabel("Area").evaluate((input: HTMLInputElement) => {
-      const pen = document.createElement("canvas").getContext("2d")!;
-      pen.font = getComputedStyle(input).font;
-      return input.clientWidth - pen.measureText(input.placeholder).width;
-    });
-    expect(spare).toBeGreaterThanOrEqual(width >= 1128 ? 16 : 0);
-    // and no list is squeezed below the width of its own words
-    const squeezed = await page.locator("form select").evaluateAll((all) =>
-      (all as HTMLElement[]).map((select) => {
-        const drawn = select.getBoundingClientRect().width;
-        select.style.width = "max-content";
-        select.style.flexShrink = "0";
-        const wanted = select.getBoundingClientRect().width;
-        select.removeAttribute("style");
-        return Math.round(Math.max(0, wanted - drawn));
-      }),
-    );
-    expect(squeezed).toEqual([0, 0]);
-
-    // the sample report sits beside the form on a wide screen, below it otherwise
-    const pill = (await page.locator("form > div").first().boundingBox())!;
+    // the tinted panel holds the form and the sample, side by side from two columns
+    const panel = page.locator("[data-hero]");
+    await expect(panel).toHaveCSS("background-color", "rgb(242, 248, 253)");
+    await expect(panel).toHaveCSS("border-top-left-radius", "32px");
+    const outer = (await panel.boundingBox())!;
+    expect(outer.width).toBeLessThanOrEqual(1072);
+    const form = (await page.locator("#check").boundingBox())!;
     const card = (await page.getByRole("figure", { name: "Example report" }).boundingBox())!;
-    expect(pill.width).toBeLessThanOrEqual(816);
-    const chip = (await page.getByRole("button", { name: /^Try an example/ }).boundingBox())!;
-    if (width >= 1440) {
-      // beside the form, and as tall as the column it sits beside
-      expect(card.x).toBeGreaterThan(pill.x + pill.width);
-      expect(card.width).toBe(480);
-      // the hero stays short: the next section starts within 640px of the top bar
-      const next = (await page.locator("#how").boundingBox())!;
-      const bar = (await header.boundingBox())!;
-      expect(next.y - (bar.y + bar.height)).toBeLessThanOrEqual(640);
-      const title = (await h1.boundingBox())!;
-      expect(Math.abs(card.y - title.y)).toBeLessThanOrEqual(2);
-      expect(Math.abs(card.y + card.height - (chip.y + chip.height))).toBeLessThanOrEqual(2);
-      // stretched, not padded out: little is left over between the line and the form
-      const line = (await page.getByText("Compare a weekly rent").boundingBox())!;
-      expect(pill.y - (line.y + line.height)).toBeLessThanOrEqual(64);
-    } else expect(card.y).toBeGreaterThan(chip.y + chip.height);
-
-    // the demo warning is one quiet line beside the example, not a banner
+    if (width >= 1024) expect(card.x).toBeGreaterThan(form.x + form.width);
+    else expect(card.y).toBeGreaterThan(form.y + form.height);
+    const sample = page.getByRole("figure", { name: "Example report" });
+    for (const text of ["$160 above median", "179", "84th", "Made-up figures"]) {
+      await expect(sample).toContainText(text);
+    }
     const note = page.getByRole("note");
     await expect(note).toHaveText("Demo. Don't enter personal details.");
-    const line = (await note.boundingBox())!;
-    expect(line.y).toBeGreaterThan(pill.y + pill.height);
-    if (width >= 744) {
-      expect(line.x).toBeGreaterThan(chip.x + chip.width);
-      expect(line.y + line.height / 2).toBeGreaterThan(chip.y);
-      expect(line.y + line.height / 2).toBeLessThan(chip.y + chip.height);
+    if (width >= 1440) {
+      // on one line with the example, as drawn
+      const chip = (await page.getByRole("button", { name: /^Try: / }).boundingBox())!;
+      expect((await note.boundingBox())!.x).toBeGreaterThan(chip.x + chip.width);
     }
 
-    // one canvas: three plain columns under a hairline, nothing filled, boxed or joined
+    // three proofs, three steps, what you get, the call to action
+    const proof = page.getByRole("region", { name: "Why trust it" });
+    await expect(proof.getByRole("listitem")).toHaveCount(3);
     const how = page.getByRole("region", { name: "How it works" });
-    await expect(page.getByRole("region", { name: "Why trust it" })).toHaveCount(0);
-    const rule = how.locator(":scope > div");
-    await expect(rule).toHaveCSS("border-top-width", "1px");
     await expect(how.getByRole("listitem")).toHaveCount(3);
-    await expect(how.locator("li > svg")).toHaveCount(3);
-    await expect(how.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-size", "20px");
-    const filled = await page.locator("main *, footer, footer *").evaluateAll((all) =>
-      all
-        .filter((one) => !one.closest("form, figure"))
-        .map((one) => getComputedStyle(one).backgroundColor)
-        .filter((colour) => colour !== "rgba(0, 0, 0, 0)"),
-    );
-    expect(filled).toEqual([]);
-    const tops = await how
-      .getByRole("listitem")
-      .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
-    expect(new Set(tops).size).toBe(width >= 744 ? 1 : 3);
+    await expect(how.getByRole("listitem").first()).toHaveCSS("border-top-width", "1px");
+    await expect(how.getByRole("listitem").first()).toHaveCSS("border-top-left-radius", "20px");
+    await expect(how.getByRole("heading", { level: 2 })).toHaveCSS("font-size", "36px");
+    const get = page.getByRole("region", { name: "What you get" });
+    await expect(get.getByRole("heading", { level: 3 })).toHaveCount(4); // three points and the preview
+    await expect(get).toContainText("Made-up figures");
+    for (const name of ["Hamilton", "Merewether"]) await expect(get).not.toContainText(name);
+    const cta = page.getByRole("region", { name: "Check a rent before you sign" });
+    await expect(cta.locator(":scope > div")).toHaveCSS("background-color", "rgb(34, 34, 34)");
+
+    // its button brings the form back into view, ready to type in
+    await cta.getByRole("button", { name: "Check rent" }).click();
+    await expect(page.getByLabel("Area")).toBeFocused();
+    await expect(page.getByLabel("Area")).toBeInViewport();
+    await page.getByLabel("Area").blur();
+    await page.evaluate(() => window.scrollTo(0, 0));
 
     const footer = page.getByRole("contentinfo");
     for (const text of [
-      "Covers New South Wales.",
       "© State of New South Wales. For current information go to www.nsw.gov.au.",
       "Source: Australian Bureau of Statistics",
       "Licence: CC BY 4.0. Figures are calculated from this data.",
@@ -399,23 +370,7 @@ for (const width of LANDING) {
     ]) {
       await expect(footer).toContainText(text);
     }
-    const at = async (one: Locator) => {
-      const box = (await one.boundingBox())!;
-      return { x: box.x, middle: box.y + box.height / 2, height: box.height };
-    };
-    const brand = await at(footer.getByText("FairRent", { exact: true }));
-    const links = await at(footer.getByRole("navigation"));
-    const owner = await at(footer.getByText(/^© 2026/));
-    const credits = await at(footer.getByText(/^© State of New South Wales/));
-    expect(credits.middle).toBeGreaterThan(owner.middle);
-    if (width >= 1440) {
-      // one row, then one small line
-      expect(Math.abs(brand.middle - links.middle)).toBeLessThanOrEqual(12);
-      expect(Math.abs(owner.middle - links.middle)).toBeLessThanOrEqual(12);
-      expect(links.x).toBeGreaterThan(brand.x);
-      expect(owner.x).toBeGreaterThan(links.x);
-      expect(credits.height).toBeLessThan(24);
-    }
+    await expect(footer).toHaveCSS("border-top-width", "1px");
 
     expect(await broken(page)).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -487,7 +442,7 @@ test("the not-covered and not-found pages keep the shell", async ({ page }) => {
   await page.getByLabel("Bedrooms").selectOption("2");
   await page.getByLabel("Type").selectOption("unit");
   await page.getByLabel("Weekly rent").fill("600");
-  await press(page, "Check rent");
+  await submit(page);
   await says(page, "Victoria isn't covered yet.");
   await footed(page);
   expect(await broken(page)).toEqual([]);

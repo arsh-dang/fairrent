@@ -8,13 +8,12 @@ import Home from "@/app/page";
 afterEach(cleanup);
 
 it.each([
-  ["home", Home],
-  ["not found", NotFound],
-])("the %s page has the three gutters and no inline style", (_name, Page) => {
+  ["home", Home, /\bmax-w-shell\b.*\bpx-lg\b/], // the landing page's one column
+  ["not found", NotFound, /\bpx-md\b.*\bmd:px-xl\b.*\blg:px-xxl\b/],
+])("the %s page is guttered and has no inline style", (_name, Page, gutters) => {
   const { container } = render(<Page />);
-  // the landing page's sections run edge to edge, so there the gutters are on what is inside
   const main = screen.getByRole("main");
-  const guttered = main.className.includes("px-md") ? main : main.firstElementChild!;
-  expect(guttered.className).toMatch(/\bpx-md\b.*\bmd:px-xl\b.*\blg:px-xxl\b/);
+  const guttered = main.className.includes("px-") ? main : main.firstElementChild!;
+  expect(guttered.className).toMatch(gutters);
   expect(container.querySelector("[style], style")).toBeNull();
 });

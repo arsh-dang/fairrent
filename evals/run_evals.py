@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "evals"))
 
-from harness import load_fixture, run_task  # noqa: E402
+from harness import BUDGET_UNREADABLE, load_fixture, run_task, stop_code  # noqa: E402
 from judges import info, judge  # noqa: E402
 
 from fairrent.agent.budget import (  # noqa: E402
@@ -134,7 +134,8 @@ def readme_row(args: argparse.Namespace, results: list[dict[str, Any]], today: d
     passed = sum(1 for r in ran if r["outcome"] == "pass")
     guard = [r for r in ran if r["id"] in {f"E{i}" for i in range(23, 31)}]
     guard_pass = sum(1 for r in guard if r["outcome"] == "pass")
-    stopped = [r for r in ran if r["outcome"] in ("incomplete", "no_recording", "error")]
+    unfinished = ("incomplete", "not_run", "no_recording", "error")
+    stopped = [r for r in ran if r["outcome"] in unfinished]
     status = "complete" if not stopped else f"incomplete ({len(ran) - len(stopped)}/{len(ran)} run)"
     calls = [r["llm_calls"] for r in ran if r.get("llm_calls") is not None]
     secs = [r["seconds"] for r in ran if r.get("seconds") is not None]
@@ -164,18 +165,29 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     results: list[dict[str, Any]] = []
     attempts = live_calls = 0
     status = 0
+    halted = False  # a quota stop or an unreadable budget: no further model call
     for task in tasks:
         row: dict[str, Any] = {"id": task["id"]}
         if task.get("needs") == "victoria":
             results.append({**row, "outcome": "skipped_not_built", "reason": "Victoria pending"})
             continue
+        if halted:
+            results.append({**row, "outcome": "not_run", "reason": "the run stopped earlier"})
+            continue
         client = make_client()
         started = time.monotonic()
         try:
             rec = run_task(task, client, load_fixture(SNAPSHOT, task["id"]), as_of)
-            failures = judge(task, rec)
+            code = stop_code(rec)
+            failures = [] if code else judge(task, rec)
+            outcome = "fail" if failures else "pass"
+            if code == BUDGET_UNREADABLE:
+                outcome, status, halted = "error", 6, True
+            elif code:
+                outcome, status, halted = "incomplete", max(status, 4), True
             row |= {
-                "outcome": "fail" if failures else "pass",
+                "outcome": outcome,
+                "reason": code,
                 "failures": failures,
                 "status": rec.get("status"),
                 "limit_hit": rec.get("limit_hit"),
@@ -188,7 +200,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             status = status or (1 if failures else 0)
         except (DailyQuotaExceeded, RateLimitTimeout) as exc:
             row |= {"outcome": "incomplete", "reason": str(exc)}
-            status = max(status, 4)  # quota-stopped: reported as incomplete, never as a pass
+            status, halted = max(status, 4), True
         except MissingRecording as exc:
             row |= {"outcome": "no_recording", "reason": str(exc)}
             status = status or 5
@@ -197,7 +209,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             status = status or 1
         except BudgetStateError as exc:
             row |= {"outcome": "error", "reason": str(exc)}
-            status = 6
+            status, halted = 6, True
         except Exception as exc:  # noqa: BLE001  one task's crash must not lose the other results
             row |= {"outcome": "error", "reason": f"unexpected {type(exc).__name__}"}
             status = status or 1
@@ -205,8 +217,6 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         attempts += client.calls
         live_calls += client.live_calls
         results.append(row)
-        if row["outcome"] == "incomplete" or status == 6:
-            break
     counts: dict[str, int] = {}
     for r in results:
         counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1

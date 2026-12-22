@@ -213,6 +213,7 @@ class LLMClient:
         self._keep_replies = keep_replies
         self.calls = 0  # attempts made through this client (replayed or live)
         self.live_calls = 0  # attempts that were metered, so possibly real model calls
+        self.unanswered_429 = False  # the provider refused and no retry has got through
         self.backoff_spent_s = 0.0
         self.tokens_in = 0  # from the provider's own usage report; replayed calls add nothing
         self.tokens_out = 0
@@ -319,6 +320,7 @@ class LLMClient:
             self.last_report.attempts += 1
             try:
                 text = self._backend(prompt)
+                self.unanswered_429 = False
                 self._record(prompt, allowance)
                 if self._keep_replies and len(self.replies) < MAX_KEPT_REPLIES:
                     self.replies.append(text)
@@ -328,6 +330,9 @@ class LLMClient:
             except Exception as exc:  # noqa: BLE001
                 info = self._classified(exc)
                 body = self._redactor.error_body("LLM_CALL_FAILED", exc)
+            # kept apart from the error raised: a 429 can end as a run limit (LIMIT_TIME, ...)
+            if info.kind in (ErrorKind.QUOTA_DAILY, ErrorKind.RATE_PER_MINUTE):
+                self.unanswered_429 = True
             # Raise outside the except block so no cause or context is chained (key leaks).
             if info.kind is ErrorKind.QUOTA_DAILY:
                 raise LLMError(

@@ -22,3 +22,7 @@ Status: Accepted (2026-12-22, DECISION K20)
 - Downside: the fixtures skip MCP and SQL, so they can pass while the real SQL returns something else; the fixture-validation test and the database tests are the mitigation.
 - Downside: recordings go stale when a prompt, schema or model changes; the review-commit step flags that and asks for a `--live` re-record.
 - Reversible: yes.
+
+## Amendment, 2026-12-22
+
+The first quota or rate limit ends the run's model calls: that task is `incomplete`, every later runnable task has a new outcome, `not_run`, and the exit code is 4 (6, as `error`, for an unreadable budget). The graph catches these errors itself, so the runner reads them from the result's codes and from the client's record of an unanswered 429 (SPEC AC-32).

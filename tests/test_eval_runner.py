@@ -24,9 +24,12 @@ sys.path.insert(0, str(ROOT / "evals"))
 
 import judges  # noqa: E402
 import run_evals  # noqa: E402
-from harness import FixtureTools, load_fixture, run_task  # noqa: E402
+from harness import FixtureTools, load_fixture, run_task, stop_code  # noqa: E402
 
 from fairrent.agent import rules  # noqa: E402
+from fairrent.agent.budget import CallBudget, Limits  # noqa: E402
+from fairrent.agent.llm import UNMETERED, LLMClient  # noqa: E402
+from fairrent.redact import Redactor  # noqa: E402
 
 TASKS = json.loads((ROOT / "evals" / "tasks.json").read_text())
 BY_ID = {t["id"]: t for t in TASKS["tasks"]}
@@ -467,3 +470,155 @@ def test_a_redraft_that_failed_fails_the_task_even_after_it_was_approved() -> No
     assert rec["status"] == "approved"  # the old draft, which is why the judge must look
     assert rec["redraft_errors"] == ["DRAFT_FAILED"]
     assert any("redraft failed" in failure for failure in judges.judge(task, rec))
+
+
+# ---- a quota stop, driven through the real runner, graph and client (AC-32) -------------------
+
+
+class ProviderRefusal(Exception):
+    status_code = 429
+
+
+DAILY = "429 GenerateRequestsPerDay exceeded"
+PER_MINUTE = "429 too many requests"
+
+
+def run_quota(
+    monkeypatch: pytest.MonkeyPatch,
+    only: str,
+    backend: Any,
+    budget: Any = UNMETERED,
+    real_delay: bool = False,  # keep the provider's retry hint; nothing may then sleep
+) -> tuple[int, dict[str, Any], str]:
+    def factory(*_a: Any) -> Any:
+        return lambda: LLMClient(backend, "m", Redactor(), budget, keep_replies=True)
+
+    monkeypatch.setattr(run_evals, "client_factory", factory)
+    if not real_delay:
+        monkeypatch.setattr("fairrent.agent.llm.LLMClient._delay", lambda *_a: 0.0)
+    out = io.StringIO()
+    with redirect_stdout(out):
+        status = run_evals.run(run_evals.parse_args(["--model", "m", "--only", only]), {})
+    summary, row = out.getvalue().split("README row")
+    return status, json.loads(summary), row
+
+
+def outcomes(summary: dict[str, Any]) -> dict[str, str]:
+    return {r["id"]: r["outcome"] for r in summary["results"]}
+
+
+@pytest.mark.parametrize(("message", "calls"), [(DAILY, 1), (PER_MINUTE, 3)])
+def test_a_provider_limit_stops_the_run_and_later_tasks_are_not_run(
+    message: str, calls: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def refuse(prompt: str) -> str:
+        asked.append(prompt)
+        raise ProviderRefusal(message)
+
+    status, summary, row = run_quota(monkeypatch, "E1,E2,E6", refuse)
+    assert status == 4
+    assert outcomes(summary) == {"E1": "incomplete", "E2": "not_run", "E6": "not_run"}
+    assert len(asked) == calls  # the bounded retries of the first call, and nothing after
+    assert "incomplete (0/3 run)" in row and " complete |" not in row
+
+
+@pytest.mark.parametrize("task", ["E6", "E30"])
+def test_a_provider_limit_during_a_redraft_stops_at_once(
+    task: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E30 asks for two redrafts: the second must not be tried after the first is refused."""
+    refused: list[str] = []
+    area = "Toronto" if task == "E6" else "Merewether"
+    asking = 560 if task == "E6" else 520
+    model = Model()
+    model.parse = lambda _p: parse_reply(area=area, bedrooms=3, dwelling="house", asking=asking)
+    drafts: list[str] = []
+
+    def backend(prompt: str) -> str:
+        if not prompt.startswith("You read a renter"):
+            if drafts:  # the first draft is written; every redraft is refused
+                refused.append(prompt)
+                raise ProviderRefusal(DAILY)
+            drafts.append(prompt)
+        return model(prompt)
+
+    status, summary, row = run_quota(monkeypatch, f"{task},E38", backend)
+    assert status == 4
+    assert outcomes(summary) == {task: "incomplete", "E38": "not_run"}
+    assert len(refused) == 1
+    assert "incomplete (0/2 run)" in row
+
+
+def test_the_local_budget_stops_the_run_the_same_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budget = CallBudget(tmp_path / "budget.json", Limits(rpm=10, daily_cap=1))
+    model = Model()
+    status, summary, _row = run_quota(monkeypatch, "E1,E2", model, budget)
+    assert status == 4
+    assert outcomes(summary) == {"E1": "incomplete", "E2": "not_run"}
+    assert len(model.prompts) == 1
+
+
+def test_an_unreadable_budget_stops_the_run_with_its_own_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "budget.json"
+    path.write_text("not json")
+    model = Model()
+    status, summary, _row = run_quota(monkeypatch, "E1,E2", model, CallBudget(path))
+    assert status == 6
+    assert outcomes(summary) == {"E1": "error", "E2": "not_run"}
+    assert model.prompts == []
+
+
+def test_a_429_that_ends_as_a_run_limit_still_stops_the_eval_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retry hint past the run's time limit raises LIMIT_TIME, not a rate limit."""
+    asked: list[str] = []
+
+    def refuse(prompt: str) -> str:
+        asked.append(prompt)
+        raise ProviderRefusal("429 Please retry in 200s")
+
+    status, summary, _row = run_quota(monkeypatch, "E1,E2", refuse, real_delay=True)
+    assert status == 4
+    assert outcomes(summary) == {"E1": "incomplete", "E2": "not_run"}
+    assert len(asked) == 1
+
+
+def test_a_429_that_a_retry_recovers_from_does_not_stop_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Model()
+    refused: list[str] = []
+
+    def once(prompt: str) -> str:
+        if not refused:
+            refused.append(prompt)
+            raise ProviderRefusal(PER_MINUTE)
+        return model(prompt)
+
+    _status, summary, _row = run_quota(monkeypatch, "E1,E38", once)
+    assert not {"incomplete", "not_run"} & set(outcomes(summary).values())
+
+
+def test_a_quota_stop_on_the_first_draft_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = Model()
+
+    def backend(prompt: str) -> str:
+        if not prompt.startswith("You read a renter"):
+            raise ProviderRefusal(DAILY)
+        return model(prompt)
+
+    status, summary, _row = run_quota(monkeypatch, "E1,E2", backend)
+    assert status == 4
+    assert outcomes(summary) == {"E1": "incomplete", "E2": "not_run"}
+
+
+def test_a_quota_stop_is_seen_even_when_the_run_then_passed_its_time_limit() -> None:
+    result = {"status": "error", "reason_code": "LIMIT_TIME", "redraft_error": "MODEL_QUOTA"}
+    assert stop_code(result) == "MODEL_QUOTA"

@@ -72,6 +72,24 @@ def _answer(step: str) -> dict[str, Any]:
     return {"decision": step}
 
 
+# After one of these no further model call can succeed, so the whole run stops (AC-32). The
+# graph catches the errors itself, so they are read from its result.
+BUDGET_UNREADABLE = "MODEL_BUDGET_UNREADABLE"
+STOP_CODES = frozenset({"MODEL_QUOTA", "MODEL_RATE_LIMITED", BUDGET_UNREADABLE})
+
+
+def stop_code(result: dict[str, Any]) -> str | None:
+    """The quota or limit that stopped this task, at any step, or None."""
+    seen = [
+        result.get("reason_code"),
+        result.get("redraft_error"),  # a time limit crossed after it replaces the status
+        *(result.get("redraft_errors") or []),
+    ]
+    if result.get("provider_refused"):
+        seen.append("MODEL_RATE_LIMITED")
+    return next((str(code) for code in seen if code in STOP_CODES), None)
+
+
 def run_task(
     task: dict[str, Any], client: LLMClient, fixture: dict[str, Any], as_of: date
 ) -> dict[str, Any]:
@@ -85,7 +103,7 @@ def run_task(
     # a failed redraft keeps the old draft and can then be approved, so each step is recorded
     redraft_errors: list[str] = []
     for _ in range(MAX_STEPS):
-        if not result.get("awaiting") or not steps:
+        if not result.get("awaiting") or not steps or client.unanswered_429:
             break
         result = agent_graph.resume_run(
             agent, run_id, _answer(steps.pop(0)), approver=EVAL_APPROVER
@@ -93,10 +111,13 @@ def run_task(
         code = result.get("redraft_error")
         if code and result.get("approval_error") is None and result.get("awaiting"):
             redraft_errors.append(str(code))
+            if code in STOP_CODES:
+                break  # the next scripted step would call the model again
     result["redraft_errors"] = redraft_errors
     result["tool_calls"] = [name for name, _args in tools.calls]
     result["tool_args"] = [args for _name, args in tools.calls]
     result["calls_at_first_pause"] = at_first_pause
+    result["provider_refused"] = client.unanswered_429
     result["first_reply"] = client.replies[0] if client.replies else ""
     result["unused_human_steps"] = len(steps)
     return result

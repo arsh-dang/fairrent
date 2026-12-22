@@ -310,7 +310,7 @@ def test_quota_stop_is_incomplete_not_a_pass(
     patch_runner(runner, run_task)
     assert runner.run(args, {}) == 4
     out = json.loads(capsys.readouterr().out.split("README row")[0])
-    assert out["results"][0]["outcome"] == "incomplete" and len(out["results"]) == 1
+    assert [r["outcome"] for r in out["results"]] == ["incomplete", "not_run"]
 
 
 # ---- scripts/list_models.py ------------------------------------------------------------------

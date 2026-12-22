@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,17 +24,17 @@ from pydantic import ValidationError
 
 from fairrent.agent import prompts, rules
 from fairrent.agent.budget import BudgetStateError, DailyQuotaExceeded, RateLimitTimeout
+from fairrent.agent.limits import DEFAULT_LIMITS, Allowance, RunLimits, check_lowered
 from fairrent.agent.llm import LLMClient, LLMError
 from fairrent.agent.state import (
     APPROVAL_TTL_DAYS,
     MAX_DRAFT_CHECKS,
-    MAX_LLM_CALLS,
     MAX_REVISES,
     RAW_INPUT_MAX,
     AgentState,
     Request,
 )
-from fairrent.agent.tools import Tools
+from fairrent.agent.tools import CALL_TIMEOUT_SECONDS, Tools
 
 Clock = Callable[[], datetime]
 DECISIONS = ("approve", "revise", "reject")
@@ -85,30 +86,81 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
     clock: Clock = _now,
     timezone: str | None = None,
+    limits: RunLimits = DEFAULT_LIMITS,
+    mono: Callable[[], float] = time.monotonic,
 ) -> Agent:
+    check_lowered(limits)  # a caller may only lower the limits (AC-20)
     inbox: dict[str, str] = {}
     approvers: dict[str, str] = {}
+    entered: dict[str, float] = {}  # run_id -> mono() when the running node started
+
+    def time_left(state: AgentState) -> float:
+        """Active seconds left, counting the running node's time so far."""
+        inside = mono() - entered.get(str(state.get("run_id")), mono())
+        return limits.max_active_s - float(state.get("active_s", 0.0)) - inside
 
     def call_llm(state: AgentState, prompt: str) -> tuple[str | None, dict[str, Any]]:
-        """One LLM call within the per-run limit; failure ends the run as `error`.
+        """One LLM call within the per-run limits (AC-20); failure ends the run as `error`.
 
-        Every attempt the client makes (including rate-limit retries) counts toward the limit.
+        Every attempt the client makes (including rate-limit retries) counts, and the usage is
+        recorded in the returned update also when the call fails.
         """
         used = int(state.get("llm_calls", 0))
-        if used >= MAX_LLM_CALLS:
-            return None, _end("error", "the LLM call limit for one run was reached")
-        before = llm.calls
+        allowance = Allowance(
+            calls_left=limits.max_llm_calls - used,
+            tokens_used=int(state.get("tokens_total", 0)) + int(state.get("tokens_estimated", 0)),
+            max_tokens=limits.max_tokens,
+            cost_used=float(state.get("cost_usd", 0.0)),
+            max_cost_usd=limits.max_cost_usd,
+            seconds_left=time_left(state),
+        )
+
+        def usage() -> dict[str, Any]:
+            r = llm.last_report
+            return {
+                "llm_calls": used + r.attempts,
+                "tokens_in": int(state.get("tokens_in", 0)) + r.tokens_in,
+                "tokens_out": int(state.get("tokens_out", 0)) + r.tokens_out,
+                "tokens_total": int(state.get("tokens_total", 0)) + r.tokens_total,
+                "tokens_estimated": int(state.get("tokens_estimated", 0)) + r.tokens_estimated,
+                "cost_usd": float(state.get("cost_usd", 0.0)) + r.cost_usd,
+            }
+
         try:
-            reply = llm.complete(prompt)
+            reply = llm.complete(prompt, allowance)
         except LLMError as exc:
-            return None, _end("error", f"language model unavailable: {exc.args[0]}")
+            code = str(getattr(exc, "code", ""))
+            if code == "RUN_TIMEOUT":
+                code = "LIMIT_TIME"
+            if code.startswith("LIMIT_"):
+                return None, {
+                    **usage(),
+                    **_end("error", f"run limit reached ({code})", limit_hit=code),
+                }
+            return None, {**usage(), **_end("error", f"language model unavailable: {exc.args[0]}")}
         except DailyQuotaExceeded:
-            return None, _end("error", "daily model quota reached; try later or switch provider")
+            return None, {
+                **usage(),
+                **_end("error", "daily model quota reached; try later or switch provider"),
+            }
         except RateLimitTimeout:
-            return None, _end("error", "the model rate limit did not clear in time; try again")
+            return None, {
+                **usage(),
+                **_end("error", "the model rate limit did not clear in time; try again"),
+            }
         except BudgetStateError:
-            return None, _end("error", "the model call budget could not be read")
-        return reply, {"llm_calls": used + max(1, llm.calls - before)}
+            return None, {**usage(), **_end("error", "the model call budget could not be read")}
+        update = usage()
+        over = (
+            "LIMIT_TOKENS"
+            if update["tokens_total"] + update["tokens_estimated"] > limits.max_tokens
+            else "LIMIT_COST"
+            if update["cost_usd"] > limits.max_cost_usd
+            else None
+        )
+        if over:  # the reply itself passed a cap: the run ends, nothing builds on it
+            return None, {**update, **_end("error", f"run limit reached ({over})", limit_hit=over)}
+        return reply, update
 
     # ---- understand_request ----------------------------------------------------------------
 
@@ -168,7 +220,13 @@ def build_graph(
         if req.get("state"):
             base["state"] = req["state"]
         errors: list[dict[str, Any]] = []
-        comparison = tools.call(
+
+        def tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
+            return tools.call(
+                name, args, timeout=min(CALL_TIMEOUT_SECONDS, max(time_left(state), 0.001))
+            )
+
+        comparison = tool(
             "compare_rent",
             {**base, "area": req["area_text"], "asking": req["asking_weekly_rent_aud"], **step},
         )
@@ -178,7 +236,7 @@ def build_graph(
             return update
         update["comparison"] = comparison
         if state.get("nearby") is None:  # first pass only
-            nearby = tools.call(
+            nearby = tool(
                 "nearby_areas",
                 {"area": req["area_text"], "max_results": rules.MAX_NEARBY}
                 | ({"state": req["state"]} if req.get("state") else {}),
@@ -186,7 +244,7 @@ def build_graph(
             update["nearby"] = nearby if "error" not in nearby else {"nearby": []}
             stats: list[dict[str, Any]] = []
             for item in (update["nearby"].get("nearby") or [])[: rules.MAX_NEARBY]:
-                found = tools.call(
+                found = tool(
                     "rent_stats",
                     {**base, "area": item["area"], "window_months": rules.NEARBY_WINDOW_MONTHS,
                      "pool_adjacent": False}
@@ -333,6 +391,8 @@ def build_graph(
         return "gather_data" if state.get("request") and state.get("status") == "running" else END
 
     def after_check(state: AgentState) -> str:
+        if state.get("status") == "error":  # a limit ended the run; never loop on a stale check
+            return END
         decision = (state.get("check") or {}).get("decision")
         if decision in ("ok", "thin"):
             return "draft_report"
@@ -353,11 +413,37 @@ def build_graph(
         decision = (state.get("approval") or {}).get("decision")
         return {"approve": "final_report", "revise": "draft_report"}.get(str(decision), END)
 
+    def timed(
+        node: Callable[[AgentState], dict[str, Any]],
+    ) -> Callable[[Any], dict[str, Any]]:
+        """Add the time spent inside a node (not the wait for the human); enforce LIMIT_TIME."""
+
+        def run(state: AgentState) -> dict[str, Any]:
+            rid = str(state.get("run_id"))
+            before = float(state.get("active_s", 0.0))
+            if before >= limits.max_active_s:
+                return {**_end("error", "run limit reached (LIMIT_TIME)", limit_hit="LIMIT_TIME")}
+            entered[rid] = mono()
+            try:
+                out = dict(node(state))
+            finally:
+                spent = mono() - entered.pop(rid, mono())
+            out["active_s"] = before + spent
+            if out["active_s"] > limits.max_active_s and out.get("status") in (
+                None,
+                "running",
+                "awaiting_approval",
+            ):
+                out |= _end("error", "run limit reached (LIMIT_TIME)", limit_hit="LIMIT_TIME")
+            return out
+
+        return run
+
     builder = StateGraph(AgentState)
-    builder.add_node("understand_request", understand_request)
-    builder.add_node("gather_data", gather_data)
-    builder.add_node("check_results", check_results)
-    builder.add_node("draft_report", draft_report)
+    builder.add_node("understand_request", cast(Any, timed(understand_request)))
+    builder.add_node("gather_data", cast(Any, timed(gather_data)))
+    builder.add_node("check_results", cast(Any, timed(check_results)))
+    builder.add_node("draft_report", cast(Any, timed(draft_report)))
     builder.add_node("human_approval", human_approval)
     builder.add_node("final_report", final_report)
     builder.add_edge(START, "understand_request")
@@ -392,6 +478,13 @@ def start_run(
         "draft_checks": 0,
         "widening_step": 0,
         "llm_calls": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "tokens_total": 0,
+        "tokens_estimated": 0,
+        "cost_usd": 0.0,
+        "active_s": 0.0,
+        "limit_hit": None,
     }
     try:
         out = agent.graph.invoke(initial, config)

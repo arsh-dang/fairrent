@@ -15,7 +15,6 @@ RAW_PLACEHOLDER = "[raw input removed after parsing]"
 MAX_RETRIES = 3
 MAX_REVISES = 2
 MAX_DRAFT_CHECKS = 1
-MAX_LLM_CALLS = 12
 APPROVAL_TTL_DAYS = 7
 
 Status = Literal[
@@ -71,3 +70,10 @@ class AgentState(TypedDict, total=False):
     draft_checks: int
     widening_step: int
     llm_calls: int
+    tokens_in: int  # as the provider reported
+    tokens_out: int
+    tokens_total: int
+    tokens_estimated: int  # guard estimate for attempts with no usage report; not usage
+    cost_usd: float
+    active_s: float  # time spent inside nodes; the wait for the human is not counted
+    limit_hit: str | None  # LIMIT_CALLS | LIMIT_TOKENS | LIMIT_COST | LIMIT_TIME

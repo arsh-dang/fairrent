@@ -1,0 +1,23 @@
+# ADR-0015: Eval runner on a synthetic tool-fixture snapshot
+
+Status: Accepted (2026-12-22, DECISION K20)
+
+## Context
+`evals/run_evals.py` had no graph to run. The 40 tasks need data, a judge for each expected outcome, one LLM client per task, and a way to run on a fresh clone with no API key, no database and no network. The recordings key on a hash of the prompt, which includes the data facts, so the data must not change between runs.
+
+## Decision
+- The runner drives the real graph against synthetic tool-result fixtures in `evals/snapshot/*.json`, served by a fixture `Tools` class. No database, MCP process or secret is needed. A test validates every fixture against the tool result models so it cannot drift from the real shapes.
+- `tasks.json` gains machine-checkable fields: `expect_status` (a list, so E39 accepts `rejected_request` or `awaiting_approval`), `expect_tools` and named checks. Judges are deterministic Python, never an LLM.
+- One `LLMClient` per task, all sharing one `CallBudget`, so the per-run backoff and limits are per task.
+- Outcomes: `pass`, `fail`, `skipped_not_built`, `no_recording`, `incomplete`, `error`. Only `pass` counts. The 15 Victoria-dependent tasks are `skipped_not_built`, reported separately and never as passes; AC-22 stays open.
+- The runner prints one README row per provider and never writes the README (AC-78). The review-commit step runs the replay evals and blocks on a regression; evals are not in pytest.
+
+## Alternatives rejected
+- Synthetic rows in a throwaway Postgres with the MCP server in process: truly end to end, but a public user needs Postgres binaries, it is slower and it needs a snapshot builder. Tool and SQL behaviour is already covered by the database tests.
+- Running against the dev database: needs secrets, the data is not synthetic, and every data change breaks every recording.
+
+## Consequences
+- Runs on a fresh clone with an empty environment.
+- Downside: the fixtures skip MCP and SQL, so they can pass while the real SQL returns something else; the fixture-validation test and the database tests are the mitigation.
+- Downside: recordings go stale when a prompt, schema or model changes; the review-commit step flags that and asks for a `--live` re-record.
+- Reversible: yes.

@@ -19,6 +19,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from fairrent import db
 from fairrent.agent import graph as agent_graph
 from fairrent.agent import rules
+from fairrent.agent.limits import RunLimits
 from fairrent.agent.llm import UNMETERED, LLMClient
 from fairrent.agent.tools import McpTools
 from fairrent.mcp import server as mcp_server
@@ -92,9 +93,11 @@ class FakeTools:
 
     def __init__(self, responses: dict[str, Any]) -> None:
         self.responses, self.calls = responses, []  # type: ignore[var-annotated]
+        self.timeouts: list[float | None] = []
 
-    def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    def call(self, name: str, args: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         self.calls.append((name, args))
+        self.timeouts.append(timeout)
         value = self.responses[name]
         return value(args) if callable(value) else value  # type: ignore[no-any-return]
 
@@ -639,11 +642,11 @@ def test_no_band_means_no_verdict_and_no_negotiation() -> None:
 # ---- limits and failures -----------------------------------------------------------------
 
 
-def test_the_per_run_llm_call_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(agent_graph, "MAX_LLM_CALLS", 1)
-    graph, _tools = fake_graph()
+def test_the_per_run_llm_call_limit() -> None:
+    graph, _tools = fake_graph(limits=RunLimits(max_llm_calls=1))
     out = agent_graph.start_run(graph, ASK, as_of=AS_OF)
     assert out["status"] == "error" and "limit" in out["reason"]
+    assert out["limit_hit"] == "LIMIT_CALLS"
 
 
 def test_a_failing_model_ends_in_error_without_leaking_the_key() -> None:

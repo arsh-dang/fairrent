@@ -180,7 +180,9 @@ def test_the_summary_prints_once_on_every_exit_path(recorded: Path, tmp_path: Pa
 
 def test_the_summary_prints_even_when_something_unexpected_fails(recorded: Path) -> None:
     class Broken(FakeTools):
-        def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        def call(
+            self, name: str, args: dict[str, Any], timeout: float | None = None
+        ) -> dict[str, Any]:
             raise RuntimeError("boom")
 
     term = Terminal("approve")

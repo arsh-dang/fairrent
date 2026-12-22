@@ -12,8 +12,10 @@ CALL_TIMEOUT_SECONDS = 30.0
 
 
 class Tools(Protocol):
-    def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
-        """Call one MCP tool; returns its structured result (`{"error": ...}` on failure)."""
+    def call(self, name: str, args: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        """Call one MCP tool; returns its structured result (`{"error": ...}` on failure).
+
+        `timeout` (seconds) is the most this call may take; None means the default of 30 s."""
         ...
 
 
@@ -27,7 +29,9 @@ class McpTools:
     def __init__(self, target: Any) -> None:
         self._target = target
 
-    def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    def call(self, name: str, args: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        limit = CALL_TIMEOUT_SECONDS if timeout is None else min(timeout, CALL_TIMEOUT_SECONDS)
+
         async def go() -> dict[str, Any]:
             async with Client(self._target) as client:
                 result = await client.call_tool(name, args, raise_on_error=False)
@@ -39,7 +43,7 @@ class McpTools:
                 return dict(body)
 
         async def bounded() -> dict[str, Any]:
-            return await asyncio.wait_for(go(), CALL_TIMEOUT_SECONDS)
+            return await asyncio.wait_for(go(), limit)
 
         try:
             try:
@@ -52,7 +56,7 @@ class McpTools:
         except TimeoutError:
             return {
                 "error": {
-                    "code": "INTERNAL",
+                    "code": "TIMEOUT",
                     "message": "the data tool timed out",
                     "retryable": True,
                 }

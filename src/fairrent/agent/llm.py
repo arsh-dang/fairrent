@@ -21,6 +21,13 @@ from enum import Enum
 from typing import Any
 
 from fairrent.agent.budget import CallBudget
+from fairrent.agent.limits import (
+    GUARD_OUTPUT_RESERVE,
+    Allowance,
+    CallReport,
+    Price,
+    estimate_prompt_tokens,
+)
 from fairrent.config import Config
 from fairrent.redact import Redactor, normalise_secret
 
@@ -182,6 +189,7 @@ class LLMClient:
         rng: Callable[[], float] = random.random,
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
+        price: Price | None = None,
     ) -> None:
         self._backend = backend
         self.model = model
@@ -193,6 +201,8 @@ class LLMClient:
         self._rng = rng
         self._clock = clock
         self._deadline = deadline  # on `clock`'s timeline; run wall-clock limit
+        self._price = price  # None = free tier, cost 0
+        self.last_report = CallReport()  # what the latest `complete` call used (AC-20)
         self.calls = 0  # attempts made through this client (replayed or live)
         self.live_calls = 0  # attempts that were metered, so possibly real model calls
         self.backoff_spent_s = 0.0
@@ -227,20 +237,75 @@ class LLMClient:
             "wait a minute and try again, or switch provider",
         )
 
-    def complete(self, prompt: str) -> str:
+    def _refuse(
+        self, prompt: str, allowance: Allowance, tokens: int, cost: float, left: float | None
+    ) -> None:
+        """Raise a LIMIT_* error when the next attempt would pass a per-run limit (AC-20)."""
+        if self.last_report.attempts >= allowance.calls_left:
+            raise LLMError("LIMIT_CALLS", "the LLM call limit for one run was reached")
+        if left is not None and not left > 0:  # fail closed on NaN
+            raise LLMError("LIMIT_TIME", "the run time limit was reached")
+        guess = estimate_prompt_tokens(prompt) + GUARD_OUTPUT_RESERVE
+        if tokens + guess > allowance.max_tokens:
+            raise LLMError("LIMIT_TOKENS", "the token limit for one run would be passed")
+        if not cost < allowance.max_cost_usd or (
+            self._price is not None
+            and cost + self._price.cost(estimate_prompt_tokens(prompt), GUARD_OUTPUT_RESERVE)
+            > allowance.max_cost_usd
+        ):
+            raise LLMError("LIMIT_COST", "the cost limit for one run would be passed")
+
+    def _record(self, prompt: str, allowance: Allowance | None) -> None:
+        """Add the usage of the attempt that just returned to `last_report` (and the totals)."""
+        before = self.calls_with_usage
+        self._add_usage()
+        report = self.last_report
+        usage = getattr(self._backend, "last_usage", None)
+        if self.calls_with_usage > before and isinstance(usage, Usage):
+            report.tokens_in += usage.input_tokens
+            report.tokens_out += usage.output_tokens
+            report.tokens_total += max(usage.total_tokens, usage.input_tokens + usage.output_tokens)
+            tin, tout = usage.input_tokens, usage.output_tokens
+        else:  # no usage reported: count the guard estimate (fail closed), never as usage
+            tin = estimate_prompt_tokens(prompt)
+            tout = GUARD_OUTPUT_RESERVE
+            report.tokens_estimated += tin + tout
+        if self._price is not None:
+            report.cost_usd += self._price.cost(tin, tout)
+
+    def complete(self, prompt: str, allowance: Allowance | None = None) -> str:
+        """One reply. With an `allowance`, every attempt (retries too) is checked against the
+        per-run limits first; the usage is left in `last_report`, also when this raises."""
+        self.last_report = CallReport()
+        started = self._clock()
+        limit_at = (
+            None
+            if allowance is None or allowance.seconds_left is None
+            else (started + allowance.seconds_left)
+        )
         attempt = 0
         while True:
             attempt += 1
             if self._deadline is not None and self._clock() > self._deadline:
                 raise LLMError("RUN_TIMEOUT", "the run time limit was reached before the call")
+            if allowance is not None:
+                report = self.last_report
+                self._refuse(
+                    prompt,
+                    allowance,
+                    allowance.tokens_used + report.tokens_total + report.tokens_estimated,
+                    allowance.cost_used + report.cost_usd,
+                    None if limit_at is None else limit_at - self._clock(),
+                )
             if isinstance(self._budget, CallBudget):
                 # Every attempt is metered. DailyQuotaExceeded / RateLimitTimeout are never retried.
                 self._budget.acquire(self.model)
                 self.live_calls += 1
             self.calls += 1
+            self.last_report.attempts += 1
             try:
                 text = self._backend(prompt)
-                self._add_usage()
+                self._record(prompt, allowance)
                 return text
             except MissingRecording:
                 raise  # a replay gap is not an LLM failure; the runner reports it
@@ -259,6 +324,8 @@ class LLMClient:
             if attempt >= self._policy.max_attempts:
                 raise self._rate_limited(attempt, "attempts used up")
             delay = self._delay(attempt, info.retry_after_s)
+            if limit_at is not None and self._clock() + delay > limit_at:
+                raise LLMError("LIMIT_TIME", "the run time limit would pass during the backoff")
             if self.backoff_spent_s + delay > self._policy.max_total_backoff_s:
                 raise self._rate_limited(attempt, "backoff budget used up")
             if self._deadline is not None and self._clock() + delay > self._deadline:

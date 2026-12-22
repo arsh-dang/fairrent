@@ -1,0 +1,28 @@
+# 17. Local API: bearer auth, background runs, status-only SSE, limits in Postgres
+Date: 2026-12-22
+Status: Accepted (decision K28, user). Amends ADR-0011.
+
+## Context
+The API is the first network entry point and the only way to approve a report outside the terminal. Already decided: bearer token from the env file, approver from configuration, bind 127.0.0.1, no auto-approve, 10 runs an hour, a $2 daily cap, per-run limits. The graph is synchronous and one run can take 120 s or more. The free model tier is for synthetic data only.
+
+## Options considered
+1. **Start**: `fairrent serve` (reads settings as every command does) or `fastapi dev` (cannot: only `cli.py` may load the env file).
+2. **Execution**: block the request; 202 with an in-process thread; a separate worker process.
+3. **Progress**: polling; SSE read with `fetch()` and the bearer header; a token in the URL; a cookie.
+4. **Limit counters**: a JSON file; Postgres.
+5. **Free tier**: confirm once at startup; `synthetic: true` on every request.
+
+## Decision
+- We will start the API with `fairrent serve`, loopback hard-coded. **Amendment to ADR-0011:** `FAIRRENT_API_TOKEN` and `FAIRRENT_APPROVER` join the allowed keys; the token is registered with the redactor.
+- `POST /runs` returns 202 and runs the graph in a thread, at most 2 at once, no queue.
+- Progress is SSE carrying only status and step; the client uses `fetch()`, so the token stays out of URLs.
+- Run and spend counters live in Postgres (`checkpoints.runs`, `checkpoints.spend`).
+- Every request states `synthetic: true` unless real user data is allowed; the frontend shows a demo banner.
+
+## Consequences
+- Good: no new service; reuses the checkpoint store, per-run lock and failure semantics; limits survive restarts.
+- Bad: **a restart loses every run in flight** (it ends `error`), including a revise that had a good draft before it.
+- Bad: one token and one global set of limits; this is not a multi-user design.
+- Bad: `synthetic: true` is a claim the server cannot check.
+- Bad: a crash leaves a spend reservation in place, so the day's cap over-counts.
+- Reversible: yes. A worker process or per-user auth would replace parts of this without changing stored runs.

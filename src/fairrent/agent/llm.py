@@ -308,6 +308,12 @@ class LLMClient:
             if isinstance(self._budget, CallBudget):
                 # Every attempt is metered. DailyQuotaExceeded / RateLimitTimeout are never retried.
                 self._budget.acquire(self.model)
+                # the wait for the per-minute window can be long: look at the clock again
+                now = self._clock()
+                if limit_at is not None and not limit_at - now > 0:
+                    raise LLMError("LIMIT_TIME", "the run time limit passed during the rate wait")
+                if self._deadline is not None and now > self._deadline:
+                    raise LLMError("RUN_TIMEOUT", "the run time limit passed during the rate wait")
                 self.live_calls += 1
             self.calls += 1
             self.last_report.attempts += 1

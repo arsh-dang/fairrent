@@ -12,7 +12,7 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 - `uv run pytest -q` tests
 - `uv run ruff format . && uv run ruff check --fix .` format and lint
 - `uv run mypy src` types
-- `uv run fastapi dev src/fairrent/api.py` API (once it exists)
+- `uv run fairrent serve` API on 127.0.0.1 only (ADR-0017); never `fastapi dev`, which cannot read the settings
 
 ## Conventions
 - Spec first: change docs/SPEC.md, then tests, then code.
@@ -42,6 +42,7 @@ Show me the brief and wait for my choice, then run record-decision.
 Not for style, naming or routine refactors.
 
 ## Gotchas
+- Never edit a migration that has run anywhere; add a new one.
 - Stop hook fails on any pytest failure, including exit 5 (no tests collected).
 - The Bash guard blocks any command whose text contains the dot-env string, even in a heredoc or commit message. Write "the env file" or use the Edit tool.
 - Read(./.env.*) is denied, which also blocks .env.example. Ask me for its contents; do not read it another way.

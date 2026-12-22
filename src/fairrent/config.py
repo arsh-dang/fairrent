@@ -198,6 +198,12 @@ def load_config(env: Mapping[str, str]) -> Config:
             problems.append(
                 f"MODEL_TIER for provider '{provider}' must be one of {', '.join(TIERS[provider])}"
             )
+        if tier == "paid":
+            # no price table yet, so a dollar limit could never fire (SPEC AC-86)
+            problems.append(
+                "paid tiers are refused until prices are supplied "
+                "(use gemini with MODEL_TIER=free, or ollama)"
+            )
         if provider == "gemini" and tier == "paid" and paid_confirmed is not True:
             problems.append("MODEL_TIER=paid for gemini requires GEMINI_PAID_CONFIRMED=true")
         if tier == "free" and allow_real is True:

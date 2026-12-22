@@ -14,7 +14,7 @@ import re
 import time
 import traceback
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -48,12 +48,14 @@ DECISIONS = ("approve", "revise", "reject")
 NOTES_MAX = 500
 INTERNAL_ERROR = "an internal error stopped the run"
 MODEL_UNAVAILABLE = "language model unavailable"
+DRAFT_FAILED = "the draft failed the check twice"
 END_STATUSES = (
     "approved",
     "rejected_request",
     "needs_clarification",
     "insufficient_data",
     "rejected_by_human",
+    "expired",
     "error",
 )
 APPROVER_MAX = 80
@@ -68,13 +70,25 @@ def _fence(text: str) -> str:
     return re.sub(r"^\s*```[a-z]*\s*|\s*```\s*$", "", text.strip())
 
 
-def _end(status: str, reason: str, **extra: Any) -> dict[str, Any]:
-    return {"status": status, "reason": reason, **extra}
+def _end(status: str, reason: str, code: str | None = None, **extra: Any) -> dict[str, Any]:
+    """`code` is what a client is told; `reason` is fixed text for the terminal and evals."""
+    return {"status": status, "reason": reason, "reason_code": code, **extra}
+
+
+UNAVAILABLE_REASONS = ("no_rows", "suppressed", "below_min_n", "not_published")
 
 
 def clean_label(value: str, limit: int) -> str:
     """Names and notes that reach a report: no control, bidi or markup characters."""
     return _CONTROL.sub("", value).strip()[:limit]
+
+
+def approval_expiry(values: Mapping[str, Any]) -> datetime | None:
+    """When a paused run stops accepting a decision (SPEC 3: 7 days)."""
+    since = values.get("awaiting_since")
+    if not since:
+        return None
+    return datetime.fromisoformat(str(since)) + timedelta(days=APPROVAL_TTL_DAYS)
 
 
 class NotAwaiting(Exception):
@@ -90,6 +104,8 @@ class RunStore(Protocol):
 
     def settled(self, run_id: str, status: str, *, finished: bool) -> None: ...
 
+    def unfinished(self) -> list[str]: ...
+
 
 class _InProcess:
     """For an in-memory checkpointer: nothing outlives the process, so nothing to record."""
@@ -104,9 +120,16 @@ class _InProcess:
     def settled(self, run_id: str, status: str, *, finished: bool) -> None:
         pass
 
+    def unfinished(self) -> list[str]:
+        return []
+
 
 class RunExists(Exception):
     """`start_run` was given an id that already has state; it is never merged into a new run."""
+
+
+class StaleDraft(Exception):
+    """A decision named a draft that is not the current one, or named none where it must."""
 
 
 @dataclass
@@ -124,6 +147,7 @@ class Agent:
     store: RunStore = field(default_factory=_InProcess)
     inbox: dict[str, str] = field(default_factory=dict)
     approvers: dict[str, str] = field(default_factory=dict)
+    clock: Clock = _now  # the same clock the approval node uses
 
 
 def build_graph(
@@ -186,23 +210,39 @@ def build_graph(
             if code.startswith("LIMIT_"):
                 return None, {
                     **usage(),
-                    **_end("error", f"run limit reached ({code})", limit_hit=code),
+                    **_end("error", f"run limit reached ({code})", code, limit_hit=code),
                 }
             # the message can quote the request, so only the code goes into state (AC-85)
             log.error("model call failed: %s", llm.redactor.scrub(str(exc.args[0])))
-            return None, {**usage(), **_end("error", f"{MODEL_UNAVAILABLE} ({code})")}
+            return None, {
+                **usage(),
+                **_end("error", f"{MODEL_UNAVAILABLE} ({code})", "MODEL_UNAVAILABLE"),
+            }
         except DailyQuotaExceeded:
             return None, {
                 **usage(),
-                **_end("error", "daily model quota reached; try later or switch provider"),
+                **_end(
+                    "error",
+                    "daily model quota reached; try later or switch provider",
+                    "MODEL_QUOTA",
+                ),
             }
         except RateLimitTimeout:
             return None, {
                 **usage(),
-                **_end("error", "the model rate limit did not clear in time; try again"),
+                **_end(
+                    "error",
+                    "the model rate limit did not clear in time; try again",
+                    "MODEL_RATE_LIMITED",
+                ),
             }
         except BudgetStateError:
-            return None, {**usage(), **_end("error", "the model call budget could not be read")}
+            return None, {
+                **usage(),
+                **_end(
+                    "error", "the model call budget could not be read", "MODEL_BUDGET_UNREADABLE"
+                ),
+            }
         update = usage()
         over = (
             "LIMIT_TOKENS"
@@ -212,7 +252,10 @@ def build_graph(
             else None
         )
         if over:  # the reply itself passed a cap: the run ends, nothing builds on it
-            return None, {**update, **_end("error", f"run limit reached ({over})", limit_hit=over)}
+            return None, {
+                **update,
+                **_end("error", f"run limit reached ({over})", over, limit_hit=over),
+            }
         return reply, update
 
     # ---- understand_request ----------------------------------------------------------------
@@ -235,14 +278,20 @@ def build_graph(
                 parsed = value
                 break
         if parsed is None:
-            return _end("error", "the request could not be read", **update)
+            return _end("error", "the request could not be read", "UNREADABLE_REQUEST", **update)
         base = dict(update)
         if parsed.get("legal_advice") is True:
-            return {**base, **_end("rejected_request", "legal advice is out of scope")}
+            return {
+                **base,
+                **_end("rejected_request", "legal advice is out of scope", "LEGAL_ADVICE"),
+            }
         # a complete request whose fields literally occur in the message is a rent check, decided
         # in code; otherwise the model's own answer decides (ADR-0007 Amendment 3)
         if not (rules.complete_rent_request(raw, parsed) or parsed.get("is_rent_check") is True):
-            return {**base, **_end("rejected_request", "this is not a rent fairness question")}
+            return {
+                **base,
+                **_end("rejected_request", "this is not a rent fairness question", "OUT_OF_SCOPE"),
+            }
         fields = {
             "area_text": parsed.get("area_text"),
             "bedrooms": parsed.get("bedrooms"),
@@ -255,13 +304,21 @@ def build_graph(
                 fields[key] = int(value)
         missing = [name for name, value in fields.items() if value in (None, "")]
         if missing:
-            return {**base, **_end("needs_clarification", "missing fields", missing=missing)}
+            return {
+                **base,
+                **_end("needs_clarification", "missing fields", "MISSING_FIELDS", missing=missing),
+            }
         try:
             request = Request.model_validate(
                 {**fields, "state": parsed.get("state"), "as_of": state["as_of"]}
             )
         except (ValidationError, ValueError, TypeError):
-            return {**base, **_end("rejected_request", "a value is missing or not plausible")}
+            return {
+                **base,
+                **_end(
+                    "rejected_request", "a value is missing or not plausible", "IMPLAUSIBLE_VALUE"
+                ),
+            }
         return {**base, "request": request.model_dump(mode="json"), "status": "running"}
 
     # ---- gather_data -----------------------------------------------------------------------
@@ -325,14 +382,18 @@ def build_graph(
             update["retry_count"] = int(state.get("retry_count", 0)) + 1
         elif decision in ("needs_clarification", "rejected_request"):
             err = (state.get("tool_errors") or [{}])[0]
-            update |= _end(decision, str(err.get("message", decision)))
+            update |= _end(decision, str(err.get("message", decision)), err.get("code"))
             if decision == "needs_clarification":
                 update["missing"] = list(err.get("candidates") or [])
         elif decision == "insufficient":
-            update |= _end("insufficient_data", "; ".join(check["reasons"]))
+            why = str(check["reasons"][0])
+            code = why.upper() if why in UNAVAILABLE_REASONS else "TOO_FEW_RECORDS"
+            update |= _end("insufficient_data", "; ".join(check["reasons"]), code)
         elif decision == "fail":
             update |= _end(
-                "error", "the rent data could not be read: " + "; ".join(check["reasons"])
+                "error",
+                "the rent data could not be read: " + "; ".join(check["reasons"]),
+                "DATA_UNAVAILABLE",
             )
         return update
 
@@ -351,13 +412,13 @@ def build_graph(
         if found:
             checks = int(state.get("draft_checks", 0)) + 1
             if checks > MAX_DRAFT_CHECKS:
-                return {
-                    **update,
-                    **_end(
-                        "error",
-                        rules.sanitise("the draft failed the check twice: " + "; ".join(found)),
-                    ),
-                }
+                # the problems quote the draft, so they go to the log, not into `reason`
+                log.error(
+                    "run %s: draft check failed twice: %s",
+                    state.get("run_id"),
+                    llm.redactor.scrub("; ".join(found)),
+                )
+                return {**update, **_end("error", DRAFT_FAILED, "DRAFT_FAILED")}
             return {**update, "draft_checks": checks, "draft_problems": found}
         cmp = state["comparison"] or {}
         caveats = rules.caveats(dict(state))
@@ -372,6 +433,7 @@ def build_graph(
         return {
             **update,
             "draft": full,
+            "draft_version": int(state.get("draft_version", 0)) + 1,
             "caveats": caveats,
             "draft_problems": [],
             "awaiting_since": since,
@@ -390,12 +452,9 @@ def build_graph(
             }
         )
         trusted_approver = approvers.pop(str(state.get("run_id")), "")
-        since = datetime.fromisoformat(str(state["awaiting_since"]))
-        if clock() > since + timedelta(days=APPROVAL_TTL_DAYS):
-            return {
-                "approval": {"decision": "reject", "expired": True},
-                **_end("rejected_by_human", "expired"),
-            }
+        expiry = approval_expiry(state)
+        if expiry is not None and clock() > expiry:  # nobody decided: not a rejection (K29)
+            return {"approval": None, **_end("expired", "expired", "EXPIRED")}
         decision = answer.get("decision") if isinstance(answer, dict) else None
         if decision not in DECISIONS:
             return {"approval_error": "INVALID_DECISION"}
@@ -433,7 +492,7 @@ def build_graph(
         approval = state.get("approval") or {}
         if approval.get("decision") != "approve" or not approval.get("approver"):
             # Belt and braces: routing already guarantees this; a future edit must not skip it.
-            return _end("error", "no approval on record")
+            return _end("error", "no approval on record", "INTERNAL")
         when = rules.local_stamp(str(approval["at"]), timezone)
         stamp = f"*Approved by {approval['approver']} on {when}.*"
         return {
@@ -463,7 +522,7 @@ def build_graph(
         return "draft_report" if state.get("draft_problems") else "human_approval"
 
     def after_approval(state: AgentState) -> str:
-        if state.get("status") in ("rejected_by_human", "error"):
+        if state.get("status") in ("rejected_by_human", "expired", "error"):
             return END
         if state.get("approval_error"):
             return "human_approval"
@@ -479,7 +538,9 @@ def build_graph(
             rid = str(state.get("run_id"))
             before = float(state.get("active_s", 0.0))
             if before >= limits.max_active_s:
-                return {**_end("error", "run limit reached (LIMIT_TIME)", limit_hit="LIMIT_TIME")}
+                return _end(
+                    "error", "run limit reached (LIMIT_TIME)", "LIMIT_TIME", limit_hit="LIMIT_TIME"
+                )
             entered[rid] = mono()
             try:
                 out = dict(node(state))
@@ -491,7 +552,9 @@ def build_graph(
                 "running",
                 "awaiting_approval",
             ):
-                out |= _end("error", "run limit reached (LIMIT_TIME)", limit_hit="LIMIT_TIME")
+                out |= _end(
+                    "error", "run limit reached (LIMIT_TIME)", "LIMIT_TIME", limit_hit="LIMIT_TIME"
+                )
             return out
 
         return run
@@ -509,8 +572,13 @@ def build_graph(
             except (GraphBubbleUp, MissingRecording):  # the interrupt, and a replay gap
                 raise
             except Exception:  # noqa: BLE001
-                log.error("node %s failed: %s", name, llm.redactor.scrub(traceback.format_exc()))
-                return _end("error", INTERNAL_ERROR)
+                log.error(
+                    "run %s: node %s failed: %s",
+                    state.get("run_id"),
+                    name,
+                    llm.redactor.scrub(traceback.format_exc()),
+                )
+                return _end("error", INTERNAL_ERROR, "INTERNAL")
 
         return run
 
@@ -536,6 +604,7 @@ def build_graph(
         store or _InProcess(),
         inbox,
         approvers,
+        clock,
     )
 
 
@@ -612,6 +681,51 @@ def _reconcile(agent: Agent, run_id: str, snapshot: Any) -> None:
     agent.store.settled(run_id, status if finished_cleanly else "error", finished=True)
 
 
+def sweep(agent: Agent, *, fatal: tuple[type[Exception], ...] = ()) -> list[str]:
+    """Reconcile every unfinished run that no live caller holds; returns the ids looked at.
+
+    For process start: a run a dead process left `running` becomes `error` (AC-88), and one
+    whose approval time has passed becomes `expired` (AC-92). `fatal` errors (the store itself
+    failing) are raised; anything else is that run's problem, logged and skipped.
+    """
+    swept = []
+    for run_id in agent.store.unfinished():
+        try:
+            if reconcile(agent, run_id):
+                expire(agent, run_id)
+                swept.append(run_id)
+        except fatal:  # not this run's fault: the caller must hear of it (AC-88)
+            raise
+        except Exception:  # noqa: BLE001  one damaged run must not keep the rest, or the API, down
+            detail = agent.redactor.scrub(traceback.format_exc())
+            log.error("run %s: could not be swept: %s", run_id, detail)
+    return swept
+
+
+def expire(agent: Agent, run_id: str) -> bool:
+    """End a paused run as `expired` if its approval time has passed; True if this call did."""
+    with agent.store.lock(run_id) as held:
+        if not held:
+            return False
+        snapshot = agent.graph.get_state({"configurable": {"thread_id": run_id}})
+        expiry = approval_expiry(snapshot.values)
+        if tuple(snapshot.next) != ("human_approval",) or expiry is None or agent.clock() <= expiry:
+            return False
+        # the node checks the time before it reads the answer, so this never records a rejection
+        version = snapshot.values.get("draft_version")
+        _resume(agent, run_id, {"decision": "reject"}, "", version)
+    return True
+
+
+def reconcile(agent: Agent, run_id: str) -> bool:
+    """Make one run's row match its checkpoint; False if a live caller holds the run."""
+    with agent.store.lock(run_id) as held:
+        if held:
+            config = {"configurable": {"thread_id": run_id}}
+            _reconcile(agent, run_id, agent.graph.get_state(config))
+    return held
+
+
 def _reconcile_after_failure(agent: Agent, run_id: str, config: dict[str, Any]) -> None:
     try:
         _reconcile(agent, run_id, agent.graph.get_state(config))
@@ -634,7 +748,12 @@ def _clean_answer(answer: object, redactor: Redactor) -> dict[str, str]:
 
 
 def resume_run(
-    agent: Agent, run_id: str, answer: dict[str, Any], *, approver: str = ""
+    agent: Agent,
+    run_id: str,
+    answer: dict[str, Any],
+    *,
+    approver: str = "",
+    draft_version: int | None = None,
 ) -> dict[str, Any]:
     """Deliver a decision. `approver` comes from the trusted caller (terminal, or the API's
     authenticated identity), never from `answer`. Raises `NotAwaiting` for a run that is not
@@ -642,15 +761,26 @@ def resume_run(
     with agent.store.lock(run_id) as held:
         if not held:
             raise NotAwaiting(run_id)
-        return _resume(agent, run_id, _clean_answer(answer, agent.redactor), approver)
+        cleaned = _clean_answer(answer, agent.redactor)
+        return _resume(agent, run_id, cleaned, approver, draft_version)
 
 
-def _resume(agent: Agent, run_id: str, answer: dict[str, str], approver: str) -> dict[str, Any]:
+def _resume(
+    agent: Agent, run_id: str, answer: dict[str, str], approver: str, draft_version: int | None
+) -> dict[str, Any]:
     config = {"configurable": {"thread_id": run_id}}
     snapshot = agent.graph.get_state(config)
     if tuple(snapshot.next) != ("human_approval",):
         _reconcile(agent, run_id, snapshot)  # a killed process leaves a stale row behind
         raise NotAwaiting(run_id)
+    # checked under the lock: nobody can redraft between this and the delivery
+    needs_version = not isinstance(agent.store, _InProcess)
+    if draft_version != snapshot.values.get("draft_version") and (
+        needs_version or draft_version is not None
+    ):
+        raise StaleDraft(run_id)
+    if answer["decision"] == "revise":
+        agent.store.settled(run_id, "running", finished=False)  # so a dead redraft is found
     agent.approvers[run_id] = approver
     try:
         out = agent.graph.invoke(Command(resume=answer), config)

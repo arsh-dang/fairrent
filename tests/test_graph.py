@@ -215,7 +215,8 @@ def test_the_approval_expires_after_seven_days() -> None:
     graph, _tools = fake_graph(clock=lambda: next(times))
     agent_graph.start_run(graph, ASK, as_of=AS_OF, run_id="r6")
     out = approve(graph, "r6")
-    assert out["status"] == "rejected_by_human" and out["reason"] == "expired"
+    assert out["status"] == "expired" and out["reason"] == "expired"
+    assert out["approval"] is None and out["final_report"] is None
     assert out["final_report"] is None
 
 

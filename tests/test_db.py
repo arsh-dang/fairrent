@@ -72,6 +72,9 @@ def test_migrations_apply_once_and_are_idempotent(socket_dir: Path, migrated: Pa
         "004_geography_tables",
         "005_geography_tolerances",
         "006_checkpoint_runs",
+        "007_api_spend",
+        "008_expired_status",
+        "009_spend_row_id",
     ]
 
 
@@ -94,13 +97,13 @@ def test_a_changed_applied_migration_is_refused_and_new_ones_apply(
 def test_failed_migration_rolls_back_and_is_not_recorded(migrated: Path, tmp_path: Path) -> None:
     copy = tmp_path / "migrations"
     shutil.copytree(MIGRATIONS_DIR, copy)
-    (copy / "007_bad.sql").write_text("CREATE TABLE rent.half (a int); SELECT 1/0;\n")
+    (copy / "010_bad.sql").write_text("CREATE TABLE rent.half (a int); SELECT 1/0;\n")
     with connect(migrated, "admin") as admin:
         with pytest.raises(errors.DivisionByZero):
             apply_migrations(admin, ENV, copy)
         assert admin.execute("SELECT to_regclass('rent.half')").fetchone() == (None,)
         assert admin.execute(
-            "SELECT count(*) FROM migrations.applied WHERE version = '007_bad'"
+            "SELECT count(*) FROM migrations.applied WHERE version = '010_bad'"
         ).fetchone() == (0,)
 
 
@@ -648,6 +651,9 @@ def test_migration_003_refuses_a_table_that_already_has_rows(
         (upto / "004_geography_tables.sql").rename(tmp_path / "held4.sql")
         (upto / "005_geography_tolerances.sql").rename(tmp_path / "held5.sql")
         (upto / "006_checkpoint_runs.sql").rename(tmp_path / "held6.sql")
+        (upto / "007_api_spend.sql").rename(tmp_path / "held7.sql")
+        (upto / "008_expired_status.sql").rename(tmp_path / "held8.sql")
+        (upto / "009_spend_row_id.sql").rename(tmp_path / "held9.sql")
         with connect(socket_dir, "admin", name) as admin:
             apply_migrations(admin, ENV, upto)
             admin.execute(

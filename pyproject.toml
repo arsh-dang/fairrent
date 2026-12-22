@@ -8,6 +8,7 @@ dependencies = [
     "langgraph",
     "fastmcp",
     "fastapi",
+    "uvicorn",
     "psycopg[binary]",
     "langchain-core",
     "langchain-google-genai",

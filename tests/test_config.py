@@ -70,7 +70,7 @@ def test_invalid_provider_tier_pairs_are_refused(provider: str, tier: str) -> No
 def test_per_provider_default_tiers() -> None:
     assert load_config({"MODEL_NAME": "m1", "MODEL_PROVIDER": "ollama"}).tier == "local"
     env = {"MODEL_NAME": "m1", "MODEL_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": ANTHROPIC_KEY}
-    assert load_config(env).tier == "paid"
+    assert any("prices" in p for p in problems(env))  # its only tier is paid (AC-86)
 
 
 def test_gemini_paid_needs_explicit_confirmation() -> None:
@@ -79,7 +79,9 @@ def test_gemini_paid_needs_explicit_confirmation() -> None:
     assert any(
         "GEMINI_PAID_CONFIRMED" in p for p in problems({**paid, "GEMINI_PAID_CONFIRMED": "false"})
     )
-    assert load_config({**paid, "GEMINI_PAID_CONFIRMED": "true"}).tier == "paid"
+    confirmed = problems({**paid, "GEMINI_PAID_CONFIRMED": "true"})
+    assert any("prices" in p for p in confirmed)
+    assert not any("GEMINI_PAID_CONFIRMED" in p for p in confirmed)
 
 
 def test_free_tier_with_real_user_data_is_refused() -> None:
@@ -87,13 +89,8 @@ def test_free_tier_with_real_user_data_is_refused() -> None:
     assert any("free" in p and "ALLOW_REAL_USER_DATA" in p for p in errors)
 
 
-def test_real_user_data_is_allowed_on_confirmed_paid_gemini() -> None:
-    env = {
-        **BASE,
-        "MODEL_TIER": "paid",
-        "GEMINI_PAID_CONFIRMED": "true",
-        "ALLOW_REAL_USER_DATA": "true",
-    }
+def test_real_user_data_is_allowed_with_a_local_model() -> None:
+    env = {"MODEL_NAME": "m1", "MODEL_PROVIDER": "ollama", "ALLOW_REAL_USER_DATA": "true"}
     assert load_config(env).allow_real_user_data is True
 
 

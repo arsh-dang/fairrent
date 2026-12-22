@@ -58,19 +58,21 @@ class _PrivateLog(RotatingFileHandler):
 
 
 @contextmanager
-def _error_detail_to(path: Path) -> Iterator[None]:
-    """Send the graph's error detail to the log file, not the terminal (AC-85)."""
-    logger = logging.getLogger(agent_graph.__name__)
+def error_detail_to(path: Path, *names: str) -> Iterator[None]:
+    """Send these loggers' error detail to the log file, not the terminal (AC-85)."""
+    loggers = [logging.getLogger(name) for name in names]
     handler = _PrivateLog(path, maxBytes=LOG_MAX_BYTES, backupCount=1, delay=True)
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    before = logger.propagate
-    logger.addHandler(handler)
-    logger.propagate = False
+    before = [logger.propagate for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(handler)
+        logger.propagate = False
     try:
         yield
     finally:
-        logger.removeHandler(handler)
-        logger.propagate = before
+        for logger, propagate in zip(loggers, before, strict=True):
+            logger.removeHandler(handler)
+            logger.propagate = propagate
         handler.close()
 
 
@@ -184,13 +186,19 @@ def run_ask(
     started = time.monotonic()
     try:
         try:
-            with _error_detail_to(log_file):
+            with error_detail_to(log_file, agent_graph.__name__):
                 result = agent_graph.start_run(graph, text, as_of=as_of or date.today())
                 for _ in range(MAX_ANSWERS):
                     if not result["awaiting"]:
                         break
                     answer, who = _decide(result, approver, ask, say)
-                    result = agent_graph.resume_run(graph, result["run_id"], answer, approver=who)
+                    result = agent_graph.resume_run(
+                        graph,
+                        result["run_id"],
+                        answer,
+                        approver=who,
+                        draft_version=result["draft_version"],
+                    )
         except MissingRecording as exc:
             err(redactor.scrub(str(exc)))
             return EXIT_ERROR
@@ -204,12 +212,16 @@ def run_ask(
             return EXIT_OK
         reason = str(result.get("reason") or "")
         err(redactor.scrub(f"{status}: {reason} {result.get('missing') or ''}"))
-        logged = (agent_graph.MODEL_UNAVAILABLE, agent_graph.INTERNAL_ERROR)
+        logged = (
+            agent_graph.MODEL_UNAVAILABLE,
+            agent_graph.INTERNAL_ERROR,
+            agent_graph.DRAFT_FAILED,
+        )
         if status == "error" and reason.startswith(logged):
             err(f"details in the log: {log_file}")
         if status == "rejected_by_human":
             return EXIT_REJECTED_BY_HUMAN
-        if status in ("rejected_request", "needs_clarification", "insufficient_data"):
+        if status in ("rejected_request", "needs_clarification", "insufficient_data", "expired"):
             return EXIT_NO_REPORT
         return EXIT_ERROR
     finally:  # every exit path, including an unexpected error (SPEC AC-68)

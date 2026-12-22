@@ -39,6 +39,8 @@ ALLOWED_KEYS = frozenset(
         "FAIRRENT_LOADER_PASSWORD",
         "FAIRRENT_TOOLS_PASSWORD",
         "FAIRRENT_API_PASSWORD",
+        "FAIRRENT_API_TOKEN",  # ADR-0017
+        "FAIRRENT_APPROVER",
     }
 )
 _KEY = re.compile(r"[A-Z_][A-Z0-9_]*")

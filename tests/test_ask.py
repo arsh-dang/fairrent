@@ -87,6 +87,18 @@ def test_reject_exits_ten_and_prints_no_approved_report(recorded: Path) -> None:
     assert not any("Approved by" in line for line in term.said)
 
 
+def test_a_decision_after_the_ttl_exits_eleven_and_is_not_a_rejection(
+    recorded: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def too_late(_graph: Any, run_id: str, *_a: Any, **_k: Any) -> dict[str, Any]:
+        return {"run_id": run_id, "status": "expired", "reason": "expired", "awaiting": False}
+
+    monkeypatch.setattr(agent_graph, "resume_run", too_late)
+    term = Terminal("approve")
+    assert term.run(recorded, approver="Sam") == ask_module.EXIT_NO_REPORT
+    assert any(line.startswith("expired:") for line in term.errors)
+
+
 def test_an_unclear_answer_asks_again_and_nothing_is_approved_by_default(recorded: Path) -> None:
     term = Terminal("", "maybe", "approve")
     assert term.run(recorded, approver="Sam") == 0

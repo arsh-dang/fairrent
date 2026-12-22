@@ -44,6 +44,8 @@ def key_status(key: str, info: KeyInfo) -> str:
         return "empty"
     if key in PASSWORD_KEYS:
         return dbconfig.password_problem(info.length, info.distinct) or "ok"
+    if key == "FAIRRENT_API_TOKEN" and info.length < 32:  # as `fairrent serve` requires
+        return "too short"
     return "ok"
 
 

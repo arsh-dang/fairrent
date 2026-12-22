@@ -7,7 +7,7 @@ and a 12-character prefix) and by key-shaped pattern, so an unregistered key of 
 known shape is still caught.
 
 Not covered here: print(), warnings and raw stderr from SDKs; keep them out of the
-code base. Wiring into config, the API, checkpoints and Langfuse is future work.
+code base. Wired into config, the CLI, the API and checkpoints; Langfuse tracing is future work.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ SECRET_ENV_VARS = (
     "FAIRRENT_LOADER_PASSWORD",
     "FAIRRENT_TOOLS_PASSWORD",
     "FAIRRENT_API_PASSWORD",
+    "FAIRRENT_API_TOKEN",
 )
 
 # Settings that must not be on (SPEC section 12). config.py calls forbidden_debug_settings().

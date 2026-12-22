@@ -1,6 +1,6 @@
 # Architecture
 
-Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); MCP data server with NSW record-basis tools and the agent graph with CLI approval built; Postgres checkpoint store and `fairrent purge` built (not yet used by `fairrent ask`); Victoria adapter and API not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
+Spec: [SPEC.md](SPEC.md). Decisions: [adr/](adr/). Status: infrastructure built (redaction, call budget, LLM client, config, migrations, source fetcher and `fairrent` CLI); MCP data server with NSW record-basis tools and the agent graph with CLI approval built; Postgres checkpoint store and `fairrent purge` built (not yet used by `fairrent ask`); local HTTP API built (`fairrent serve`); Victoria adapter not yet built. Product: FairRent, "is this rent fair?" (formerly CompSight).
 
 ## Overview
 
@@ -15,7 +15,7 @@ src/fairrent/
   config.py            settings from env; startup guards: provider/tier pairs, strict booleans, loopback Ollama, https Langfuse, debug flags; per-run guards (keys, pricing)
   models.py            pydantic: Request, AreaInfo, Envelope, RentStats, RentComparison, errors
   dbconfig.py          one place for host/port/name/TLS rules and role+password variable per process (loader, tools, doctor and migrate use it; also holds `admin_args` and the shared connection-failure classifier)
-  db.py                runtime connector for the SELECT-only `fairrent_tools` role (built; a pool and the API role come with the API); parameterised queries only
+  db.py                runtime connector for the SELECT-only `fairrent_tools` role (built; a pool is not built); parameterised queries only
   adapters/
     base.py            RentAdapter protocol, shared compare logic
     registry.py        resolve area text -> adapter; ambiguity handling
@@ -25,8 +25,8 @@ src/fairrent/
     data/              (removed) the adjacency and suburb->postcode data now live in `rent.suburb_postcode` and `rent.postcode_adjacency`, built from ABS boundaries (ADR-0014)
   loaders/             one per source, own DB role (`fairrent_loader`); nsw_bond.py (built; reads FAIRRENT_DB_HOST/PORT/NAME and FAIRRENT_LOADER_PASSWORD; connection rules come from dbconfig.py), vic_rental_report.py (planned)
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
-  checkpoints.py       Postgres checkpoint store as `fairrent_api`: strict loading, per-run lock, 30-day purge (ADR-0016); the graph sees it only as a `RunStore`
-  migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) comes with the API
+  checkpoints.py       Postgres checkpoint store as `fairrent_api`: strict loading, per-run lock, 30-day purge (ADR-0016); the graph sees it only as a `RunStore`. Also holds the API's run records, hourly limit and spend reservations (same role, same schema, one admission lock)
+  migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) is not built
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
   ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic, prints a run summary (calls, tokens, time) on every exit (built)
@@ -47,7 +47,7 @@ src/fairrent/
     replay.py          record/replay of LLM responses (hash keys, scrubbed, clean text only, no prompt text; forwards usage)
     pricing.py         per-model price table with check date; free tier = $0, tokens still logged
     (nodes/ is planned: split graph.py by node when it grows)
-  api.py               POST /runs, GET /runs/{id}, POST /runs/{id}/decision
+  api.py               local HTTP API: bearer auth, background runs, status-only SSE, /runs endpoints (SPEC 14, ADR-0017) (built); shares tool, replay-client and log wiring with `ask.py`, which owns it
   tracing.py           Langfuse hooks
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
@@ -103,7 +103,7 @@ flowchart TD
     H -- "revise, revise<2" --> D
     H -- "revise at limit: REVISE_LIMIT" --> H
     H -- reject --> E2([END rejected_by_human])
-    H -- "TTL expired" --> E2
+    H -- "TTL passed" --> E4([END expired])
     F --> DONE([END approved])
 ```
 

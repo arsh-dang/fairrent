@@ -25,6 +25,7 @@ Status = Literal[
     "needs_clarification",
     "insufficient_data",
     "rejected_by_human",
+    "expired",
     "error",
 ]
 
@@ -56,6 +57,7 @@ class AgentState(TypedDict, total=False):
     check: dict[str, Any] | None
     caveats: list[str]
     draft: str | None
+    draft_version: int  # goes up with every accepted draft; a decision must name it (AC-87)
     final_report: str | None
     approval_stamp: str | None
     approval: dict[str, Any] | None
@@ -65,6 +67,7 @@ class AgentState(TypedDict, total=False):
     awaiting_since: str | None
     status: Status
     reason: str | None
+    reason_code: str | None  # fixed code for clients; `reason` is for people at the terminal
     retry_count: int
     revise_count: int
     draft_checks: int

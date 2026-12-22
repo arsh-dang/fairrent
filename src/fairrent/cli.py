@@ -77,6 +77,9 @@ def _parser() -> argparse.ArgumentParser:
         "purge", help="delete runs and reports older than 30 days (a dry run without --apply)"
     )
     purge.add_argument("--apply", action="store_true", help="really delete (use this in cron)")
+    serve = commands.add_parser("serve", help="run the HTTP API on 127.0.0.1 (ADR-0017)")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--live", action="store_true", help="make real, throttled model calls")
     commands.add_parser(
         "doctor", help="check the settings and database access; never prints a value"
     )
@@ -235,6 +238,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return migrate_module.run_migrate(
             args.env, admin_user=args.admin_user, ask_password=args.ask_admin_password, say=print
         )
+    if args.command == "serve":
+        from fairrent import api
+
+        return api.serve(args.env, port=args.port, live=args.live)
     if args.command == "purge":
         return _with_redaction(args, _purge_with)
     if args.command == "fetch":

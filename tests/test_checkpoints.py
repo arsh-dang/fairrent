@@ -69,9 +69,19 @@ def resume(
     store: checkpoints.PostgresStore, run_id: str, answer: dict[str, Any], model: Any = None
 ) -> dict[str, Any]:
     with store.saver() as saver:
+        made = agent(store, saver, model)
         return agent_graph.resume_run(
-            agent(store, saver, model), run_id, answer, approver="Sam Reviewer"
+            made,
+            run_id,
+            answer,
+            approver="Sam Reviewer",
+            draft_version=current_version(made, run_id),
         )
+
+
+def current_version(made: Any, run_id: str) -> int | None:
+    config = {"configurable": {"thread_id": run_id}}
+    return made.graph.get_state(config).values.get("draft_version")  # type: ignore[no-any-return]
 
 
 def rows(socket_dir: Path, query: str) -> list[tuple[Any, ...]]:
@@ -209,7 +219,9 @@ def test_two_resumes_at_the_same_moment_deliver_one_decision(
 
             made.graph.get_state = look_then_wait
             try:
-                out = agent_graph.resume_run(made, "r1", {"decision": "approve"}, approver="A")
+                out = agent_graph.resume_run(
+                    made, "r1", {"decision": "approve"}, approver="A", draft_version=1
+                )
             except agent_graph.NotAwaiting:
                 refused.append("r1")
             else:
@@ -344,7 +356,7 @@ def test_migrate_runs_the_library_setup(socket_dir: Path, tmp_path: Path) -> Non
         found = admin.execute(
             "SELECT count(*) FROM pg_tables WHERE schemaname = 'checkpoints'"
         ).fetchone()
-    assert found == (5,)  # runs plus the library's four
+    assert found == (6,)  # runs and spend, plus the library's four
 
 
 # ---- failures part-way through a run (AC-83) ----------------------------------------------------
@@ -542,7 +554,7 @@ def test_a_cut_between_writes_and_checkpoint_is_an_error_not_a_finish(
             patch.setattr(store, "settled", lambda *a, **k: None)
         with store.saver() as saver, pytest.raises(psycopg.OperationalError):
             cut_after_writes(patch, saver, channel)
-            agent_graph.resume_run(agent(store, saver), "r1", answer, approver="A")
+            agent_graph.resume_run(agent(store, saver), "r1", answer, approver="A", draft_version=1)
     with pytest.raises(agent_graph.NotAwaiting):
         resume(store, "r1", {"decision": "approve"})
     assert rows(migrated, STATUS) == [("error", True)]
@@ -603,7 +615,7 @@ def test_a_failure_that_leaves_the_run_paused_keeps_it_awaiting(
     with store.saver() as saver, pytest.raises(psycopg.OperationalError):
         made = agent(store, saver)
         monkeypatch.setattr(made.graph, "invoke", fail)  # the decision is never delivered
-        agent_graph.resume_run(made, "r1", {"decision": "approve"}, approver="A")
+        agent_graph.resume_run(made, "r1", {"decision": "approve"}, approver="A", draft_version=1)
     assert rows(migrated, STATUS) == [("awaiting_approval", False)]
     assert resume(store, "r1", {"decision": "approve"})["status"] == "approved"
 

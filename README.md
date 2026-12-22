@@ -8,7 +8,7 @@ Formerly named CompSight (a sales-comparables tool); renamed FairRent when the p
 
 **Stack:** Python, uv, LangGraph, FastAPI, Postgres, FastMCP, Langfuse, Next.js (later). LLM layer: LangChain chat models behind one config value (`MODEL_PROVIDER` + `MODEL_NAME`): Gemini (default), Anthropic or Ollama. The LLM only parses the request and writes the report; every median, range and percentile is computed in SQL and Python.
 
-**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: the API, the web UI, Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
+**Status:** early. Working: data fetch and load for NSW, a read-only MCP data server, the agent graph with human approval at the terminal (`fairrent ask`), a local HTTP API (`fairrent serve`), `fairrent doctor`, `fairrent migrate`, a Postgres checkpoint store and `fairrent purge`. Suburb boundaries (ABS) are built and loaded. Not built yet: the web UI, Victoria data, tracing. A real run is shown in `docs/examples/first-run.md`. See `docs/SPEC.md`, `docs/ARCHITECTURE.md` and `docs/PROJECT_MEMORY.md`.
 
 ## Data (v1; both licences verified by the project owner, 2026-12-21)
 
@@ -48,6 +48,15 @@ All three data sources are licensed CC BY 4.0 and need the credit below. Reports
 - **Australian Statistical Geography Standard boundaries**: "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The software is MIT licensed (see `LICENSE`); the data keeps its own licence.
+
+## HTTP API
+`uv run fairrent migrate --admin-user <superuser>` once, then `uv run fairrent serve` (127.0.0.1:8000; `--port` to change, `--live` for real model calls). It needs `FAIRRENT_API_TOKEN` (32 or more characters; `openssl rand -hex 32`) and `FAIRRENT_APPROVER` in the env file or the environment. Endpoints and errors: SPEC 14. In replay mode a message with no recording ends `error`.
+
+```
+curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d '{"message": "2-bed unit in postcode 2300, asking $520/week", "synthetic": true}'
+```
 
 ## Run it without an API key (replay)
 

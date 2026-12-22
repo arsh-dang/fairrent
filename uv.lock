@@ -616,6 +616,7 @@ dependencies = [
     { name = "ormsgpack" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pyshp" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -643,6 +644,7 @@ requires-dist = [
     { name = "ormsgpack" },
     { name = "psycopg", extras = ["binary"] },
     { name = "pyshp", specifier = ">=3.2.0" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata.requires-dev]

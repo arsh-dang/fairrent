@@ -2,6 +2,11 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Draft checks for trend claims and echoed change requests
+- A live redraft claimed a "wider trend" and copied the change request into the advice; both now refused (AC-122, AC-123, ADR-0020 amendment 2). README picture removed until a clean one.
+- Review caught: turning line breaks into spaces in change requests would have weakened secret redaction; reverted.
+- Open: the model can still assume things about the renter in other words.
+
 ## 2026-12-23: Progress page from the user's mockup
 - Events carry code-built facts (ADR-0017 amendment 4, AC-121); five steps with a filling line and a stage. Search form on one row from 1280px.
 - Decision: option A, user's choice, with their wording. Overridden: status-and-step-only events. Figures show mostly while the draft is written, since the check is instant.

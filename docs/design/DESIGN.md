@@ -24,11 +24,23 @@ colors:
   error-ink: "#A8231C"
   error-surface: "#FDECEA"
 typography:
+  hero:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 48px
+    fontWeight: 600
+    lineHeight: 1.1
+    letterSpacing: -0.02em
   display:
     fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
     fontSize: 32px
     fontWeight: 600
     lineHeight: 1.25
+    letterSpacing: -0.01em
+  lead:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 20px
+    fontWeight: 400
+    lineHeight: 1.4
   headline:
     fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
     fontSize: 28px
@@ -75,9 +87,38 @@ spacing:
   xl: 32px
   xxl: 48px
   section: 64px
+  band: 80px
 shadows:
   raised: "0 0 0 1px rgba(0,0,0,0.04), 0 2px 8px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.08)"
 components:
+  app-bar:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink}"
+    typography: "{typography.title}"
+  app-bar-link:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.primary}"
+    typography: "{typography.label}"
+  hero-subtitle:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.lead}"
+  step-band:
+    backgroundColor: "{colors.surface-soft}"
+    textColor: "{colors.ink}"
+    typography: "{typography.label}"
+  step-band-text:
+    backgroundColor: "{colors.surface-soft}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.body}"
+  step-band-number:
+    backgroundColor: "{colors.surface-soft}"
+    textColor: "{colors.primary-active}"
+    typography: "{typography.label}"
+  site-footer:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink-muted}"
+    typography: "{typography.caption}"
   focus-ring:
     outlineColor: "{colors.primary}"
     offsetColor: "{colors.canvas}"
@@ -371,8 +412,8 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 - **Disabled** is the tint `#CCE4F5` with `#4A5560` text, still readable.
 
 ### Surface
-- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour.
-- **Soft surface** `#F4F4F4`: neutral notices, skeletons and hover on quiet controls.
+- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the one exception is the landing page's step band, on the soft surface.
+- **Soft surface** `#F4F4F4`: neutral notices, skeletons, hover on quiet controls and the step band.
 - **Selected tint** `#EAF5FD`: selected chips and rows, and row hover. Never a section or page background.
 
 ### Borders
@@ -395,7 +436,9 @@ Inter, self-hosted, with a system stack behind it. One family for everything.
 ### Hierarchy
 | Token | Size | Weight | Line height | Use |
 |---|---|---|---|---|
-| `display` | 32px | 600 | 1.25 | Page question and page title |
+| `hero` | 48px | 600 | 1.1 | The landing question, from 744px (tracking -0.02em) |
+| `display` | 32px | 600 | 1.25 | Page title; the landing question on a phone (tracking -0.01em) |
+| `lead` | 20px | 400 | 1.4 | The line under the landing question |
 | `headline` | 28px | 600 | 1.25 | Report headline |
 | `title` | 20px | 600 | 1.3 | Section headings and key figures |
 | `body` | 16px | 400 | 1.5 | Running text and inputs |
@@ -408,7 +451,7 @@ Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothi
 ## Layout
 
 ### Spacing
-Base 8px with a 4px half step: `xxs` 4, `base` 8, `sm` 12, `md` 16, `lg` 24, `xl` 32, `xxl` 48, `section` 64.
+Base 8px with a 4px half step: `xxs` 4, `base` 8, `sm` 12, `md` 16, `lg` 24, `xl` 32, `xxl` 48, `section` 64, `band` 80.
 
 ### Container
 One centred column: 720px for the report, 960px for the search pill. 24px inside cards, 32px between blocks, 64px between page sections.
@@ -422,7 +465,10 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 ## Components
 - **Demo banner:** top of every screen, always visible, not dismissible.
 - **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") and a blue pill button named "Check rent": icon and words on wide screens (1128px and over), icon only below. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
-- **Below the pill:** an example that fills the form without sending it, then "How it works" in three numbered steps, side by side from 744px.
+- **Below the pill:** an example that fills the form without sending it.
+- **App bar:** every screen, under the demo banner: the mark and "FairRent" on the left, a GitHub link on the right, one hairline below.
+- **Step band:** "How it works" in three short numbered steps, side by side from 744px, on the soft surface from edge to edge. Colour alone sets it apart: no borders, no shadows.
+- **Site footer:** the landing page only: "Covers New South Wales.", the same credit and licence lines as a report, "General information, not advice." and the GitHub link.
 - **Step stream:** the run's steps in plain words with done, current and waiting marks; a polite live region.
 - **Report card:** the headline written by code (verdict, median and gap, percentile, typical range, recent leases), then the sections listed under Layout, ending with negotiation points when the report has them.
 - **Verdict badge:** icon and words. "No verdict" appears only when the data cannot support one (thin record data, or a median area with fewer than two adjacent suburbs or no matching bedrooms or type); median areas otherwise get a verdict against the indicative range. It never guesses.

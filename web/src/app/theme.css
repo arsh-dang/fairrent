@@ -23,9 +23,17 @@
   --color-error-surface: #FDECEA;
   --color-transparent: transparent;
   --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-hero: 48px;
+  --text-hero--line-height: 1.1;
+  --text-hero--font-weight: 600;
+  --text-hero--letter-spacing: -0.02em;
   --text-display: 32px;
   --text-display--line-height: 1.25;
   --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.01em;
+  --text-lead: 20px;
+  --text-lead--line-height: 1.4;
+  --text-lead--font-weight: 400;
   --text-headline: 28px;
   --text-headline--line-height: 1.25;
   --text-headline--font-weight: 600;
@@ -53,6 +61,7 @@
   --spacing-xl: 32px;
   --spacing-xxl: 48px;
   --spacing-section: 64px;
+  --spacing-band: 80px;
   --spacing-touch: 44px;
   --spacing-control: 48px;
   --spacing-pill: 64px;

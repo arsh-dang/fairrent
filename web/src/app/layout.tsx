@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
 import { DemoBanner } from "@/components/DemoBanner";
+import { SiteHeader } from "@/components/SiteHeader";
 
 import "./globals.css";
 
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en-AU" className={inter.variable}>
       <body>
         <DemoBanner />
+        <SiteHeader />
         {children}
       </body>
     </html>

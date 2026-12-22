@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 40" role="img" aria-label="FairRent" xmlns:c2pa="http://c2pa.org/manifest">
+  <g transform="scale(0.625)">
+    <rect width="64" height="64" rx="14" fill="#0077CC"/>
+    <path d="M14 31 L32 16 L50 31" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 39 H42 M22 48 H42" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <text x="50" y="28" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="24" font-weight="600" letter-spacing="-0.5" fill="#FFFFFF">FairRent</text>
+</svg>

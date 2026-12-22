@@ -223,7 +223,9 @@ for (const width of WIDTHS) {
     ] as const) {
       await expect(page.getByRole(role, { name, exact: true })).toHaveCount(1);
     }
-    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("font-size", "32px");
+    const h1 = page.getByRole("heading", { level: 1 });
+    await expect(h1).toHaveCSS("font-size", width >= 744 ? "48px" : "32px");
+    await expect(h1).toHaveCSS("font-weight", "600");
 
     // the button's words show on a wide screen only; below the wide breakpoint it is the icon
     const words = await page.getByText("Check rent", { exact: true }).boundingBox();
@@ -265,6 +267,61 @@ for (const width of WIDTHS) {
     await page.goto("/");
     await page.getByRole("button", { name: "Check rent" }).click();
     expect(await broken(page)).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`the brand, hero, band and footer at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+
+    const header = page.getByRole("banner");
+    await expect(header.getByText("FairRent", { exact: true })).toBeVisible();
+    const logo = header.locator("img");
+    expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    const home = (await header.getByText("FairRent").boundingBox())!;
+    const link = header.getByRole("link", { name: "GitHub" });
+    await expect(link).toHaveAttribute("href", "https://github.com/arsh-dang/fairrent");
+    expect((await link.boundingBox())!.x).toBeGreaterThan(home.x + home.width);
+
+    for (const rel of ["icon", "apple-touch-icon"]) {
+      const href = await page.locator(`head link[rel="${rel}"]`).first().getAttribute("href");
+      const served = await page.request.get(href!);
+      expect(served.status(), rel).toBe(200);
+      expect(served.headers()["content-type"], rel).toContain(rel === "icon" ? "svg" : "png");
+    }
+
+    const h1 = page.getByRole("heading", { level: 1 });
+    expect(parseFloat(await h1.evaluate((h) => getComputedStyle(h).letterSpacing))).toBeLessThan(0);
+    await expect(page.getByText("Compare a weekly rent")).toHaveCSS("font-size", "20px");
+
+    // the band is told apart by its colour alone, from one edge of the window to the other
+    const band = page.getByRole("region", { name: "How it works" });
+    await expect(band).toHaveCSS("background-color", "rgb(244, 244, 244)");
+    const box = (await band.boundingBox())!;
+    expect([Math.round(box.x), Math.round(box.width)]).toEqual([0, width]);
+    for (const step of await band.getByRole("listitem").all()) {
+      await expect(step).toHaveCSS("border-top-width", "0px");
+      await expect(step).toHaveCSS("box-shadow", "none");
+    }
+
+    const footer = page.getByRole("contentinfo");
+    for (const text of [
+      "Covers New South Wales",
+      "© State of New South Wales. For current information go to www.nsw.gov.au.",
+      "Source: Australian Bureau of Statistics",
+      "Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Figures are calculated from this data.",
+      "General information, not advice.",
+    ]) {
+      await expect(footer).toContainText(text);
+    }
+    await expect(footer.getByRole("link", { name: "GitHub" })).toBeVisible();
+
+    expect(await broken(page)).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    if (SHOTS) {
+      await page.screenshot({ path: `${FOLDER}landing-${width}.png`, fullPage: true });
+    }
   });
 }
 

@@ -1,5 +1,7 @@
 // Every word a renter sees for a code: a run's reason or a refused request (SPEC 14). An error
 // screen shows the code too.
+import { COVERED } from "@/lib/credits";
+
 const MESSAGES: Record<string, string> = {
   MISSING_FIELDS: "Some details are missing. Fill in all four and try again.",
   AMBIGUOUS_AREA: "More than one suburb has that name. Enter the 4-digit postcode instead.",
@@ -35,7 +37,7 @@ const REDRAFT: Record<string, string> = {
 
 export function reasonMessage(code: string, uncoveredState?: string | null): string {
   if (code === "OUT_OF_COVERAGE") {
-    return `${uncoveredState || "That area"} isn't covered yet. This version covers New South Wales.`;
+    return `${uncoveredState || "That area"} isn't covered yet. This version covers ${COVERED}.`;
   }
   return MESSAGES[code] ?? "The check could not be completed.";
 }

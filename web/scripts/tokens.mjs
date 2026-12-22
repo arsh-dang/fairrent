@@ -16,6 +16,7 @@ export function themeCss(markdown) {
     add(`text-${name}`, style.fontSize);
     add(`text-${name}--line-height`, style.lineHeight);
     add(`text-${name}--font-weight`, style.fontWeight);
+    if (style.letterSpacing) add(`text-${name}--letter-spacing`, style.letterSpacing);
   }
   for (const [name, value] of Object.entries(tokens.rounded)) add(`radius-${name}`, value);
   for (const [name, value] of Object.entries(tokens.spacing)) add(`spacing-${name}`, value);

@@ -1,4 +1,4 @@
-# FairRent
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/fairrent-logo-dark.svg"><img src="docs/brand/fairrent-logo.svg" alt="FairRent" height="40"></picture>
 
 [![CI](https://github.com/arsh-dang/fairrent/actions/workflows/ci.yml/badge.svg)](https://github.com/arsh-dang/fairrent/actions/workflows/ci.yml)
 
@@ -123,6 +123,10 @@ All three data sources are licensed CC BY 4.0 and need the credit below. Reports
 - **Australian Statistical Geography Standard boundaries**: "Source: Australian Bureau of Statistics". Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The software is MIT licensed (see `LICENSE`); the data keeps its own licence. Reports are general information, not advice.
+
+## Credits
+
+Icon designed with Claude.
 
 ## Eval results
 

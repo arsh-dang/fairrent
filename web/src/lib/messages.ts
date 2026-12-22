@@ -1,4 +1,5 @@
-// The words a renter sees for each reason code (SPEC 14). An error screen shows the code too.
+// Every word a renter sees for a code: a run's reason or a refused request (SPEC 14). An error
+// screen shows the code too.
 const MESSAGES: Record<string, string> = {
   MISSING_FIELDS: "Some details are missing. Fill in all four and try again.",
   AMBIGUOUS_AREA: "More than one suburb has that name. Enter the 4-digit postcode instead.",
@@ -24,7 +25,7 @@ const MESSAGES: Record<string, string> = {
   LIMIT_COST: "This check would have cost too much and was stopped.",
   LIMIT_TIME: "This check took too long and was stopped.",
   NO_RECORDING:
-    "This demo replays recorded answers, and none matches this request. Try one of the examples, or run the API with --live.",
+    "This demo replays recorded answers, and none matches this request. Run the API with --live to check it.",
   INTERNAL: "Something went wrong on our side.",
 };
 
@@ -36,4 +37,34 @@ const AFTER_REVISE: Record<string, string> = {
 export function reasonMessage(code: string, { afterRevise = false } = {}): string {
   const special = afterRevise ? AFTER_REVISE[code] : undefined;
   return special ?? MESSAGES[code] ?? "The check could not be completed.";
+}
+
+function wait(header: string | null): string {
+  const seconds = Number(header);
+  if (!header || !Number.isFinite(seconds) || seconds <= 0) return "Try again later.";
+  const [size, unit] =
+    seconds < 60 ? [1, "second"] : seconds < 3600 ? [60, "minute"] : [3600, "hour"];
+  const count = Math.ceil(seconds / size);
+  return `Try again in ${count} ${unit}${count === 1 ? "" : "s"}.`;
+}
+
+/** A request the API or the proxy refused. `fallback` says what was being tried. */
+export function refusalMessage(code: string, retryAfter: string | null, fallback: string): string {
+  switch (code) {
+    case "RATE_LIMITED":
+      return `You've reached the hourly limit for checks. ${wait(retryAfter)}`;
+    case "SERVER_BUSY":
+    case "TOO_MANY_STREAMS":
+      return `The server is busy. ${wait(retryAfter)}`;
+    case "SPEND_LIMIT":
+      return `Today's spending limit is reached. ${wait(retryAfter)}`;
+    case "MODEL_QUOTA":
+      return reasonMessage(code);
+    case "API_DOWN":
+      return "The service can't be reached. Check that it is running, then try again.";
+    case "DB_UNAVAILABLE":
+      return "The data service is unavailable. Try again shortly.";
+    default:
+      return fallback;
+  }
 }

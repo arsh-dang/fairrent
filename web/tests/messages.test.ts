@@ -6,7 +6,7 @@ import { reasonMessage } from "@/lib/messages";
 it("explains an unrecorded demo request without internal words", () => {
   const text = reasonMessage("NO_RECORDING");
   expect(text).toBe(
-    "This demo replays recorded answers, and none matches this request. Try one of the examples, or run the API with --live.",
+    "This demo replays recorded answers, and none matches this request. Run the API with --live to check it.",
   );
   expect(text).not.toMatch(/NO_RECORDING|INTERNAL/);
 });

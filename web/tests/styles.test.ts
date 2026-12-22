@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 import { themeCss } from "../scripts/tokens.mjs";
@@ -33,5 +33,14 @@ it("takes breakpoints, columns, touch size and fonts from DESIGN.md", () => {
     "--font-sans: var(--font-inter), serif",
   ]) {
     expect(theme).toContain(line);
+  }
+});
+
+it("uses no zero spacing class, which this theme does not generate", () => {
+  const zero = /(?<![\w.-])-?(?:[pm][trblxy]?|gap|inset|top|left|right|bottom)-0(?![\w.])/;
+  const root = new URL("../src/", import.meta.url);
+  for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+    if (!file.endsWith(".tsx")) continue;
+    expect(readFileSync(new URL(file, root), "utf8"), file).not.toMatch(zero);
   }
 });

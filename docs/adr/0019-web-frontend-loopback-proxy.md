@@ -31,3 +31,6 @@ Next.js 16 App Router, TypeScript strict (5.9: version 7 has no JavaScript API f
 UI work uses plain `next dev` with no token, against a stub API. That server refuses to start with the token, and `scripts/no-inspector.cjs` stops it opening the inspector, which would otherwise give code execution (and so the env file) with or without a token. Next's MCP endpoint and its agent-file writers are off, and no editor is configured, because any web page could otherwise make the server open a local file in one. The token guard reads Next's phase, not the inherited `NODE_ENV`. A check in `pnpm check` covers each.
 
 Remaining risk: while `pnpm dev` runs, a rebinding site could still reach Next's other development paths, such as reading source maps (no path found that runs code or writes files). Stop it when not in use. The built app is not affected.
+
+## Amendment 2 (2026-12-22, decision K38, user)
+Exception to "no storage": the client keeps the run id, a random UUID, in `sessionStorage`. Reason: there is no list of runs, so a reload would lose a run that already counted towards the hourly limit and may be waiting for approval. The id is kept once the run is accepted; a reload before the answer arrives still loses it. No renter text, value or report is stored; the browser clears it when the tab closes. A test holds `sessionStorage` to that one UUID.

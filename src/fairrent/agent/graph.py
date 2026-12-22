@@ -497,7 +497,16 @@ def build_graph(
         return {
             **update,
             "draft": full,
-            "draft_view": rules.build_view(facts, text, caveats, sources, home=home),
+            "draft_view": rules.build_view(
+                facts,
+                text,
+                caveats,
+                sources,
+                home=home,
+                bar=rules.range_bar(
+                    state["comparison"] or {}, (state["request"] or {})["asking_weekly_rent_aud"]
+                ),
+            ),
             "revisable": revisable,
             "draft_version": int(state.get("draft_version", 0)) + 1,
             "caveats": caveats,

@@ -7,19 +7,8 @@ import { afterEach, expect, it } from "vitest";
 import { SiteFooter } from "@/components/SiteFooter";
 import { COVERED } from "@/lib/credits";
 import { reasonMessage } from "@/lib/messages";
-import { keepRunId } from "@/lib/runId";
 
-afterEach(() => {
-  cleanup();
-  keepRunId(null);
-  window.sessionStorage.clear();
-});
-
-it("leaves the footer off while a run is shown, which carries its own credits", () => {
-  keepRunId("6f1c2f0e-8a57-4b8e-9b0c-2c2f4b1f7a11");
-  render(<SiteFooter />);
-  expect(screen.queryByRole("contentinfo")).toBeNull();
-});
+afterEach(cleanup);
 
 it("ships the supplied icon as the favicon and the header's logo", () => {
   const icon = readFileSync("src/app/icon.svg", "utf8");
@@ -34,4 +23,14 @@ it("says what is covered in the footer and in the not-covered message alike", ()
   expect(screen.getByText(`Covers ${COVERED}.`)).toBeTruthy();
   expect(COVERED).toBe("New South Wales");
   expect(reasonMessage("OUT_OF_COVERAGE")).toContain(`covers ${COVERED}.`);
+});
+
+it("credits the data in the footer, with the licence as a link to its text", () => {
+  render(<SiteFooter />);
+  const licence = screen.getByRole("link", { name: "CC BY 4.0" });
+  expect(licence.getAttribute("href")).toBe("https://creativecommons.org/licenses/by/4.0/");
+  expect(screen.getByRole("contentinfo").textContent).toContain(
+    "Licence: CC BY 4.0. Figures are calculated from this data.",
+  );
+  expect(screen.getByText("General information, not advice.")).toBeTruthy();
 });

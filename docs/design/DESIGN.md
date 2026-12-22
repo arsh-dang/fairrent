@@ -26,7 +26,7 @@ colors:
 typography:
   hero:
     fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
-    fontSize: 48px
+    fontSize: 56px
     fontWeight: 600
     lineHeight: 1.1
     letterSpacing: -0.02em
@@ -51,6 +51,11 @@ typography:
     fontSize: 20px
     fontWeight: 600
     lineHeight: 1.3
+  step:
+    fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
+    fontSize: 20px
+    fontWeight: 600
+    lineHeight: 1.3
   body:
     fontFamily: Inter, system-ui, -apple-system, "Segoe UI", sans-serif
     fontSize: 16px
@@ -68,10 +73,15 @@ typography:
     lineHeight: 1.4
 breakpoints:
   md: 744px
+  split: 1024px
   lg: 1128px
+  xl: 1280px
 containers:
   report: 720px
   search: 960px
+  entry: 800px
+  panel: 320px
+  page: 1184px
 touch-target: 44px
 rounded:
   button: 8px
@@ -106,17 +116,17 @@ components:
   step-band:
     backgroundColor: "{colors.surface-soft}"
     textColor: "{colors.ink}"
-    typography: "{typography.label}"
+    typography: "{typography.step}"
   step-band-text:
     backgroundColor: "{colors.surface-soft}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.body}"
   step-band-number:
-    backgroundColor: "{colors.surface-soft}"
-    textColor: "{colors.primary-active}"
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
     typography: "{typography.label}"
   site-footer:
-    backgroundColor: "{colors.canvas}"
+    backgroundColor: "{colors.surface-soft}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.caption}"
   focus-ring:
@@ -412,8 +422,8 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 - **Disabled** is the tint `#CCE4F5` with `#4A5560` text, still readable.
 
 ### Surface
-- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the one exception is the landing page's step band, on the soft surface.
-- **Soft surface** `#F4F4F4`: neutral notices, skeletons, hover on quiet controls and the step band.
+- **Canvas** `#FFFFFF` behind everything. Sections are separated by space and hairlines, not by background colour; the exceptions are the step band and the site footer, on the soft surface.
+- **Soft surface** `#F4F4F4`: neutral notices, skeletons, hover on quiet controls, the step band and the site footer.
 - **Selected tint** `#EAF5FD`: selected chips and rows, and row hover. Never a section or page background.
 
 ### Borders
@@ -436,7 +446,7 @@ Inter, self-hosted, with a system stack behind it. One family for everything.
 ### Hierarchy
 | Token | Size | Weight | Line height | Use |
 |---|---|---|---|---|
-| `hero` | 48px | 600 | 1.1 | The landing question, from 744px (tracking -0.02em) |
+| `hero` | 56px | 600 | 1.1 | The landing question, from 744px (tracking -0.02em) |
 | `display` | 32px | 600 | 1.25 | Page title; the landing question on a phone (tracking -0.01em) |
 | `lead` | 20px | 400 | 1.4 | The line under the landing question |
 | `headline` | 28px | 600 | 1.25 | Report headline |
@@ -454,7 +464,7 @@ Nothing is heavier than 600: the verdict badge and spacing carry emphasis. Nothi
 Base 8px with a 4px half step: `xxs` 4, `base` 8, `sm` 12, `md` 16, `lg` 24, `xl` 32, `xxl` 48, `section` 64, `band` 80.
 
 ### Container
-One centred column: 720px for the report, 960px for the search pill. 24px inside cards, 32px between blocks, 64px between page sections.
+One centred column: 720px for the report alone, at most 800px for the search pill, 1184px for two columns (a 320px panel). 24px inside cards, 32px between blocks, 64px between page sections.
 
 ### Order and space
 Order on the run view: headline, verdict badge, gap to the median, comparables, nearby cheaper areas (cheapest first), what this means, caveats, data sources. One thing at a time: space, not boxes, separates them.
@@ -466,9 +476,14 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **Demo banner:** top of every screen, always visible, not dismissible.
 - **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") and a blue pill button named "Check rent": icon and words on wide screens (1128px and over), icon only below. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
 - **Below the pill:** an example that fills the form without sending it.
-- **App bar:** every screen, under the demo banner: the mark and "FairRent" on the left, a GitHub link on the right, one hairline below.
-- **Step band:** "How it works" in three short numbered steps, side by side from 744px, on the soft surface from edge to edge. Colour alone sets it apart: no borders, no shadows.
-- **Site footer:** the landing page only: "Covers New South Wales.", the same credit and licence lines as a report, "General information, not advice." and the GitHub link.
+- **App bar:** every page, under the demo banner: the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
+- **Hero:** fills the first screen, centred vertically. The headline, one line and the pill; a sample report card beside them from 1280px, below them otherwise. The picture of the product is the only decoration.
+- **Sample report:** a still report card labelled "Example", with made-up figures that say so.
+- **Range bar:** for individual records only: a soft track, the typical range as an outlined band (the outline is the 3:1 control border), a tick at the median and a round marker at the asking rent in the verdict's colour. The four figures are written under it and one sentence says where the rent sits; the drawing is hidden from screen readers.
+- **Step band:** "How it works" in three numbered circles with a simple line icon and a title, side by side from 744px, on the soft surface from edge to edge. No borders, no shadows.
+- **Trust strip:** "Why trust it", three short points on the canvas.
+- **Site footer:** every page, on the soft surface at the bottom of the window or lower: "FairRent" and "Covers New South Wales." on the left; the same credit and licence lines as a report ("CC BY 4.0" is the link) and "General information, not advice." on the right.
+- **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
 - **Step stream:** the run's steps in plain words with done, current and waiting marks; a polite live region.
 - **Report card:** the headline written by code (verdict, median and gap, percentile, typical range, recent leases), then the sections listed under Layout, ending with negotiation points when the report has them.
 - **Verdict badge:** icon and words. "No verdict" appears only when the data cannot support one (thin record data, or a median area with fewer than two adjacent suburbs or no matching bedrooms or type); median areas otherwise get a verdict against the indicative range. It never guesses.
@@ -476,7 +491,7 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **Nearby list:** one row per cheaper area, cheapest first, with its median.
 - **Approval bar:** Approve (primary), Request changes (outlined) and Reject, a quiet tertiary text button that is never red. Request changes opens the notes field with a `used / 500` counter.
 - **States:** loading (skeleton), empty, error, rate limited (with when to retry), quota reached, service unreachable, expired, rejected, out of scope, needs detail (name what is missing; for an ambiguous suburb ask for the postcode) and not enough data. Each says what happened and what to do next. Errors show plain words and the safe code, never raw text.
-- **Attribution footer:** every line of `view.sources`, exactly as given: the data credits the CC BY licences require, the licence and the data period. Never shortened, truncated or hidden behind a control.
+- **Attribution footer:** every line of `view.sources`, exactly as given: the data credits the CC BY licences require, the licence and the data period. Never shortened, truncated or hidden behind a control. The licence address is the link on the words "CC BY 4.0".
 
 Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` with a 2px white offset. Never remove it without that replacement. The one exception: a `tabindex="-1"` heading that code focuses shows none, as no keyboard can reach it. Targets are at least 44px by 44px. Motion is short and non-essential; with `prefers-reduced-motion` there is none, including skeleton shimmer.
 
@@ -486,8 +501,9 @@ Every interactive element shows the focus ring on keyboard focus: 2px `#0077CC` 
 | Name | Width | Behaviour |
 |---|---|---|
 | Narrow | under 744px | 16px page gutter |
-| Medium | 744px to 1127px | 32px gutter |
+| Medium | 744px to 1127px | 32px gutter; from 1024px (`split`) a report has its decision panel beside it |
 | Wide | 1128px and over | Column at its maximum width; 48px gutter |
+| Extra wide | 1280px and over (`xl`) | The sample report sits beside the form |
 
 ### Touch targets
 At least 44px by 44px; the search button and the approval buttons are 48px high.
@@ -501,4 +517,4 @@ At least 44px by 44px; the search button and the approval buttons are 48px high.
 - No dark theme.
 - Icons are named by meaning; the drawing set is chosen with the frontend.
 - No tokens for charts, tables beyond the nearby list, dialogs or toasts.
-- axe checks the rendered landing and review pages at three widths (AC-114); other states rest on the declared token pairs only.
+- axe checks the rendered landing, report, About, not-covered, not-found and error pages; other states rest on the declared token pairs only.

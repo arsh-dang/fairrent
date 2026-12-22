@@ -20,6 +20,20 @@ export type View = {
   sections: { title: string; lines: string[] }[];
   caveats: string[];
   sources: string[];
+  range?: Range | null; // absent in older stored views
+};
+
+export type Range = {
+  label: string;
+  text: string;
+  low: string;
+  high: string;
+  median: string;
+  asking: string;
+  low_at: number;
+  high_at: number;
+  median_at: number;
+  asking_at: number;
 };
 
 export type Run = {

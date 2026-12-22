@@ -10,7 +10,8 @@ import { expect, type Page, test } from "@playwright/test";
 import axe from "axe-core";
 
 const ORIGIN = "http://127.0.0.1:3101";
-const WIDTHS = [390, 834, 1280];
+const WIDTHS = [390, 1024, 1440];
+const LANDING = [390, 834, 1024, 1280, 1440];
 const NOTES = "Make the explanation shorter.";
 const FOLDER = fileURLToPath(new URL("../../docs/screenshots/", import.meta.url));
 const SHOTS = process.env.SCREENSHOTS === "1";
@@ -192,7 +193,7 @@ async function shot(page: Page, screen: string, width: number) {
   if (!SHOTS) return;
   await page.screenshot({
     path: `${FOLDER}${screen}-${width}.png`,
-    fullPage: screen !== "review" || width >= 744, // narrow: show the bar where it sticks
+    fullPage: screen !== "report" || width >= 744, // narrow: show the bar where it sticks
     animations: "disabled",
   });
 }
@@ -209,7 +210,7 @@ async function broken(page: Page): Promise<string[]> {
   });
 }
 
-for (const width of WIDTHS) {
+for (const width of LANDING) {
   test(`the landing page is accessible and laid out at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
@@ -224,7 +225,7 @@ for (const width of WIDTHS) {
       await expect(page.getByRole(role, { name, exact: true })).toHaveCount(1);
     }
     const h1 = page.getByRole("heading", { level: 1 });
-    await expect(h1).toHaveCSS("font-size", width >= 744 ? "48px" : "32px");
+    await expect(h1).toHaveCSS("font-size", width >= 744 ? "56px" : "32px");
     await expect(h1).toHaveCSS("font-weight", "600");
 
     // the button's words show on a wide screen only; below the wide breakpoint it is the icon
@@ -270,20 +271,30 @@ for (const width of WIDTHS) {
   });
 }
 
-for (const width of [390, 1440]) {
-  test(`the brand, hero, band and footer at ${width}px`, async ({ page }) => {
+/** A picture of the page at each of the three widths, for the README and the reviewer. */
+async function pictures(page: Page, screen: string) {
+  if (!SHOTS) return;
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await shot(page, screen, width);
+  }
+}
+
+for (const width of LANDING) {
+  test(`the shell, hero, sample and bands at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
 
     const header = page.getByRole("banner");
-    await expect(header.getByText("FairRent", { exact: true })).toBeVisible();
     const logo = header.locator("img");
     expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-    const home = (await header.getByText("FairRent").boundingBox())!;
-    const link = header.getByRole("link", { name: "GitHub" });
-    await expect(link).toHaveAttribute("href", "https://github.com/arsh-dang/fairrent");
-    expect((await link.boundingBox())!.x).toBeGreaterThan(home.x + home.width);
-
+    for (const [name, href] of [
+      ["How it works", "#how"],
+      ["About", "/about"],
+      ["GitHub", "https://github.com/arsh-dang/fairrent"],
+    ] as const) {
+      await expect(header.getByRole("link", { name })).toHaveAttribute("href", href);
+    }
     for (const rel of ["icon", "apple-touch-icon"]) {
       const href = await page.locator(`head link[rel="${rel}"]`).first().getAttribute("href");
       const served = await page.request.get(href!);
@@ -292,38 +303,97 @@ for (const width of [390, 1440]) {
     }
 
     const h1 = page.getByRole("heading", { level: 1 });
+    await expect(h1).toHaveCSS("font-size", width >= 744 ? "56px" : "32px");
     expect(parseFloat(await h1.evaluate((h) => getComputedStyle(h).letterSpacing))).toBeLessThan(0);
     await expect(page.getByText("Compare a weekly rent")).toHaveCSS("font-size", "20px");
 
-    // the band is told apart by its colour alone, from one edge of the window to the other
+    // the sample report sits beside the form on a wide screen, below it otherwise
+    const pill = (await page.locator("form > div").first().boundingBox())!;
+    const card = (await page.getByRole("figure", { name: "Example report" }).boundingBox())!;
+    expect(pill.width).toBeLessThanOrEqual(800);
+    if (width >= 1280) expect(card.x).toBeGreaterThan(pill.x + pill.width);
+    else expect(card.y).toBeGreaterThan(pill.y + pill.height);
+
     const band = page.getByRole("region", { name: "How it works" });
     await expect(band).toHaveCSS("background-color", "rgb(244, 244, 244)");
     const box = (await band.boundingBox())!;
     expect([Math.round(box.x), Math.round(box.width)]).toEqual([0, width]);
-    for (const step of await band.getByRole("listitem").all()) {
-      await expect(step).toHaveCSS("border-top-width", "0px");
-      await expect(step).toHaveCSS("box-shadow", "none");
-    }
+    await expect(band.getByRole("listitem")).toHaveCount(3);
+    await expect(band.getByRole("heading", { level: 3 }).first()).toHaveCSS("font-size", "20px");
+    const trust = page.getByRole("region", { name: "Why trust it" });
+    await expect(trust.getByRole("listitem")).toHaveCount(3);
 
     const footer = page.getByRole("contentinfo");
     for (const text of [
-      "Covers New South Wales",
+      "Covers New South Wales.",
       "© State of New South Wales. For current information go to www.nsw.gov.au.",
       "Source: Australian Bureau of Statistics",
-      "Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Figures are calculated from this data.",
+      "Licence: CC BY 4.0. Figures are calculated from this data.",
       "General information, not advice.",
     ]) {
       await expect(footer).toContainText(text);
     }
-    await expect(footer.getByRole("link", { name: "GitHub" })).toBeVisible();
+    await expect(footer).toHaveCSS("background-color", "rgb(244, 244, 244)");
 
     expect(await broken(page)).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    if (SHOTS) {
-      await page.screenshot({ path: `${FOLDER}landing-${width}.png`, fullPage: true });
-    }
+    if (WIDTHS.includes(width)) await shot(page, "landing", width);
   });
 }
+
+test("the about page", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("banner").getByRole("link", { name: "About" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("About");
+  await expect(page.getByRole("list", { name: "How a check runs" }).getByRole("listitem")).toHaveCount(6);
+  for (const name of ["MCP tools", "Evals", "Human approval", "Security"]) {
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+    const links = page.getByRole("list", { name: `Decisions about ${name}` }).getByRole("link");
+    expect(await links.first().getAttribute("href")).toContain("/blob/master/docs/adr/");
+  }
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await broken(page)).toEqual([]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  }
+  await pictures(page, "about");
+});
+
+/** The footer ends at the bottom of the window even when the page has little on it. */
+async function footed(page: Page) {
+  const gap = await page.evaluate(
+    () => window.innerHeight - document.querySelector("footer:last-of-type")!.getBoundingClientRect().bottom,
+  );
+  expect(gap).toBeLessThanOrEqual(1);
+}
+
+test("the not-covered and not-found pages keep the shell", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.goto("/");
+  await page.getByLabel("Area").fill("3216");
+  await page.getByLabel("Bedrooms").selectOption("2");
+  await page.getByLabel("Type").selectOption("unit");
+  await page.getByLabel("Weekly rent").fill("600");
+  await press(page, "Check rent");
+  await says(page, "Victoria isn't covered yet.");
+  await footed(page);
+  expect(await broken(page)).toEqual([]);
+  await pictures(page, "not-covered");
+
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.goto("/nothing-here");
+  await footed(page);
+  expect(await broken(page)).toEqual([]);
+});
+
+test("a check that fails says so inside the shell", async ({ page }) => {
+  await fill(page);
+  await page.getByLabel("Weekly rent").fill("777"); // nothing is recorded for this
+  await submit(page);
+  await says(page, "Something went wrong");
+  expect(await broken(page)).toEqual([]);
+  await pictures(page, "error");
+});
 
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -360,12 +430,10 @@ for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 844 });
     await fill(page);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await shot(page, "ask", width);
-
-    await holdTheData();
+        await holdTheData();
     await submit(page);
     await says(page, "Your check has started.");
-    await shot(page, "run", width);
+    await shot(page, "progress", width);
 
     await ready(page);
     if (width < 744) {
@@ -374,9 +442,23 @@ for (const width of WIDTHS) {
       await expect(bar).toBeInViewport({ ratio: 1 });
     }
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await shot(page, "review", width);
+    await shot(page, "report", width);
     await expect(page.locator("article h2")).toHaveCSS("font-size", "28px");
     expect(await broken(page)).toEqual([]);
+    for (const other of [834, 1280]) {
+      await page.setViewportSize({ width: other, height: 844 });
+      expect(await broken(page)).toEqual([]);
+    }
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByText(/^Asking \$600 is above the typical range/)).toHaveCount(1);
+    const report = (await page.getByRole("article").boundingBox())!;
+    const decision = (await page.getByRole("group", { name: "Your decision" }).boundingBox())!;
+    if (width >= 1024) {
+      // two columns: the decision is beside the report and stays in view as it is read
+      expect(decision.x).toBeGreaterThan(report.x + report.width);
+      await page.mouse.wheel(0, 900);
+      await expect(page.getByRole("group", { name: "Your decision" })).toBeInViewport({ ratio: 1 });
+    }
 
     await press(page, "Approve");
     await says(page, "The report is approved.");

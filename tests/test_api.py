@@ -705,7 +705,7 @@ def test_the_view_is_the_draft_as_data_and_follows_its_version(web: Harness) -> 
         "subject", "asking", "basis", "basis_label", "records", "median", "gap", "verdict",
         "verdict_text", "percentile", "fair_range", "nearby_cheaper", "nearby_compared",
         "nearby_baseline", "nearby_shown",
-        "sections", "caveats", "sources",
+        "sections", "caveats", "sources", "range",
     }  # fmt: skip
     assert view["asking"] == "$520" and view["verdict"] in ("below", "within", "above")
     for text in (view["verdict_text"], view["median"], view["gap"], *view["caveats"]):

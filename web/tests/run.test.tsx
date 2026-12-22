@@ -62,6 +62,24 @@ afterEach(() => {
 });
 const show = (onDone = () => {}) => render(<RunView runId={ID} onDone={onDone} pollMs={5} />);
 
+// narrow, unless a test says otherwise: from two columns the verdict is in the panel too
+const columns = (two: boolean) =>
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    () => ({ matches: two, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+  );
+beforeEach(() => void columns(false));
+
+it("puts the verdict, asking rent and median beside the report from two columns", async () => {
+  columns(true);
+  reads = [() => Response.json(run())];
+  show();
+  const panel = await screen.findByRole("complementary", { name: "Verdict and decision" });
+  await waitFor(() => expect(within(panel).getByText("Above typical")).toBeTruthy());
+  expect(within(panel).getByText("$520")).toBeTruthy();
+  expect(within(panel).getByText("Median $500")).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: "Approve" })).toBeTruthy();
+});
+
 it("shows the steps in a polite live region while the run works, then the draft", async () => {
   reads = [() => Response.json(run({ status: "running", view: null })), () => Response.json(run())];
   let close = () => {};

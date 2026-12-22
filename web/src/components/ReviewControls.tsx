@@ -138,7 +138,7 @@ export function ReviewControls(props: Props) {
             </div>
           </div>
         ) : (
-          <div className="mt-base flex flex-wrap items-center gap-sm">
+          <div className="mt-base flex flex-wrap items-center gap-sm split:flex-col split:items-stretch">
             <button
               type="button"
               aria-disabled={sending}

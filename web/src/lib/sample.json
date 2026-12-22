@@ -1,0 +1,17 @@
+{
+  "subject": "2-bedroom unit",
+  "verdict": "above",
+  "gap": "$160 (21.6%) above the median",
+  "range": {
+    "label": "Typical range",
+    "text": "Asking $900 is above the typical range of $625 to $850; the median is $740.",
+    "low": "$625",
+    "high": "$850",
+    "median": "$740",
+    "asking": "$900",
+    "low_at": 8.0,
+    "high_at": 76.7,
+    "median_at": 43.1,
+    "asking_at": 92.0
+  }
+}

@@ -66,11 +66,11 @@ Needs Node 22 or newer and pnpm 10. `serve` replays recorded replies, which only
 
 The screenshots in this table show **demo data**: made-up rents and scripted model text from the browser tests.
 
-| Screen (demo data) | 390px | 834px | 1280px |
+| Screen (demo data) | 390px | 1024px | 1440px |
 |---|---|---|---|
-| Ask | ![Ask form, demo data, 390px](docs/screenshots/ask-390.png) | ![Ask form, demo data, 834px](docs/screenshots/ask-834.png) | ![Ask form, demo data, 1280px](docs/screenshots/ask-1280.png) |
-| Run | ![Check running, demo data, 390px](docs/screenshots/run-390.png) | ![Check running, demo data, 834px](docs/screenshots/run-834.png) | ![Check running, demo data, 1280px](docs/screenshots/run-1280.png) |
-| Review | ![Draft under review, demo data, 390px](docs/screenshots/review-390.png) | ![Draft under review, demo data, 834px](docs/screenshots/review-834.png) | ![Draft under review, demo data, 1280px](docs/screenshots/review-1280.png) |
+| Landing | ![Landing page, demo data, 390px](docs/screenshots/landing-390.png) | ![Landing page, demo data, 1024px](docs/screenshots/landing-1024.png) | ![Landing page, demo data, 1440px](docs/screenshots/landing-1440.png) |
+| Progress | ![Check running, demo data, 390px](docs/screenshots/progress-390.png) | ![Check running, demo data, 1024px](docs/screenshots/progress-1024.png) | ![Check running, demo data, 1440px](docs/screenshots/progress-1440.png) |
+| Report | ![Draft under review, demo data, 390px](docs/screenshots/report-390.png) | ![Draft under review, demo data, 1024px](docs/screenshots/report-1024.png) | ![Draft under review, demo data, 1440px](docs/screenshots/report-1440.png) |
 
 Web checks: `pnpm --dir web check` (lint, types, tests, a search of the build for the token). Browser tests: `pnpm --dir web e2e`, in replay mode with no key; they need `initdb`, `pg_ctl`, `psql` and, once, `pnpm --dir web exec playwright install chromium`.
 

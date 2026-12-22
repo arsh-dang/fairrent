@@ -30,7 +30,7 @@ const EXAMPLE: Values = {
 
 // the ring goes round the whole segment: round the input alone it would cut through the label
 const SEGMENT =
-  "group flex min-h-pill flex-col justify-center rounded-pill px-lg md:px-sm lg:px-lg hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
+  "group flex min-h-pill flex-col justify-center rounded-pill px-md md:px-sm lg:px-md hover:bg-surface-soft focus-within:bg-selected-tint focus-within:hover:bg-selected-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary";
 const INPUT =
   "min-h-touch bg-transparent text-body text-ink placeholder:text-ink-muted focus-visible:shadow-none focus-visible:outline-none";
 
@@ -138,7 +138,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
             <option value="other">Other</option>
           </select>
         </div>
-        <div className={`${SEGMENT} lg:flex-1`}>
+        <div className={SEGMENT}>
           {label("asking_weekly_rent_aud", "Weekly rent")}
           <div className="flex items-center gap-xxs">
             <span aria-hidden="true" className="text-ink-muted">

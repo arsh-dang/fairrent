@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { Badge } from "@/components/Badge";
 import { Notice, STATES } from "@/components/Notice";
 import { Report } from "@/components/Report";
 import { ReviewControls } from "@/components/ReviewControls";
@@ -10,6 +11,7 @@ import { StepList, stepWords } from "@/components/StepList";
 import { reasonMessage, redraftMessage } from "@/lib/messages";
 import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
+import { useWide } from "@/lib/useWide";
 
 const ENDS: Record<string, Card> = {
   rejected_by_human: { label: "Rejected. No report was made", icon: "cross" },
@@ -193,8 +195,12 @@ export function RunView({
     : problem
       ? ""
       : "Reading your check…";
+  // a draft or report drawn from its view has a panel beside it (AC-118)
+  const view =
+    run && (run.status === "awaiting_approval" || run.status === "approved") ? run.view : null;
+  const wide = useWide();
   return (
-    <div className="mx-auto max-w-report">
+    <div className={`mx-auto ${view ? "max-w-report split:max-w-page" : "max-w-report"}`}>
       <h1 ref={heading} tabIndex={-1} className="text-display">
         Your rent check
       </h1>
@@ -227,6 +233,8 @@ export function RunView({
         </button>
       )}
       {stale && <Notice code={stale.code} message={stale.message} />}
+      <div className={view ? "split:grid split:grid-cols-[minmax(0,1fr)_var(--container-panel)] split:gap-lg" : ""}>
+      <div className="contents split:block">
       {run && run.status !== "running" && <Outcome run={run} />}
       {held && (
         <button
@@ -242,6 +250,17 @@ export function RunView({
           Review the new draft
         </button>
       )}
+      </div>
+      {/* below two columns it is not a box, so the bar can stick to the window as before */}
+      <aside aria-label="Verdict and decision" className="contents split:sticky split:top-md split:mt-lg split:block split:self-start">
+        {view && wide && (
+          <div className="rounded-card bg-canvas p-lg shadow-raised">
+            <Badge verdict={view.verdict} />
+            <p className="mt-md text-display tabular-nums">{view.asking}</p>
+            <p className="text-caption text-ink-muted">asking, a week</p>
+            {view.median && <p className="mt-sm">Median {view.median}</p>}
+          </div>
+        )}
       {awaiting && !held && (
         <ReviewControls
           revisionsLeft={run.revisions_left ?? 0}
@@ -257,6 +276,8 @@ export function RunView({
           onDecide={submit}
         />
       )}
+      </aside>
+      </div>
       <button
         type="button"
         onClick={onDone}

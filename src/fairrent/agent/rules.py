@@ -529,6 +529,39 @@ def _below_typical(facts: dict[str, Any]) -> bool:
     return verdict is not None and verdict["direction"] == "below"
 
 
+def range_bar(cmp: dict[str, Any], asking: int) -> dict[str, Any] | None:
+    """Where the asking rent sits, for a client to draw (AC-116). No bar without a verdict.
+
+    Records only: the draft prints no range for median data, so a bar there would show figures
+    the approver never saw (AC-94).
+    """
+    span = cmp.get("fair_range")
+    median = cmp.get("median_weekly_aud")
+    if not cmp.get("band") or not span or not median:
+        return None
+    low, high = span["low"], span["high"]
+    start, end = min(low, median, asking), max(high, median, asking)
+
+    def at(value: int) -> float:
+        # 8 to 92, so that no mark sits on the edge of the drawing
+        return 50.0 if end == start else round(8 + 84 * (value - start) / (end - start), 1)
+
+    where = "above" if asking > high else "below" if asking < low else "inside"
+    return {
+        "label": "Typical range",
+        "text": f"Asking {money(asking)} is {where} the typical range of {money(low)} to "
+        f"{money(high)}; the median is {money(median)}.",
+        "low": money(low),
+        "high": money(high),
+        "median": money(median),
+        "asking": money(asking),
+        "low_at": at(low),
+        "high_at": at(high),
+        "median_at": at(median),
+        "asking_at": at(asking),
+    }
+
+
 def build_view(
     facts: dict[str, Any],
     written: str,
@@ -536,6 +569,7 @@ def build_view(
     sources: list[str],
     *,
     home: str | None = None,
+    bar: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The draft as data for a client (SPEC 14), from the same facts as the headline."""
     verdict = facts.get("verdict")
@@ -565,6 +599,7 @@ def build_view(
         "sections": _sections(written),
         "caveats": caveat_lines,
         "sources": sources,
+        "range": bar,
     }
 
 

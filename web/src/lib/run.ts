@@ -25,6 +25,8 @@ export type Run = {
   reason_code: string | null;
   missing: string[];
   draft: string | null;
+  draft_version: number | null;
+  revisions_left: number | null;
   view: View | null;
   report: string | null;
   approval_stamp: string | null;
@@ -95,3 +97,44 @@ export async function watchSteps(
     void reader?.cancel().catch(() => {});
   }
 }
+
+export type Decision = "approve" | "revise" | "reject";
+
+/** Sends a decision on the draft of this version; the notes go only with `revise`. */
+export async function decide(
+  runId: string,
+  decision: Decision,
+  draftVersion: number,
+  notes: string,
+): Promise<{ accepted: true } | { problem: Problem }> {
+  let answer: Response;
+  try {
+    answer = await fetch(`/api/runs/${runId}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        decision,
+        draft_version: draftVersion,
+        ...(decision === "revise" ? { notes } : {}),
+      }),
+    });
+  } catch {
+    return refusedDecision("API_DOWN");
+  }
+  if (answer.ok) return { accepted: true };
+  const { code, retryAfter, fields } = refused(answer, await readJson(answer));
+  if (code === "INVALID" && fields.includes("notes")) return refusedDecision("NOTES_BLANK");
+  return refusedDecision(code, retryAfter);
+}
+
+/** Replies that do not prove the decision was refused: it may have been saved first. */
+export const UNCONFIRMED = ["API_DOWN", "DB_UNAVAILABLE", "INTERNAL"];
+
+const refusedDecision = (code: string, retryAfter: string | null = null) => ({
+  problem: {
+    code,
+    message: UNCONFIRMED.includes(code)
+      ? "We couldn't confirm your decision: it may not have been recorded. Check how the report stands before trying again."
+      : refusalMessage(code, retryAfter, "Your decision was not recorded. Try again."),
+  },
+});

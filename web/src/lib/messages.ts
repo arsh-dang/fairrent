@@ -64,6 +64,12 @@ export function refusalMessage(code: string, retryAfter: string | null, fallback
       return "The service can't be reached. Check that it is running, then try again.";
     case "DB_UNAVAILABLE":
       return "The data service is unavailable. Try again shortly.";
+    case "STALE_DRAFT":
+      return "The draft changed since you read it, so nothing was decided. Here is the latest one.";
+    case "BUSY":
+      return "This check is still being worked on. Try again in a moment.";
+    case "REVISE_LIMIT":
+      return "No more changes can be requested. Approve or reject this draft.";
     default:
       return fallback;
   }

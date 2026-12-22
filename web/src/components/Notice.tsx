@@ -16,6 +16,9 @@ export const STATES: Record<string, Card> = {
   SPEND_LIMIT: QUOTA,
   API_DOWN: DOWN,
   DB_UNAVAILABLE: DOWN,
+  STALE_DRAFT: { label: "The draft changed", icon: "info" },
+  BUSY: { label: "Still working", icon: "clock" },
+  REVISE_LIMIT: { label: "No more changes", icon: "info" },
 };
 
 export function Notice({ code, message }: { code: string; message: string }) {

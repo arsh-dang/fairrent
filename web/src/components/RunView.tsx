@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Notice, STATES } from "@/components/Notice";
 import { Report } from "@/components/Report";
+import { ReviewControls } from "@/components/ReviewControls";
 import { type Card, StateCard } from "@/components/StateCard";
 import { StepList, stepWords } from "@/components/StepList";
 import { reasonMessage } from "@/lib/messages";
-import type { Run } from "@/lib/run";
+import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
 
 const ENDS: Record<string, Card> = {
@@ -45,11 +46,20 @@ const NEXT: Record<string, string> = {
 const cardFor = (run: Run): Card =>
   (run.status === "error" && LIMITS[run.reason_code ?? ""]) || (ENDS[run.status] ?? FAILED);
 
+// a press this soon after "Review the new draft" is the second tap of a double tap
+const DOUBLE_TAP_MS = 500;
+
+// the run has moved on from the draft in front of the reader: show how it is now
+const MOVED = ["EXPIRED", "NOT_AWAITING", "NOT_FOUND"];
+
 /** What the live region says about a run that has been read. */
-function announce(run: Run): string {
+function announce(run: Run, afterRevise: boolean): string {
   const said = SPOKEN[run.status];
   if (said) return said;
-  const why = run.reason_code && run.status !== "expired" ? reasonMessage(run.reason_code) : "";
+  const why =
+    run.reason_code && run.status !== "expired"
+      ? reasonMessage(run.reason_code, { afterRevise })
+      : "";
   return `${cardFor(run).label}. ${why}`.trim();
 }
 
@@ -59,7 +69,7 @@ const SPOKEN: Record<string, string> = {
   approved: "The report is approved.",
 };
 
-function Outcome({ run }: { run: Run }) {
+function Outcome({ run, afterRevise }: { run: Run; afterRevise: boolean }) {
   if (run.status === "awaiting_approval" || run.status === "approved") {
     const plain = run.status === "approved" ? run.report : run.draft;
     return (
@@ -70,18 +80,15 @@ function Outcome({ run }: { run: Run }) {
         ) : (
           <pre className="mt-lg whitespace-pre-wrap font-sans">{plain}</pre>
         )}
-        {run.status === "awaiting_approval" && (
-          <p className="mt-xl text-ink-muted">
-            This is a draft. The approval controls are not built yet.
-          </p>
-        )}
       </>
     );
   }
   const code = run.reason_code;
   return (
     <StateCard card={cardFor(run)}>
-      {code && run.status !== "expired" && <p className="mt-xxs">{reasonMessage(code)}</p>}
+      {code && run.status !== "expired" && (
+        <p className="mt-xxs">{reasonMessage(code, { afterRevise })}</p>
+      )}
       {run.missing.length > 0 && <p className="mt-base">{run.missing.map((name) => FIELD_NAMES[name] ?? name).join(", ")}</p>}
       {NEXT[run.status] && <p className="mt-xxs">{NEXT[run.status]}</p>}
       {code && run.status === "error" && <p className="mt-xxs text-caption">Code: {code}</p>}
@@ -98,14 +105,73 @@ export function RunView({
   onDone: () => void;
   pollMs?: number;
 }) {
-  const { run, step, problem, retry } = useRun(runId, pollMs);
+  const { run, step, problem, retry, reload } = useRun(runId, pollMs);
+  // held here, so a refused or stale decision does not lose what was written
+  const [notes, setNotes] = useState("");
+  const [revised, setRevised] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [refusal, setRefusal] = useState<Problem | null>(null);
+  const busy = useRef(false); // state lags a second press in the same tick
+  // The draft version the controls are for. A newer one that the reader did not ask for gets no
+  // control until they ask to review it, however it arrived: it must not be decided unread.
+  const [seen, setSeen] = useState<number | null>(null);
+  const releasedAt = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   // once, when the view opens: after that the focus is the reader's
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const working = run?.status === "running" && !problem;
+
+  const awaiting = run?.status === "awaiting_approval";
+  if (awaiting && seen === null && run.draft_version != null) setSeen(run.draft_version);
+  const held = awaiting && seen !== null && run.draft_version !== seen;
+
+  // once the run shows what happened, "it may not have been recorded" is no longer true
+  if (refusal && UNCONFIRMED.includes(refusal.code) && run && (!awaiting || held)) {
+    setRefusal(null);
+  }
+  // the controls can go without a press (a re-read): the focus must not fall off the page
+  const controls = awaiting && !held;
+  const hadControls = useRef(false);
+  useEffect(() => {
+    if (!controls && hadControls.current && document.activeElement === document.body) {
+      heading.current?.focus({ preventScroll: true });
+    }
+    hadControls.current = controls;
+  }, [controls]);
+
+  async function submit(decision: Decision) {
+    if (busy.current || run?.draft_version == null) return;
+    if (Date.now() - releasedAt.current < DOUBLE_TAP_MS) return;
+    busy.current = true;
+    setSending(true);
+    setRefusal(null);
+    const sent = await decide(runId, decision, run.draft_version, notes);
+    busy.current = false;
+    setSending(false);
+    if ("problem" in sent) {
+      const { code } = sent.problem;
+      if (UNCONFIRMED.includes(code)) {
+        // it may have gone through: look, keeping the draft and notes on screen meanwhile
+        setRefusal(sent.problem);
+        if (decision === "revise") setRevised(true);
+        return retry();
+      }
+      if (code !== "STALE_DRAFT" && !MOVED.includes(code)) return setRefusal(sent.problem);
+      if (code === "STALE_DRAFT") setRefusal(sent.problem);
+    } else if (decision === "revise") {
+      setRevised(true);
+      setNotes("");
+      setSeen(null); // the reader asked for the next draft
+    }
+    heading.current?.focus(); // the controls are about to go
+    reload();
+  }
+  const asRefused = refusal?.code === "STALE_DRAFT" ? refusal : null;
+  const newer = { code: "STALE_DRAFT", message: "This is a newer draft. Read it before you decide." };
+  const stale = asRefused ?? (held ? newer : null);
   // nothing is claimed about the run until it has been read
   const spoken = run
-    ? announce(run)
+    ? announce(run, revised)
     : problem
       ? ""
       : "Reading your check…";
@@ -118,6 +184,7 @@ export function RunView({
       <p role="status" aria-atomic="true" className="mt-md">
         {spoken}
         {working && stepWords(step) && <span className="sr-only"> Now: {stepWords(step)}.</span>}
+        {sending && <span className="sr-only"> Sending your decision…</span>}
       </p>
       {working && <StepList step={step} />}
       {!run && !problem && (
@@ -136,7 +203,35 @@ export function RunView({
           Try again
         </button>
       )}
-      {run && run.status !== "running" && <Outcome run={run} />}
+      {stale && <Notice code={stale.code} message={stale.message} />}
+      {run && run.status !== "running" && <Outcome run={run} afterRevise={revised} />}
+      {held && (
+        <button
+          type="button"
+          onClick={() => {
+            heading.current?.focus(); // this button is about to go
+            releasedAt.current = Date.now();
+            setSeen(run.draft_version);
+            setRefusal(null);
+          }}
+          className="mt-xl h-control rounded-button border border-ink bg-canvas px-lg text-label text-ink hover:bg-surface-soft"
+        >
+          Review the new draft
+        </button>
+      )}
+      {awaiting && !held && (
+        <ReviewControls
+          revisionsLeft={run.revisions_left ?? 0}
+          sending={sending}
+          refusal={stale ? null : refusal}
+          notes={notes}
+          onNotes={(text) => {
+            setNotes(text);
+            if (refusal?.code === "NOTES_BLANK") setRefusal(null);
+          }}
+          onDecide={submit}
+        />
+      )}
       <button
         type="button"
         onClick={onDone}

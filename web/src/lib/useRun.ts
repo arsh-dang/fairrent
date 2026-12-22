@@ -43,5 +43,11 @@ export function useRun(runId: string, pollMs: number) {
     setProblem(null);
     setAttempt((count) => count + 1);
   };
-  return { run, step, problem, retry };
+  /** Read the run afresh, showing nothing of what was read before. */
+  const reload = () => {
+    setRun(null);
+    setStep(null);
+    retry();
+  };
+  return { run, step, problem, retry, reload };
 }

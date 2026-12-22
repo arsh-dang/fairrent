@@ -2,6 +2,10 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Design pass 2 (landing, footer, About)
+- A line under the search bar replaces the demo banner (ADR-0017 amendment 3); step cards with connectors, a dark trust band, a three-column footer, and on About an SVG flow diagram with a list for screen readers and ADR cards in one column.
+- Decision: user's specification. Overridden: n/a. Consequence stated: only the change-request box now says text goes to a free-tier model.
+
 ## 2026-12-23: Visual review fixes and suburb names
 - Hero spaced by padding, larger sample card with the figures on its range bar, links styled by role, About with decision cards, results counted by `scripts/results.py`, tech stack and authorship. Nearby cheaper areas now read "2291 (includes X, Y and others)" (ADR-0014 amendment 1).
 - Decision: user's review and the advisor's option for suburb names. Overridden: n/a.

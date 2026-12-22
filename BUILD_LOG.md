@@ -2,6 +2,11 @@
 
 Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommendation, user choice, overridden yes/no.
 
+## 2026-12-23: Progress page from the user's mockup
+- Events carry code-built facts (ADR-0017 amendment 4, AC-121); five steps with a filling line and a stage. Search form on one row from 1280px.
+- Decision: option A, user's choice, with their wording. Overridden: status-and-step-only events. Figures show mostly while the draft is written, since the check is instant.
+- Caught in review: the first version read `step` as the current node, so the range never appeared with the real backend and injected test events hid it.
+
 ## 2026-12-23: Landing page from the user's mockup
 - Tinted hero panel, proof strip, step cards, "What you get" with a made-up preview, dark call to action that focuses the form, sticky top bar, new footer on every page. Design note and ADR-0018 amendment 3 for the new tokens and tint.
 - Decision: user's mockup. Overridden: pass 3's one white canvas and footer; icon-only button below 1128px. Kept from our system: contrast colours, real form (two by two, not one pill: fields do not fit), real range bar.

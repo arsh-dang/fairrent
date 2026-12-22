@@ -84,10 +84,7 @@ def test_caveats_are_plain_english_without_internal_names() -> None:
     assert "Covers leases lodged in the 6 months to Nov 2026." in lines
     assert not any("Not enough recent leases" in line for line in lines)  # said once, in Verdict
     assert "Based on 16 leases from Aug 2025 to Nov 2026." in lines
-    assert (
-        "Nearby areas are not compared because this figure uses a wider time window than theirs."
-        in lines
-    )
+    assert not any("Nearby areas" in line for line in lines)  # said once, in its own section
     for word in JARGON:
         assert word not in text, word
 
@@ -117,11 +114,8 @@ def test_the_facts_line_is_one_compact_sentence() -> None:
 
 def test_the_writer_is_told_code_wrote_the_headline_and_not_to_judge_the_rent() -> None:
     text = prompts.DRAFT
-    assert "ALREADY written" in text and "ONLY these sections" in text
-    assert "do NOT write the verdict sentence" in text.replace(
-        "Do NOT write a Verdict section and ", ""
-    )
-    assert "may repeat a figure" in text and "character for character" in text
+    assert "ALREADY written" in text and "ONLY this section" in text
+    assert "Do NOT restate the facts" in text and "Do NOT judge the rent" in text
 
 
 def test_a_plain_reason_passes_the_draft_check() -> None:

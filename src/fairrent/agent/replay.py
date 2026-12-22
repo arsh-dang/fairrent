@@ -40,7 +40,7 @@ class ReplayBackend:
         self._provider, self._model = provider, model
         self._responses: dict[str, str] = {}
         if path.exists():
-            for number, line in enumerate(path.read_text().splitlines(), start=1):
+            for number, line in enumerate(path.read_text().split("\n"), start=1):
                 if not line.strip():
                     continue
                 try:
@@ -82,6 +82,15 @@ class RecordingBackend:
             "response": self._redactor.scrub(response),
         }
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._path.open("a") as handle:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        self._store(row)
         return response
+
+    def _store(self, row: dict[str, str]) -> None:
+        """One row per prompt: recording it again replaces the old answer."""
+        old = self._path.read_text().split("\n") if self._path.exists() else []
+        mark = f'"key": "{row["key"]}"'
+        kept = [line for line in old if line.strip() and mark not in line]
+        kept.append(json.dumps(row, ensure_ascii=False))
+        partial = self._path.with_name(self._path.name + ".partial")
+        partial.write_text("".join(f"{line}\n" for line in kept))
+        partial.replace(self._path)

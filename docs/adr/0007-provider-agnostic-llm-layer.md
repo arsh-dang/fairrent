@@ -88,3 +88,7 @@ Consequence: the draft prompt changed, so every recorded draft is stale and must
 
 ## Amendment 6 (2026-12-22, DECISION K37)
 A structured `request` from the API makes no parse call ([ADR-0021](0021-structured-request-input.md)): code takes the typed values, and only drafting reaches the model. The K12 rule for deciding a rent check applies to free text only.
+
+## Amended by ADR-0023
+
+The model now writes only negotiation points, and is not called for a draft without them. ([ADR-0023](0023-unusually-low-verdict-and-code-written-explanation.md))

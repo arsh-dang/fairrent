@@ -264,6 +264,15 @@ def test_revise_redrafts_in_the_background_and_old_versions_are_stale(web: Harne
     assert web.decide(run_id, "reject", 3).json()["status"] == "rejected_by_human"
 
 
+def test_a_draft_without_points_offers_no_revision(store: PostgresStore) -> None:  # noqa: F811
+    web = Harness(store, cmp=comparison(band="within"))
+    run_id = web.paused()
+    found = web.get(run_id)
+    assert found["revisions_left"] == 0
+    assert code(web.decide(run_id, "revise", 1, notes="shorter")) == (409, "REVISE_LIMIT")
+    assert web.decide(run_id, "approve", 1).json()["status"] == "approved"
+
+
 def test_an_expired_approval_is_refused(web: Harness) -> None:
     from datetime import UTC, datetime, timedelta
 

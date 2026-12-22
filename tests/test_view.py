@@ -11,7 +11,7 @@ FACTS: dict[str, Any] = {
     "asking": "$520",
     "basis": "record",
     "basis_label": "individual bond lodgements",
-    "records_in_window": 179,
+    "recent_leases": 179,
     "median": "$520",
     "asking_vs_median": None,
     "verdict": None,
@@ -51,7 +51,7 @@ def test_text_before_the_first_heading_is_under_one_heading_in_draft_and_view() 
 def test_counts_are_the_strings_the_draft_prints() -> None:
     made = view("x")
     draft = rules.assemble_draft(FACTS, "x")
-    assert (made["records"], made["percentile"]) == ("179", "50")
-    assert "- Matching records: 179" in draft and "- Percentile: 50" in draft
+    assert (made["records"], made["percentile"]) == ("179", "50th")
+    assert "- Recent leases: 179" in draft and "- Percentile: 50th" in draft
     assert made["verdict"] is None and made["verdict_text"] in draft
     assert made["nearby_cheaper"] == FACTS["nearby_cheaper"]

@@ -18,6 +18,27 @@ const run = (over: object = {}) => ({
   approval_stamp: null,
   ...over,
 });
+const VIEW = {
+  subject: "2-bedroom unit, postcode 2300",
+  asking: "$520",
+  basis: "record",
+  basis_label: "individual bond lodgements",
+  records: "42",
+  median: "$500",
+  gap: "$20 (4.0%) above the median",
+  verdict: "above",
+  verdict_text: "The asking rent is above the middle half of recent records.",
+  percentile: "82",
+  fair_range: "$460 to $510",
+  nearby_cheaper: [
+    { area: "2304", median: "$450", cheaper_by: "$50" },
+    { area: "2291", median: "$470", cheaper_by: "$30" },
+  ],
+  nearby_compared: true,
+  sections: [{ title: "What this means", lines: ["<img src=x> stays text."] }],
+  caveats: ["Bond data lags the market."],
+  sources: ["Source one, exactly.", "Source two, exactly."],
+};
 const answer = (status: number, body: object, headers = {}) => () =>
   Response.json(body, { status, headers });
 const refused = (status: number, code: string, headers = {}) =>
@@ -120,6 +141,14 @@ it("offers no more changes once none are left", async () => {
   await ready();
   expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull();
   expect(screen.getByText("No more changes can be requested.")).toBeTruthy();
+});
+
+it("says there is nothing to redraft when the draft has no points", async () => {
+  const view = { ...VIEW, sections: [{ title: "What this means", lines: ["It is in line."] }] };
+  reads = [answer(200, run({ revisions_left: 0, view }))];
+  show();
+  expect(await screen.findByText("This report has nothing to redraft.")).toBeTruthy();
+  expect(screen.queryByText("No more changes can be requested.")).toBeNull();
 });
 
 it("shows the latest draft and why, after a stale one", async () => {

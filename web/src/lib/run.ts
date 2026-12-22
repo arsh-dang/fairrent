@@ -9,7 +9,7 @@ export type View = {
   records: string | null;
   median: string | null;
   gap: string | null;
-  verdict: "below" | "within" | "above" | null;
+  verdict: "below" | "within" | "above" | "unusually_low" | null;
   verdict_text: string;
   percentile: string | null;
   fair_range: string | null;

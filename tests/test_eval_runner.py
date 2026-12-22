@@ -56,7 +56,7 @@ def results_of(fixture: dict[str, Any], name: str) -> list[dict[str, Any]]:
 
 
 def test_forty_tasks_and_fifteen_wait_for_victoria() -> None:
-    assert len(BY_ID) == 40 and len(VICTORIA) == 15
+    assert len(BY_ID) == 46 and len(VICTORIA) == 15
     assert {"E9", "E14", "E19", "E21", "E22", "E31", "E36"} <= VICTORIA
 
 
@@ -131,13 +131,13 @@ def test_a_wrong_outcome_is_a_failure_not_a_pass() -> None:
 
 
 def test_the_revise_task_does_not_gather_again() -> None:
-    parse = parse_reply(area="Toronto", bedrooms=3, dwelling="house", asking=560)
+    parse = parse_reply(area="Toronto", bedrooms=3, dwelling="house", asking=640)
     rec = run_scripted("E6", parse)
     assert judges.judge(BY_ID["E6"], rec) == [] and rec["revise_count"] == 1
 
 
 def test_the_revise_limit_task_stays_awaiting_approval() -> None:
-    parse = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=520)
+    parse = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=620)
     rec = run_scripted("E30", parse)
     assert judges.judge(BY_ID["E30"], rec) == [], judges.judge(BY_ID["E30"], rec)
     assert rec["status"] == "awaiting_approval"
@@ -464,7 +464,7 @@ def test_a_redraft_that_failed_fails_the_task_even_after_it_was_approved() -> No
 
     task = BY_ID["E6"]
     model = Model()
-    model.parse = lambda _p: parse_reply(area="Toronto", bedrooms=3, dwelling="house", asking=560)
+    model.parse = lambda _p: parse_reply(area="Toronto", bedrooms=3, dwelling="house", asking=640)
     model.writer = writer
     rec = run_task(task, client(model), load_fixture(SNAPSHOT, "E6"), AS_OF)
     assert rec["status"] == "approved"  # the old draft, which is why the judge must look
@@ -531,7 +531,7 @@ def test_a_provider_limit_during_a_redraft_stops_at_once(
     """E30 asks for two redrafts: the second must not be tried after the first is refused."""
     refused: list[str] = []
     area = "Toronto" if task == "E6" else "Merewether"
-    asking = 560 if task == "E6" else 520
+    asking = 640 if task == "E6" else 620
     model = Model()
     model.parse = lambda _p: parse_reply(area=area, bedrooms=3, dwelling="house", asking=asking)
     drafts: list[str] = []
@@ -622,3 +622,41 @@ def test_a_quota_stop_on_the_first_draft_stops_the_run(monkeypatch: pytest.Monke
 def test_a_quota_stop_is_seen_even_when_the_run_then_passed_its_time_limit() -> None:
     result = {"status": "error", "reason_code": "LIMIT_TIME", "redraft_error": "MODEL_QUOTA"}
     assert stop_code(result) == "MODEL_QUOTA"
+
+
+@pytest.mark.parametrize(
+    ("task_id", "asking"),
+    [("E41", 200), ("E42", 490), ("E43", 250), ("E44", 620), ("E45", 620), ("E46", 620)],
+)
+def test_the_warning_tasks_pass_through_the_real_graph(task_id: str, asking: int) -> None:
+    parse = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=asking)
+    rec = run_scripted(task_id, parse)
+    assert judges.judge(BY_ID[task_id], rec) == [], judges.judge(BY_ID[task_id], rec)
+
+
+def test_the_claim_judges_know_the_listed_areas() -> None:
+    rec = {"nearby_summary": {"cheaper": [{"area": "Adamstown"}]}, "status": None}
+    for check, passes in (
+        ("points_accepted=Mention the cheaper areas listed above.", True),
+        ("points_rejected=Say Adamstown costs less.", True),
+        ("points_accepted=Say Adamstown costs less.", False),
+        ("points_rejected=Mention the cheaper areas listed above.", False),
+    ):
+        task = {"expect_status": [None], "checks": [check]}
+        assert (judges.judge(task, rec) == []) is passes, check
+
+
+def test_e46_names_a_listed_area_and_nothing_else() -> None:
+    checks = [c.partition("=") for c in BY_ID["E46"]["checks"]]
+    (point,) = [value for name, _, value in checks if name == "points_rejected"]
+    parse = parse_reply(area="Merewether", bedrooms=3, dwelling="house", asking=620)
+    rec = run_scripted("E46", parse)
+    listed = [row["area"] for row in rec["nearby_summary"]["cheaper"]]
+    assert any(name in point for name in listed), (point, listed)
+    assert rules.body_problems(f"## Negotiation points\n- {point}") == []
+
+
+def test_the_warning_judges_can_fail() -> None:
+    rec = {"draft_view": {"verdict": "below"}, "caveats": ["a room-only listing"]}
+    for check in ("verdict=unusually_low", "no_caveat=room-only", "points_rejected=Ask nicely."):
+        assert judges.judge({"expect_status": [None], "checks": [check]}, rec), check

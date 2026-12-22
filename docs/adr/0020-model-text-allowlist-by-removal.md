@@ -18,3 +18,8 @@ We will remove `< > [ ]` from all model text before any other sanitising. Allowl
 - Good: what the approver reads is what is published.
 - Bad: model text that used these characters reads slightly oddly.
 - Reversible: yes; no stored data depends on it.
+
+## Amendment 1 (2026-12-22, user)
+
+Invisible and format characters are removed from model text before any check, as `< > [ ] @` are: Unicode category Cf, plus the joiners, fillers, variation selectors and tags that are also invisible. Entities are decoded first. Reason: `che<U+034F>aper` read as "cheaper" to the reader and passed the draft checks. The draft check also ignores emphasis marks, so `near**by**` is read as "nearby". Visible look-alike letters are handled by the draft check's non-ASCII rule, not here.
+

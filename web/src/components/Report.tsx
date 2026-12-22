@@ -6,6 +6,11 @@ const BADGES = {
   below: { label: "Below typical", path: "M8 3v10M4 9l4 4 4-4", surface: "bg-below-surface text-below-ink" },
   within: { label: "About typical", path: "M3 6h10M3 10h10", surface: "bg-surface-soft text-ink" },
   above: { label: "Above typical", path: "M8 13V3M4 7l4-4 4 4", surface: "bg-above-surface text-above-ink" },
+  unusually_low: {
+    label: "Unusually low",
+    path: "M8 2l6.5 11.5h-13L8 2zM8 6.5v3M8 11.5v.5",
+    surface: "bg-above-surface text-above-ink",
+  },
   none: {
     label: "No verdict",
     path: "M5.5 6a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M8 12v1.5",
@@ -32,9 +37,9 @@ export function Report({ view }: { view: View }) {
   const figures = [
     ["Asking rent", view.asking],
     ["Median", view.median],
-    ["Matching records", view.records],
+    ["Recent leases", view.records],
     ["Percentile", view.percentile],
-    ["Fair range", view.fair_range],
+    ["Typical range", view.fair_range],
   ].filter((figure): figure is [string, string] => Boolean(figure[1]));
   return (
     <article className="mt-lg rounded-card bg-canvas p-lg tabular-nums shadow-raised">
@@ -48,7 +53,6 @@ export function Report({ view }: { view: View }) {
         {badge.label}
       </p>
       <p className="mt-md">{view.verdict_text}</p>
-      {view.gap && <p className="mt-base text-title">{view.gap}</p>}
       <dl className="mt-xl grid gap-md md:grid-cols-3">
         {figures.map(([name, value]) => (
           <div key={name}>
@@ -75,7 +79,7 @@ export function Report({ view }: { view: View }) {
           </ul>
         ) : (
           <p className="mt-base">
-            {view.nearby_compared ? "None found." : "Not compared: the figures cover different periods."}
+            {view.nearby_compared ? "None found." : "We couldn't compare nearby areas fairly this time."}
           </p>
         )}
       </section>

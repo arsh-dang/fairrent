@@ -98,7 +98,7 @@ it("shows the steps in a polite live region while the run works, then the draft"
 it("draws the view as text, in the order given, with every source line", async () => {
   const { container } = show();
   await screen.findByText(view.subject);
-  for (const text of ["$520", view.gap, view.verdict_text, "$500", "42", "82", view.fair_range]) {
+  for (const text of ["$520", view.verdict_text, "$500", "42", "82", view.fair_range]) {
     expect(screen.getByText(text, { exact: false })).toBeTruthy();
   }
   expect(screen.getByText(view.basis_label, { exact: false })).toBeTruthy();
@@ -238,7 +238,7 @@ it("shows when to retry a refused read", async () => {
 
 it.each([
   [true, "None found."],
-  [false, "Not compared: the figures cover different periods."],
+  [false, "We couldn't compare nearby areas fairly this time."],
 ])("says why there is no cheaper area (compared %s)", async (nearby_compared, words) => {
   reads = [
     () => Response.json(run({ view: { ...view, nearby_cheaper: [], nearby_compared } })),
@@ -384,4 +384,22 @@ it("leaves no abort listener behind between polls", async () => {
   const aborts = (spy: typeof added) => spy.mock.calls.filter(([type]) => type === "abort").length;
   expect(aborts(added) - aborts(removed)).toBeLessThanOrEqual(1);
   vi.restoreAllMocks();
+});
+
+it("shows an unusually low rent as a warning, never as good news", async () => {
+  reads = [() => Response.json(run({ view: { ...view, verdict: "unusually_low" } }))];
+  show();
+  const badge = await screen.findByText("Unusually low");
+  expect(badge.className).toContain("bg-above-surface");
+  expect(screen.queryByText("Below typical")).toBeNull();
+});
+
+it("says the gap once and labels the figures in plain words", async () => {
+  reads = [() => Response.json(run({ view }))];
+  show();
+  await screen.findByText(view.verdict_text);
+  expect(screen.queryByText(view.gap)).toBeNull();
+  for (const label of ["Recent leases", "Typical range"]) {
+    expect(screen.getByText(label)).toBeTruthy();
+  }
 });

@@ -445,14 +445,25 @@ def build_graph(
 
     def write_draft(state: AgentState) -> dict[str, Any]:
         facts = rules.build_facts(dict(state))
-        problems = list(state.get("draft_problems") or [])
-        prompt = prompts.draft_prompt(facts, notes=state.get("revise_notes"), problems=problems)
-        reply, update = call_llm(state, prompt)
-        if reply is None:
-            return update
-        written = rules.model_text(reply)
-        body = rules.assemble_draft(facts, written)
-        found = rules.body_problems(written) + rules.draft_problems(body, facts)
+        # the model writes only negotiation points, so with none to write it is not asked
+        revisable = bool(facts["negotiation_allowed"])
+        written = ""
+        update: dict[str, Any] = {}
+        if revisable:
+            problems = list(state.get("draft_problems") or [])
+            prompt = prompts.draft_prompt(facts, notes=state.get("revise_notes"), problems=problems)
+            reply, update = call_llm(state, prompt)
+            if reply is None:
+                return update
+            written = rules.model_text(reply)
+        matched = (state.get("comparison") or {}).get("matched") or {}
+        explained = rules.explanation(facts, pooled=bool(matched.get("pooled")))
+        text = f"{explained}\n\n{written}".strip()
+        body = rules.assemble_draft(facts, text)
+        listed = [str(row["area"]) for row in facts["nearby_cheaper"]]
+        found = rules.body_problems(written, listed, required=revisable) + rules.draft_problems(
+            body, facts
+        )
         if found:
             checks = int(state.get("draft_checks", 0)) + 1
             if checks > MAX_DRAFT_CHECKS:
@@ -484,7 +495,8 @@ def build_graph(
         return {
             **update,
             "draft": full,
-            "draft_view": rules.build_view(facts, written, caveats, sources),
+            "draft_view": rules.build_view(facts, text, caveats, sources),
+            "revisable": revisable,
             "draft_version": int(state.get("draft_version", 0)) + 1,
             "caveats": caveats,
             "draft_problems": [],
@@ -518,7 +530,8 @@ def build_graph(
             }
         if decision == "revise":
             notes = clean_label(str(answer.get("notes") or ""), NOTES_MAX)
-            if int(state.get("revise_count", 0)) >= MAX_REVISES:
+            spent = int(state.get("revise_count", 0)) >= MAX_REVISES
+            if spent or not state.get("revisable", True):
                 return {"approval_error": "REVISE_LIMIT"}
             if not notes:
                 return {"approval_error": "INVALID_DECISION"}

@@ -178,7 +178,7 @@ async function fill(page: Page) {
   await page.getByLabel("Area").fill("2300");
   await page.getByLabel("Bedrooms").selectOption("2");
   await page.getByLabel("Type").selectOption("unit");
-  await page.getByLabel("Weekly rent").fill("560");
+  await page.getByLabel("Weekly rent").fill("600");
 }
 
 const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
@@ -272,7 +272,7 @@ test("a change request brings a new draft, by keyboard", async ({ page }) => {
   await page.keyboard.type(NOTES);
   await page.getByRole("button", { name: "Send changes" }).press("Enter");
   await ready(page);
-  await expect(page.getByText("The figures come from the records")).toBeVisible();
+  await expect(page.getByText("move on the rent")).toBeVisible();
   await expect(page.getByText("what it includes")).toHaveCount(0);
   await press(page, "Approve");
   await says(page, "The report is approved.");
@@ -314,7 +314,7 @@ test("a draft changed in another tab cannot be approved unread", async ({ page, 
   await expect(card).toBeInViewport({ ratio: 1 }); // a 390px screen: it must not be out of sight
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await press(page, "Review the new draft");
-  await expect(page.getByText("The figures come from the records")).toBeVisible();
+  await expect(page.getByText("move on the rent")).toBeVisible();
   await expect(page.getByText("what it includes")).toHaveCount(0);
   await page.waitForTimeout(600); // a press sooner than this is taken for a double tap
   await press(page, "Approve");

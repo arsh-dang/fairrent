@@ -31,7 +31,7 @@ Checked against the data: 179 leases, median $740, asking $520, 6 months to Nov 
 
 1. You give a suburb or postcode, bedrooms, dwelling type and asking weekly rent, in the web form, the HTTP API or the terminal.
 2. A LangGraph agent reads rent records through its own MCP server, which can only read. Too few records widens the search step by step.
-3. Code and SQL compute every median, range and percentile. The model only reads a typed request and writes the explanation, and the draft is checked against the figures.
+3. Code and SQL compute every median, range and percentile. Code also writes the explanation of the verdict. The model only reads a typed request and writes negotiation points, and the draft is checked against the figures.
 4. A human approves, asks for changes or rejects. Only an approved draft becomes a report.
 
 A percentile and a fair range are shown only with at least 20 matching records. With 8 to 19 there is a draft without them, and with fewer than 8 there is no report.
@@ -144,6 +144,7 @@ The software is MIT licensed (see `LICENSE`); the data keeps its own licence. Re
 <!-- run-agent-evals updates this table -->
 | Date | Provider | Model | Tier | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost | Run |
 |------|----------|-------|------|-----|-----------|---------|---------------|---------|--------|------|
+| 2026-12-22 | gemini | gemini-3.5-flash-lite | free | 31/31 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.4 | 0.0s | not reported | $0 (free tier) | complete |
 | 2026-12-22 | gemini | gemini-3.5-flash-lite | free | 25/25 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.8 | 0.0s | not reported | $0 (free tier) | complete |
 
 ## Roadmap

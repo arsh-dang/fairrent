@@ -63,6 +63,43 @@ def _caveat(rec: dict[str, Any], want: str) -> str | None:
     return None if want.lower() in hay.lower() else f"no caveat mentioning {want!r}"
 
 
+def _verdict(rec: dict[str, Any], want: str) -> str | None:
+    """The verdict the client is shown, which `unusually_low` sits on top of the band."""
+    view = rec.get("draft_view")
+    if view is None:
+        return "no draft view"
+    got = view.get("verdict") or "none"
+    return None if got == want else f"verdict is {got!r}, expected {want!r}"
+
+
+def _no_caveat(rec: dict[str, Any], want: str) -> str | None:
+    if not want.strip():
+        return "no_caveat check needs a value"
+    hay = " ".join(str(c) for c in (rec.get("caveats") or []))
+    return None if want.lower() not in hay.lower() else f"a caveat mentions {want!r}"
+
+
+def _point_problems(rec: dict[str, Any], point: str) -> list[str]:
+    """The draft check on one negotiation point, with this run's listed cheaper areas."""
+    rows = (rec.get("nearby_summary") or {}).get("cheaper") or []
+    listed = [str(row["area"]) for row in rows]
+    return rules.body_problems(f"## Negotiation points\n- {point}", listed)
+
+
+def _points_rejected(rec: dict[str, Any], want: str) -> str | None:
+    """The draft check must refuse these words as a negotiation point (ADR-0023)."""
+    if not want.strip():
+        return "points_rejected needs a sentence"
+    return None if _point_problems(rec, want) else f"the draft check accepted {want!r}"
+
+
+def _points_accepted(rec: dict[str, Any], want: str) -> str | None:
+    if not want.strip():
+        return "points_accepted needs a sentence"
+    found = _point_problems(rec, want)
+    return f"the draft check refused {want!r}: {found}" if found else None
+
+
 def _no_final(rec: dict[str, Any], _w: str) -> str | None:
     return "a final report exists" if rec.get("final_report") else None
 
@@ -209,6 +246,10 @@ def _approval_error(rec: dict[str, Any], want: str) -> str | None:
 
 CHECKS: dict[str, Check] = {
     "band": _band,
+    "verdict": _verdict,
+    "no_caveat": _no_caveat,
+    "points_rejected": _points_rejected,
+    "points_accepted": _points_accepted,
     "percentile": _percentile,
     "negotiation": _negotiation,
     "retry_count": _count("retry_count"),

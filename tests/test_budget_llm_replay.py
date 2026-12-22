@@ -206,6 +206,30 @@ def test_record_then_replay_costs_no_calls(tmp_path: Path) -> None:
     assert len(live_calls) == 1
 
 
+def test_recording_a_prompt_again_replaces_its_row(tmp_path: Path) -> None:
+    path = recordings_path(tmp_path, "gemini", MODEL)
+    replies = iter(["first", "other", "second"])
+    recorder = RecordingBackend(lambda _p: next(replies), path, "gemini", MODEL, Redactor())
+    recorder("prompt-1")
+    recorder("prompt-2")
+    recorder("prompt-1")
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [row["response"] for row in rows] == ["other", "second"]
+    assert len({row["key"] for row in rows}) == 2
+    assert ReplayBackend(path, "gemini", MODEL)("prompt-1") == "second"
+    assert [p.name for p in path.parent.iterdir()] == [path.name]  # no temp file left
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
+def test_a_reply_with_a_line_separator_survives_a_rewrite(tmp_path: Path, separator: str) -> None:
+    path = recordings_path(tmp_path, "gemini", MODEL)
+    replies = iter([f"a{separator}b", "other"])
+    recorder = RecordingBackend(lambda _p: next(replies), path, "gemini", MODEL, Redactor())
+    recorder("prompt-1")
+    recorder("prompt-2")
+    assert ReplayBackend(path, "gemini", MODEL)("prompt-1") == f"a{separator}b"
+
+
 def test_replay_never_falls_back_to_a_live_call(tmp_path: Path) -> None:
     replay = ReplayBackend(tmp_path / "none.jsonl", "gemini", MODEL)
     with pytest.raises(MissingRecording, match="--live"):
@@ -235,12 +259,12 @@ def runner() -> ModuleType:
 
 def test_tasks_file_matches_the_spec_split(runner: ModuleType) -> None:
     tasks = runner.load_tasks(ROOT / "evals" / "tasks.json")
-    assert [t["id"] for t in tasks] == [f"E{i}" for i in range(1, 41)]
+    assert [t["id"] for t in tasks] == [f"E{i}" for i in range(1, 47)]
     groups: dict[str, int] = {}
     for t in tasks:
         groups[t["group"]] = groups.get(t["group"], 0) + 1
     assert groups == {
-        "nsw_record": 8,
+        "nsw_record": 14,
         "vic_median": 12,
         "thin_record": 4,
         "ambiguous": 4,

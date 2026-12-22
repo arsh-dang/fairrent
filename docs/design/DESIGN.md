@@ -166,6 +166,13 @@ components:
     rounded: "{rounded.pill}"
     icon: arrow-up
     label: "Above typical"
+  verdict-badge-unusually-low:
+    backgroundColor: "{colors.above-surface}"
+    textColor: "{colors.above-ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    icon: warning
+    label: "Unusually low"
   verdict-badge-none:
     backgroundColor: "{colors.surface-soft}"
     textColor: "{colors.ink}"
@@ -372,7 +379,7 @@ FairRent answers one question, "is this rent fair?", and a person approves the a
 - A link on the selected tint uses the active blue, because the primary is under 4.5:1 there.
 
 ### Meaning
-- **Verdicts** are never blue: below typical is green, about typical is neutral ink, above typical is amber. Each badge always has its icon and its words, so it reads without colour.
+- **Verdicts** are never blue: below typical is green, about typical is neutral ink, above typical is amber, unusually low is amber with a warning icon (never green). Each badge always has its icon and its words, so it reads without colour.
 - **Red** is for errors and invalid input only.
 
 ## Typography
@@ -410,7 +417,7 @@ One shadow, `raised`, for the search pill, the report card and the approval bar 
 - **Demo banner:** top of every screen, always visible, not dismissible.
 - **Rent-check pill:** four labelled segments (Area, Bedrooms, Type, Weekly rent) and a round blue search button with an accessible name. An invalid field shows red text below the pill, linked to its input, and takes focus on submit.
 - **Step stream:** the run's steps in plain words with done, current and waiting marks; a polite live region.
-- **Report card:** the headline written by code (verdict, median and gap, percentile, fair range, record count), then the sections listed under Layout, ending with negotiation points when the report has them.
+- **Report card:** the headline written by code (verdict, median and gap, percentile, typical range, recent leases), then the sections listed under Layout, ending with negotiation points when the report has them.
 - **Verdict badge:** icon and words. "No verdict" appears only when the data cannot support one (thin record data, or a median area with fewer than two adjacent suburbs or no matching bedrooms or type); median areas otherwise get a verdict against the indicative range. It never guesses.
 - **Comparables summary:** the figures with muted labels, always saying whether they come from individual records or published medians.
 - **Nearby list:** one row per cheaper area, cheapest first, with its median.

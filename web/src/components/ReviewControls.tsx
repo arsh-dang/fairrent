@@ -17,6 +17,8 @@ const QUIET = `${BUTTON} bg-canvas text-ink-muted hover:bg-surface-soft hover:te
 
 type Props = {
   revisionsLeft: number;
+  /** false when the draft has nothing the model wrote */
+  hasPoints: boolean;
   sending: boolean;
   refusal: Problem | null;
   notes: string;
@@ -25,7 +27,7 @@ type Props = {
 };
 
 export function ReviewControls(props: Props) {
-  const { revisionsLeft, sending, refusal, notes, onNotes, onDecide } = props;
+  const { revisionsLeft, hasPoints, sending, refusal, notes, onNotes, onDecide } = props;
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -167,7 +169,9 @@ export function ReviewControls(props: Props) {
           </div>
         )}
         {revisionsLeft === 0 && (
-          <p className="mt-base text-caption text-ink-muted">No more changes can be requested.</p>
+          <p className="mt-base text-caption text-ink-muted">
+            {hasPoints ? "No more changes can be requested." : "This report has nothing to redraft."}
+          </p>
         )}
         {/* seen here; read out through the run view's live region */}
         {sending && (

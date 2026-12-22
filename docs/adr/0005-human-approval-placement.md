@@ -31,3 +31,7 @@ A run that expires undecided ends with its own final status, `expired`. It was `
 ## Amended by ADR-0022
 
 A redraft that fails for a listed reason, a replay gap included, no longer ends the run: it returns to approval with the reviewed draft ([ADR-0022](0022-keep-reviewed-draft-when-redraft-fails.md)).
+
+## Amended by ADR-0023
+
+A draft with no negotiation points cannot be revised: approve or reject only. ([ADR-0023](0023-unusually-low-verdict-and-code-written-explanation.md))

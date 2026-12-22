@@ -8,7 +8,7 @@ import html
 import json
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -31,6 +31,14 @@ STALE_AFTER_DAYS = 90  # provisional: a caveat, not a verdict input
 RETRYABLE = {"DB_UNAVAILABLE", "TIMEOUT"}
 FINAL_ERRORS = {"AMBIGUOUS_AREA": "needs_clarification", "OUT_OF_COVERAGE": "rejected_request"}
 GENERAL_INFORMATION = "General information, not advice."
+# ADR-0023: safety-warning thresholds, not a verdict rule or a range of their own
+UNUSUAL_PERCENTILE = 5  # record data: the percentile as shown is under this
+UNUSUAL_RANGE_SHARE = (3, 5)  # median data: under 60% of the indicative range's low end
+THIN_MEDIAN_SHARE = (1, 2)  # no verdict: under half the median, the caveat only
+SCAM_CAVEAT = (
+    "Rents this far below typical can mean a room-only listing, a data error, or a scam. "
+    "Inspect in person and never pay before signing a lease."
+)
 
 # ---- scope guard (DECISION K12, ADR-0007 Amendment 3, SPEC AC-69) --------------------------
 
@@ -184,6 +192,20 @@ def signed_percent(value: float) -> str:
     return f"{abs(value):.1f}%"
 
 
+def ordinal(number: int) -> str:
+    """`2nd`, `11th`, `21st`."""
+    teen = 10 <= number % 100 <= 20
+    return f"{number}{'th' if teen else {1: 'st', 2: 'nd', 3: 'rd'}.get(number % 10, 'th')}"
+
+
+def _month(raw: Any) -> str:
+    """`Nov 2026` from an ISO date; the raw value if it is not one."""
+    try:
+        return f"{date.fromisoformat(str(raw)):%b %Y}"
+    except ValueError:
+        return str(raw)
+
+
 def _stale(as_of: date, data_as_of: str | None) -> bool:
     if not data_as_of:
         return False
@@ -191,12 +213,7 @@ def _stale(as_of: date, data_as_of: str | None) -> bool:
 
 
 def _month_label(cmp: dict[str, Any]) -> str:
-    """`Nov 2026` from the ISO `data_as_of`; the raw value if it is not a date."""
-    raw = cmp.get("data_as_of")
-    try:
-        return f"{date.fromisoformat(str(raw)):%b %Y}"
-    except ValueError:
-        return str(raw)
+    return _month(cmp.get("data_as_of"))
 
 
 def not_enough_leases(n: int) -> str:
@@ -243,10 +260,32 @@ def facts_line(state: dict[str, Any]) -> str:
     return "Checked against the data: " + ", ".join(parts) + "." if parts else ""
 
 
+def unusually_low(cmp: dict[str, Any], asking: int) -> bool:
+    """Only ever on top of a `below` verdict (ADR-0023)."""
+    if cmp.get("band") != "below":
+        return False
+    if cmp.get("band_basis") == "adjacent_range":
+        low = (cmp.get("indicative_range") or {}).get("low")
+        part, whole = UNUSUAL_RANGE_SHARE
+        return low is not None and asking * whole < low * part
+    percentile = cmp.get("percentile")
+    return percentile is not None and int(percentile) < UNUSUAL_PERCENTILE
+
+
+def _far_below_a_median(cmp: dict[str, Any], asking: int) -> bool:
+    """No verdict is possible, but the rent is still far under the only figure there is."""
+    median = cmp.get("median_weekly_aud")
+    part, whole = THIN_MEDIAN_SHARE
+    return cmp.get("band") is None and median is not None and asking * whole < median * part
+
+
 def caveats(state: dict[str, Any]) -> list[str]:
     """Caveats come from the data by rule, never from the writer (SPEC 7 item 7)."""
     cmp, req = state.get("comparison") or {}, state.get("request") or {}
     out: list[str] = []
+    asking = req.get("asking_weekly_rent_aud")
+    if asking is not None and (unusually_low(cmp, asking) or _far_below_a_median(cmp, asking)):
+        out.append(SCAM_CAVEAT)  # first: it matters more than anything below
     area = cmp.get("area") or {}
     if cmp.get("basis") == "record":
         out.append(
@@ -273,11 +312,6 @@ def caveats(state: dict[str, Any]) -> list[str]:
             else "the suburb"
         )
         out.append(f"Figures are for {where}, not the wider local government area.")
-    if (state.get("nearby_summary") or {}).get("comparable") is False:
-        out.append(
-            "Nearby areas are not compared because this figure uses a wider time window "
-            "than theirs."
-        )
     if req.get("dwelling_type") == "house" and area.get("state") == "NSW":
         out.append("In this data, house includes terraces, townhouses and semi-detached homes.")
     if _stale(date.fromisoformat(state["as_of"]), cmp.get("data_as_of")):
@@ -321,8 +355,8 @@ def sources_lines(cmp: dict[str, Any]) -> list[str]:
     return [
         *CREDITS[(cmp.get("area") or {})["state"]],
         LICENCE_LINE,
-        f"Period: {period.get('from')} to {period.get('to')}; "
-        f"latest data month: {cmp.get('data_as_of')}"
+        f"Period: {_month(period.get('from'))} – {_month(period.get('to'))}; "
+        f"latest data month: {_month_label(cmp)}"
         + (f"; file updated: {cmp['source_updated']}." if cmp.get("source_updated") else "."),
     ]
 
@@ -347,24 +381,27 @@ def verdict_field(
     if band not in BAND_WORDS or diff is None or pct is None or direction is None:
         return None
     figure = gap_text(diff, pct, direction)
+    unusual = unusually_low(cmp, asking)
     basis_text = (
         "the indicative range from adjacent suburb medians (Indicative, based on moving annual "
         "suburb medians, not individual leases)"
         if cmp.get("band_basis") == "adjacent_range"
-        else "the middle half of recent matching records"
+        else "the typical range of recent leases"
     )
     return {
         "direction": band,
         "figure": figure,
-        "sentence": f"The asking rent of {money(asking)} is {band} {basis_text}; it is {figure}.",
+        "unusual": unusual,
+        "sentence": (
+            f"The asking rent of {money(asking)} is "
+            f"{'unusually low: ' if unusual else ''}{band} {basis_text}; it is {figure}."
+        ),
     }
 
 
 def _subject(req: dict[str, Any], area: dict[str, Any]) -> str:
     beds = "studio" if req["bedrooms"] == 0 else f"{req['bedrooms']}-bedroom"
     kind = req["dwelling_type"]
-    if kind == "house":
-        kind = "house (includes terraces and townhouses)"
     where = ", ".join(str(x) for x in (area.get("postcode"), area.get("state")) if x)
     return f"{beds} {kind}, postcode {where}" if where else f"{beds} {kind}"
 
@@ -386,7 +423,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
         "basis_label": "NSW rental bond lodgements (individual records)"
         if cmp.get("basis") == "record"
         else "moving annual suburb medians",
-        "records_in_window": cmp.get("n"),
+        "recent_leases": cmp.get("n"),
         "median": money(cmp["median_weekly_aud"]) if cmp.get("median_weekly_aud") else None,
         "asking_vs_median": (
             gap_text(diff, pct, direction)
@@ -397,8 +434,7 @@ def build_facts(state: dict[str, Any]) -> dict[str, Any]:
         "verdict_basis": cmp.get("band_basis"),
         "percentile": cmp.get("percentile"),
         "fair_range": (
-            f"{money(cmp['fair_range']['low'])} to {money(cmp['fair_range']['high'])} "
-            "(the middle half of recent matching records)"
+            f"{money(cmp['fair_range']['low'])} to {money(cmp['fair_range']['high'])}"
             if cmp.get("fair_range")
             else None
         ),
@@ -464,7 +500,7 @@ def build_view(
 ) -> dict[str, Any]:
     """The draft as data for a client (SPEC 14), from the same facts as the headline."""
     verdict = facts.get("verdict")
-    records, percentile = facts.get("records_in_window"), facts.get("percentile")
+    records, percentile = facts.get("recent_leases"), facts.get("percentile")
     return {
         "subject": facts["subject"],
         "asking": facts["asking"],
@@ -473,9 +509,15 @@ def build_view(
         "records": None if records is None else str(records),
         "median": facts.get("median"),
         "gap": facts.get("asking_vs_median"),
-        "verdict": verdict["direction"] if verdict else None,
+        "verdict": (
+            None
+            if not verdict
+            else "unusually_low"
+            if verdict.get("unusual")
+            else verdict["direction"]
+        ),
         "verdict_text": verdict_sentence(facts),
-        "percentile": None if percentile is None else str(percentile),
+        "percentile": None if percentile is None else ordinal(int(percentile)),
         "fair_range": facts.get("fair_range"),
         "nearby_cheaper": facts.get("nearby_cheaper") or [],
         "nearby_compared": facts.get("nearby_compared", True),
@@ -489,10 +531,10 @@ def headline_block(facts: dict[str, Any]) -> str:
     """Subject, Verdict, Where this rent sits, Fair range and Nearby cheaper areas, from facts."""
     sits = [f"- Median: {facts['median']}"] if facts.get("median") else []
     sits.append(f"- Basis: {facts['basis_label']}")
-    if facts.get("records_in_window") is not None:
-        sits.append(f"- Matching records: {facts['records_in_window']}")
+    if facts.get("recent_leases") is not None:
+        sits.append(f"- Recent leases: {facts['recent_leases']}")
     sits.append(
-        f"- Percentile: {facts['percentile']}"
+        f"- Percentile: {ordinal(int(facts['percentile']))}"
         if facts.get("percentile") is not None
         else "- A percentile is not available for this data."
     )
@@ -505,17 +547,41 @@ def headline_block(facts: dict[str, Any]) -> str:
         if cheaper
         else "None found."
         if facts.get("nearby_compared", True)
-        else "Not compared: the figures cover different periods."
+        else "We couldn't compare nearby areas fairly this time."
     )
     return "\n\n".join(
         [
             f"## Subject\n{facts['subject']}, asking {facts['asking']}.",
             f"## Verdict\n{verdict_sentence(facts)}",
             "## Where this rent sits\n" + "\n".join(sits),
-            f"## Fair range\n{facts.get('fair_range') or 'The fair range is not available.'}",
+            f"## Typical range\n{facts.get('fair_range') or 'The typical range is not available.'}",
             f"## Nearby cheaper areas\n{nearby}",
         ]
     )
+
+
+# "What this means" is written by code (ADR-0023). No figure appears here: the draft states each
+# one once already, and a model asked to explain them got them wrong.
+_EXPLANATIONS = {
+    "above": "This rent is higher than what similar homes {where} have been going for. You have "
+    "grounds to ask for less.",
+    "within": "This rent is in line with what similar homes {where} have been going for.",
+    "below": "This rent is lower than what similar homes {where} have {mostly}been going for.",
+    "unusual": "This rent is far lower than what similar homes {where} have been going for. Find "
+    "out why before going any further.",
+    None: "There is not enough data to judge this rent.",
+}
+
+
+def explanation(facts: dict[str, Any], *, pooled: bool = False) -> str:
+    """Pooled figures are never called the home area's own (SPEC 5.5); a median has no "mostly"."""
+    verdict = facts.get("verdict")
+    key = None if not verdict else "unusual" if verdict.get("unusual") else verdict["direction"]
+    text = _EXPLANATIONS[key].format(
+        where="in this group of areas" if pooled else "here",
+        mostly="" if facts.get("basis") == "median" else "mostly ",
+    )
+    return f"## {_FIRST_SECTION}\n{text}"
 
 
 def assemble_draft(facts: dict[str, Any], body: str) -> str:
@@ -535,6 +601,11 @@ _NUMBER_WORDS = re.compile(
     r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|"
     r"ninety|hundred|thousand|half|third|thirds|quarter|quarters|double|triple|twice|"
     r"per ?cent)\b|[\u00bc-\u00be\u2150-\u215e\u2460-\u2473]"
+)
+# "six months", "three-bedroom": a length or a size, not a figure from the data (ADR-0023)
+_UNIT_COUNT = re.compile(
+    r"(?i)\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+    r"(?=[ \t-]+(?:bedroom|week|month|year)s?\b)"
 )
 _ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
 _URL = re.compile(r"(?i)(?:https?://|www\.)\S+")
@@ -571,20 +642,70 @@ def _canonical(text: str) -> set[str]:
     return out
 
 
-_ALLOWED_HEADINGS = ("what this means", "negotiation points")
+_ALLOWED_HEADING = "negotiation points"
+_FIGURE = re.compile(r"[0-9$%]")
 
 
-def body_problems(body: str) -> list[str]:
-    """The writer may add only `What this means` and `Negotiation points` (DECISION K23)."""
+# Claims about other places cannot be checked against the facts, so the words that make them are
+# refused (ADR-0023 amendment 1). With cheaper areas listed, one fixed phrase may point at them.
+_LISTED_AREAS = re.compile(r"(?i)\bthe\s+cheaper\s+areas\s+listed\s+above\b")
+_OTHER_PLACES = re.compile(
+    r"(?i)\b(?:cheaper|cheapest|lower[\s-]+priced|near[\s-]?by|neighbou?r(?:s|ing|hoods?)?|"
+    r"surrounding|adjacent|elsewhere|suburbs?|postcodes|"
+    r"(?:other|another|different)\s+(?:[a-z]+\s+)?(?:areas?|postcode|locations?))\b"
+)
+
+
+def _place_problems(points: str, cheaper: Sequence[str]) -> list[str]:
+    if cheaper:
+        points = _LISTED_AREAS.sub("", points)
+    named = any(re.search(rf"(?i)(?<!\w){re.escape(n)}(?!\w)", points) for n in cheaper if n)
+    if not named and not _OTHER_PLACES.search(points):
+        return []
+    if cheaper:
+        return [
+            "it mentions other places; refer to them only with the words 'the cheaper areas "
+            "listed above' and name no area"
+        ]
+    return ["it mentions cheaper, nearby or other areas, but the facts list none"]
+
+
+# a line of only = or - turns the line above it into a heading
+_UNDERLINE = re.compile(r"(?m)^[ \t]*(?:=+|-+)[ \t]*$")
+
+
+def body_problems(body: str, cheaper: Sequence[str] = (), *, required: bool = False) -> list[str]:
+    """The writer may add only `Negotiation points`, may restate no figure, and may point at other
+    places only through the listed cheaper areas, named in `cheaper` (ADR-0023). `required` when
+    the model was asked for points."""
+    written = _visible(unicodedata.normalize("NFKC", body)).strip()
+    missing = "it has no negotiation points; write them under the 'Negotiation points' heading"
+    if not written:
+        return [missing] if required else []
     problems = []
-    for match in _SECTION_HEADING.finditer(body):
-        title = match.group(1).strip().lower()
-        if title not in _ALLOWED_HEADINGS:
+    headings = [m.group(1).strip() for m in _SECTION_HEADING.finditer(written)]
+    for title in headings:
+        if title.lower() != _ALLOWED_HEADING:
             problems.append(
-                f"it adds a section '{title[:40]}'; write only 'What this means' and, when "
-                "allowed, 'Negotiation points' (the system writes every other section)"
+                f"it adds a section '{title[:40]}'; write only 'Negotiation points' (the system "
+                "writes every other section)"
             )
-    return problems
+    if _UNDERLINE.search(written):
+        problems.append("it underlines a line, which makes a heading; write only the points")
+    if not _SECTION_HEADING.match(written):
+        problems.append("write only the 'Negotiation points' heading and its points")
+    # emphasis marks go: "near**by**" reads as "nearby"
+    points = _EMPHASIS.sub("", _LIST_MARKER.sub("", _SECTION_HEADING.sub("", written)))
+    if required and not any(c.isalpha() for c in points):
+        problems.append(missing)
+    # a mark that does not compose splits a word the checks below look for
+    if any(unicodedata.category(c).startswith("M") for c in points):
+        problems.append("it uses combining marks; write the points in plain letters")
+    if _FIGURE.search(points) or _NUMBER_WORDS.search(_UNIT_COUNT.sub("", points)):
+        problems.append(
+            "it restates a figure; write no numbers, amounts or percentiles in the points"
+        )
+    return problems + _place_problems(points, cheaper)
 
 
 def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
@@ -610,7 +731,8 @@ def draft_problems(draft: str, facts: dict[str, Any]) -> list[str]:
             f"numbers that are not in the facts: {', '.join(stray[:8])}"
             f"{_in_sentence(body, stray[0])}"
         )
-    words = sorted({m.group(0).lower() for m in _NUMBER_WORDS.finditer(prose)})
+    counted = _NUMBER_WORDS.finditer(_UNIT_COUNT.sub("", prose))
+    words = sorted({m.group(0).lower() for m in counted})
     if words and not set(words) <= set(re.findall(r"(?i)[a-z]+", json.dumps(facts).lower())):
         problems.append(f"figures written as words, which the facts do not contain: {words[:6]}")
     if facts.get("percentile") is None:
@@ -777,16 +899,30 @@ _MARKUP_CHARS = str.maketrans("", "", "<>[]@")  # @: viewers link bare addresses
 URL_LIKE = _URL
 
 
+# invisible, but not in category Cf: joiners, fillers, variation selectors and tags
+_IGNORABLE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]"
+)
+
+
+def _visible(text: str) -> str:
+    """The text without characters that do not show, which can split a word the checks look for."""
+    return "".join(c for c in _IGNORABLE.sub("", text) if unicodedata.category(c) != "Cf")
+
+
 def model_text(text: str) -> str:
     """Text from a model or a person, made safe to put in a report (ADR-0020).
 
-    Allowlist by removal: report prose needs none of `< > [ ] @`, and without them there is no
-    link, image, HTML tag or email address to recognise, however it is nested. Entities are decoded
-    first, so none can spell one of them later. The other clean-up runs after.
+    Allowlist by removal: report prose needs none of `< > [ ] @` and no invisible or format
+    character, and without them there is no link, image, HTML tag or email address to recognise,
+    however it is nested. Entities are decoded first, so none can spell one of them later. The
+    other clean-up runs after.
     """
-    while (decoded := html.unescape(text)) != text:
-        text = decoded
-    return sanitise(text.translate(_MARKUP_CHARS))
+    while True:  # a removal can join the halves of an entity, so go round until nothing changes
+        cleaned = sanitise(_visible(html.unescape(text)).translate(_MARKUP_CHARS))
+        if cleaned == text:
+            return cleaned
+        text = cleaned
 
 
 def sanitise_report(text: str) -> str:

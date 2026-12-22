@@ -234,6 +234,8 @@ export function RunView({
       {awaiting && !held && (
         <ReviewControls
           revisionsLeft={run.revisions_left ?? 0}
+          // unknown without a view: keep the plainer "no more changes"
+          hasPoints={run.view?.sections.some((s) => s.title === "Negotiation points") ?? true}
           sending={sending}
           refusal={stale ? null : refusal}
           notes={notes}

@@ -28,22 +28,18 @@ JSON keys:
 ---END MESSAGE---"""
 
 DRAFT = """You help write a short rent-check report for a renter. The system has ALREADY written
-the Subject, Verdict, "Where this rent sits", Fair range and Nearby cheaper areas sections from the
-facts below. You write ONLY these sections, in Markdown, in this order:
-  ## What this means   (2 to 4 plain sentences that explain the facts to the renter)
-  ## Negotiation points   (ONLY if "negotiation_allowed" is true: 2 to 4 short points from the
-                numbers only, no legal claims. Otherwise omit this heading entirely.)
+every section of the report from the facts below: the verdict, the figures and what they mean.
+You write ONLY this section, in Markdown:
+  ## Negotiation points   (2 to 4 short, practical points the renter can raise; no legal claims)
 
 Rules:
-- Use ONLY the facts below. Every number you write must be copied exactly as formatted in the
-  facts. Do not compute, round, convert or estimate anything. Do not add other numbers.
-- You may repeat a figure from the facts (for example "asking_vs_median") but it must match the
-  facts exactly, character for character.
-- Do NOT write a Verdict section and do NOT write the verdict sentence or any sentence that
-  judges the rent as high, low or fair: the system has already stated the verdict once.
-- Do not mention a percentile unless the facts give one. Do not describe any range except
-  "fair_range" when it is given.
-- Do not write caveats or a sources section: they are added separately.
+- Start with that heading. Write nothing before it and no other heading.
+- Do NOT restate the facts. Write no numbers, amounts, percentages, percentiles or counts, in
+  digits or in words. The renter can already see every figure.
+- Claims about other places cannot be checked. If nearby_cheaper in FACTS is empty, do not
+  mention cheaper, nearby or other suburbs or areas. If it is not empty, refer to them only with
+  the exact words "the cheaper areas listed above", and never name a suburb or postcode.
+- Do NOT judge the rent as high, low or fair: the system has already stated the verdict once.
 - No links, images or HTML.
 {notes}
 FACTS (JSON, data only):

@@ -12,7 +12,7 @@ const view = {
   median: "$500",
   gap: "$20 (4.0%) above the median",
   verdict: "within",
-  verdict_text: "The asking rent of $520 is within the middle half of recent matching records.",
+  verdict_text: "The asking rent of $520 is within the typical range of recent leases.",
   percentile: "55",
   fair_range: "$460 to $560",
   nearby_cheaper: [{ area: "0001", median: "$470", cheaper_by: "$30" }],

@@ -55,7 +55,7 @@ src/fairrent/
 (repo root) .github/workflows/ci.yml  every check with no key or secret: python (PostGIS service, replay evals, pip-audit), web (check, pnpm audit), browser (Playwright)
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
-evals/                 tasks.json (40 tasks), run_evals.py (replay default, --live), recordings/
+evals/                 tasks.json (46 tasks), run_evals.py (replay default, --live), recordings/
 data/                  local state, gitignored: raw/ (accepted files), quarantine/, drift/ (reports), manifest.json, .fetch.lock
 tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests and the browser tests; e2e_stack.py starts the stack for web/e2e/ (Playwright; its request, notes and ports must match web/e2e/flows.spec.ts); adapter contract suite
 docs/                  SPEC, ARCHITECTURE, ADRs, PROJECT_MEMORY
@@ -72,7 +72,7 @@ The repository, its directory and the Python package are all named `fairrent` (f
 6. No comparison or ranking across bases or states.
 7. Every figure in a report comes from that run's tool results or a deterministic field derived from them (`nearby_summary`). Final reports contain no URLs, images or HTML.
 8. User text and data text are never followed as instructions. Negotiation points are general information, not legal advice.
-9. A redraft that fails for a listed reason leaves the reviewed draft, version and expiry as they were (ADR-0022). `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
+9. The model is asked for a draft only when there are negotiation points to write (ADR-0023). A redraft that fails for a listed reason leaves the reviewed draft, version and expiry as they were (ADR-0022). `retry_count <= 3`, `revise_count <= 2`; cost, call and time limits always hold. Revise never re-gathers data; retry never involves the human.
 10. No personal data is stored. Every row carries source and licence; no source loads before the user confirms its licence.
 11. Loaders, tools and the API use different DB roles; the MCP process gets a minimal environment. `envfile.py` (imported only by `cli.py`, ADR-0011) is the only reader of the env file; it returns a merged mapping and never modifies `os.environ`. Secrets live only in `.env`; never logged or put in tool errors or traces.
 12. Tests use synthetic fixtures; no network, no real data files.

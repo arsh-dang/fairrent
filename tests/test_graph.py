@@ -48,12 +48,9 @@ def facts_of(prompt: str) -> dict[str, Any]:
 
 
 def good_writer(prompt: str) -> str:
-    """What the model writes under K23: only the explanation and, when allowed, negotiation."""
-    f = facts_of(prompt)
-    lines = ["## What this means\nThe figures come from the records in the facts."]
-    if f["negotiation_allowed"]:
-        lines.append("## Negotiation points\n1. Ask whether the landlord will move on the rent.")
-    return "\n\n".join(lines)
+    """What the model writes (ADR-0023): the negotiation points, asked for only when allowed."""
+    assert facts_of(prompt)["negotiation_allowed"]
+    return "## Negotiation points\n1. Ask whether the landlord will move on the rent."
 
 
 class Model:
@@ -88,6 +85,7 @@ class FakeTools:
 
 
 def comparison(n: int = 25, **over: Any) -> dict[str, Any]:
+    """Above the typical range, so there are negotiation points and the model is asked."""
     base: dict[str, Any] = {
         "area": {"name": "2300", "kind": "postcode", "state": "NSW", "postcode": "2300",
                  "granularity": "postcode"},
@@ -101,7 +99,7 @@ def comparison(n: int = 25, **over: Any) -> dict[str, Any]:
         "asking_weekly_rent_aud": 520, "asking_vs_median_aud": 0, "asking_vs_median_pct": 0.0,
         "asking_vs_p25_aud": 60, "asking_vs_p75_aud": -60, "percentile": 50,
         "fair_range": {"low": 460, "high": 580, "kind": "observed_iqr"},
-        "band": "within", "band_basis": "quartiles",
+        "band": "above", "band_basis": "quartiles",
     }  # fmt: skip
     if n < 20:
         base.update(percentile=None, fair_range=None, band=None, band_basis=None,
@@ -150,7 +148,7 @@ def test_end_to_end_with_real_tools_pauses_then_finishes_on_approval(real: Any) 
     assert "within" in draft and "$520" in draft and "$460 to $580" in draft
     assert "## Caveats" in draft and "## Data sources" in draft and "CC BY 4.0" in draft
     assert "general information, not advice" in draft.lower()
-    assert out["llm_calls"] == 2
+    assert out["llm_calls"] == 1  # within the range: nothing for the model to write
     done = approve(graph, "r1")
     assert done["status"] == "approved" and done["awaiting"] is False
     stamp = rules.local_stamp(done["approval"]["at"], None)
@@ -198,8 +196,9 @@ def test_reject_ends_the_run(real: Any) -> None:
 
 def test_revise_redrafts_without_regathering_and_is_limited_to_two(real: Any) -> None:
     model = Model()
+    model.parse = lambda _p: parse_reply(asking=700)  # above the range: there are points
     graph = make(model, real)
-    agent_graph.start_run(graph, ASK, as_of=AS_OF, run_id="r5")
+    agent_graph.start_run(graph, ASK.replace("520", "700"), as_of=AS_OF, run_id="r5")
     for n in (1, 2):
         out = agent_graph.resume_run(graph, "r5", {"decision": "revise", "notes": f"shorter {n}"})
         assert out["awaiting"] and out["revise_count"] == n and out["status"] == "awaiting_approval"
@@ -479,7 +478,7 @@ FACTS = {
     "subject": "2-bedroom unit, postcode 2300, NSW", "asking": "$520", "median": "$520",
     "asking_vs_median": "$0 (0.0%) equal to the median", "verdict": VERDICT, "percentile": 50,
     "fair_range": "$460 to $580 (the middle half)", "negotiation_allowed": False,
-    "records_in_window": 25, "nearby_cheaper": [],
+    "recent_leases": 25, "nearby_cheaper": [],
 }  # fmt: skip
 
 
@@ -856,7 +855,7 @@ def test_the_draft_prompt_carries_the_fixed_verdict_and_a_wrong_draft_ends_the_r
     model.writer = lambda p: good_writer(p) + "\nThe rent is below the middle half of records."
     out = agent_graph.start_run(graph, ASK, as_of=AS_OF)
     draft_prompts = [p for p in model.prompts if p.startswith("You help write")]
-    assert "is above the middle half of recent matching records" in draft_prompts[0]
+    assert "is above the typical range of recent leases" in draft_prompts[0]
     assert out["status"] == "error" and len(draft_prompts) == 2  # one re-draft, then error
 
 

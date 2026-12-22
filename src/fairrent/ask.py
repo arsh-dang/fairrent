@@ -138,7 +138,8 @@ def _decide(
         say(f"(last answer refused: {result['approval_error']})")
     if result.get("redraft_error"):
         say(f"(the redraft failed: {result['redraft_error']}; this draft is unchanged)")
-    choice = ask("Decision [approve / revise / reject]: ").strip().lower()
+    options = "approve / revise / reject" if result.get("revisable", True) else "approve / reject"
+    choice = ask(f"Decision [{options}]: ").strip().lower()
     if choice == "approve":
         return {"decision": "approve"}, approver or ask("Approver name: ").strip()
     if choice == "revise":

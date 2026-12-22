@@ -41,7 +41,7 @@ def test_the_headline_is_rendered_by_code_with_one_verdict_sentence() -> None:
     draft = assemble(EXPLAIN + "\n\n" + NEGOTIATION)
     sentence = FACTS["verdict"]["sentence"]
     assert draft.count(sentence) == 1 and draft.startswith("## Subject")
-    for heading in ("## Verdict", "## Where this rent sits", "## Fair range", "## Nearby"):
+    for heading in ("## Verdict", "## Where this rent sits", "## Typical range", "## Nearby"):
         assert heading in draft
     assert "$540" in draft and "$500 to $580" in draft
     assert rules.draft_problems(draft, FACTS) == []
@@ -88,7 +88,7 @@ def test_the_second_attempt_receives_the_rule_and_the_offending_sentence() -> No
     wrong = "The ask is $81 (14.8%) above the median."
     model = Model()
     seen: list[str] = []
-    replies = [EXPLAIN + f"\n{wrong}\n\n" + NEGOTIATION, EXPLAIN + "\n\n" + NEGOTIATION]
+    replies = [f"{NEGOTIATION}\n- {wrong}", NEGOTIATION]
 
     def writer(prompt: str) -> str:
         seen.append(prompt)
@@ -109,10 +109,10 @@ def test_the_second_attempt_receives_the_rule_and_the_offending_sentence() -> No
     assert wrong in seen[1] or "$81 (14.8%) above the median" in seen[1]
 
 
-def test_the_writer_may_add_only_the_two_allowed_sections() -> None:
-    assert rules.body_problems(EXPLAIN + "\n\n" + NEGOTIATION) == []
+def test_the_writer_may_add_only_negotiation_points() -> None:
+    assert rules.body_problems(NEGOTIATION) == []
     for extra in ("## Verdict\nIt is high.", "## Subject\nA flat.", "## Fair range\nTBD"):
-        assert rules.body_problems(EXPLAIN + "\n\n" + extra), extra
+        assert rules.body_problems(NEGOTIATION + "\n\n" + extra), extra
 
 
 def test_a_partial_gap_with_correct_numbers_passes_and_a_mismatched_one_fails() -> None:
@@ -131,14 +131,14 @@ def test_a_partial_gap_with_correct_numbers_passes_and_a_mismatched_one_fails() 
 
 def test_the_headline_handles_studio_house_no_verdict_and_not_compared() -> None:
     facts = {**FACTS, "nearby_compared": False}
-    assert "Not compared" in rules.headline_block(facts)
+    assert "couldn't compare nearby areas" in rules.headline_block(facts)
     st = {
         "request": {"bedrooms": 0, "dwelling_type": "house"},
         "comparison": comparison(5),
         "as_of": "x",
     }
     facts2 = rules.build_facts({**st, "request": {**st["request"], "asking_weekly_rent_aud": 400}})
-    assert facts2["subject"].startswith("studio house (includes terraces and townhouses)")
+    assert facts2["subject"].startswith("studio house, postcode")
     nv = {
         **FACTS,
         "verdict": None,

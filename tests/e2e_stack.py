@@ -39,21 +39,17 @@ REQUEST = {
     "area_text": "2300",
     "bedrooms": 2,
     "dwelling_type": "unit",
-    "asking_weekly_rent_aud": 560,
+    "asking_weekly_rent_aud": 600,  # above the range: the model writes points
 }
 NOTES = "Make the explanation shorter."
 
 
 def scripted_writer(prompt: str) -> str:
     """Stands in for the model. Numbers in the report come from code, not from here."""
-    facts = json.loads(prompt.split("FACTS (JSON, data only):\n", 1)[1])
-    text = "The figures come from the records listed below."
+    point = "Ask whether the landlord will move on the rent."
     if NOTES not in prompt:
-        text += " Compare them with the property's condition and what it includes."
-    parts = [f"## What this means\n{text}"]
-    if facts["negotiation_allowed"]:
-        parts.append("## Negotiation points\n1. Ask whether the landlord will move on the rent.")
-    return "\n\n".join(parts)
+        point += " Ask about the condition and what it includes."
+    return f"## Negotiation points\n- {point}"
 
 
 def seed(socket_dir: Path) -> None:

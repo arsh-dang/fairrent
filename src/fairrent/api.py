@@ -246,7 +246,11 @@ class Service:
             "draft": values.get("draft") if awaiting else None,
             "draft_version": values.get("draft_version") if awaiting else None,
             "revisions_left": (
-                max(MAX_REVISES - int(values.get("revise_count", 0)), 0) if awaiting else None
+                None
+                if not awaiting
+                else max(MAX_REVISES - int(values.get("revise_count", 0)), 0)
+                if values.get("revisable", True)
+                else 0
             ),
             "view": values.get("draft_view") if awaiting or status == "approved" else None,
             "approval_stamp": values.get("approval_stamp") if status == "approved" else None,
@@ -408,7 +412,8 @@ class Service:
         # cleaning here would break a secret apart before the redactor could match it
         if not agent_graph.clean_label(notes, agent_graph.NOTES_MAX):
             raise ApiError(422, "INVALID", fields=["notes"])
-        if int(values.get("revise_count", 0)) >= MAX_REVISES:
+        spent = int(values.get("revise_count", 0)) >= MAX_REVISES
+        if spent or not values.get("revisable", True):
             raise ApiError(409, "REVISE_LIMIT")
         answer["notes"] = notes
         if self.quota_exhausted():  # a redraft that cannot run would lose the draft we have

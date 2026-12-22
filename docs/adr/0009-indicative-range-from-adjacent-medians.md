@@ -33,3 +33,7 @@ The first version of this ADR went further than the user chose: it removed the m
 - **Consequence:** every verdict and every comparison now comes from data; no fixed percentage remains in the spec. New evals E34 (below), E35 (within), E36 (above); E32 is the no-verdict case. The range is wide on purpose, so `within` is common; that is accepted.
 - Contract additions (SPEC 5.3): `band` values `below|within|above` (`near` renamed `within`); `band_basis` = `quartiles` (record basis) or `adjacent_range` (median basis); `nearby_summary.cheaper` and `difference_aud`; `difference_pct` and `qualifies` are removed.
 - The 25/75 percentile cut points for record basis are the observed quartiles already used for the fair range, not a fixed percentage of the rent.
+
+## Amended by ADR-0023
+
+Safety-warning thresholds (under the 5th percentile; under 60% of the indicative range's low end; under half the median with no verdict) decide whether a warning is shown, never a range or a band. ([ADR-0023](0023-unusually-low-verdict-and-code-written-explanation.md))

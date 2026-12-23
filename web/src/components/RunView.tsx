@@ -9,6 +9,7 @@ import { ReviewControls } from "@/components/ReviewControls";
 import { type Card, StateCard } from "@/components/StateCard";
 import { ProgressView, progressWords } from "@/components/ProgressView";
 import { usePublic } from "@/components/PublicMode";
+import { ExampleMeanwhile } from "@/components/RecordedExample";
 import { reasonMessage, redraftMessage } from "@/lib/messages";
 import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
@@ -238,6 +239,8 @@ export function RunView({
           Try again
         </button>
       )}
+      {/* never beside the reader's own draft: these figures are invented */}
+      {isPublic && (!run || run.status === "running") && problem?.code === "API_DOWN" && <ExampleMeanwhile />}
       {stale && <Notice code={stale.code} message={stale.message} />}
       <div className={view ? "split:grid split:grid-cols-[minmax(0,1fr)_var(--container-panel)] split:gap-lg" : ""}>
       <div className="contents split:block">

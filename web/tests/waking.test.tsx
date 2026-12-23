@@ -164,3 +164,72 @@ describe("a refused visitor", () => {
     expect(screen.queryByRole("link", { name: /recorded example/i })).toBeNull();
   });
 });
+
+// Fly answers for a machine it cannot start with a page of its own, not with our JSON.
+const hostError = (status: number) =>
+  new Response("<html>could not start</html>", { status, headers: { "content-type": "text/html" } });
+const example = () => screen.queryByRole("region", { name: /recorded example/i });
+
+describe("a machine that cannot start", () => {
+  it.each([502, 503, 504])("is waited for on the host's own %s", async (status) => {
+    fetched.mockImplementation(async () => hostError(status));
+    await submit();
+    expect(text()).toMatch(/waking up/i);
+    expect(example()).toBeNull();
+    await later(61_000);
+    expect(text()).not.toMatch(/waking up/i);
+    expect(text()).toMatch(/can't be reached/);
+    // in the page already: a link would need the machine that did not answer
+    expect(example()?.textContent).toMatch(/This is a recording, not a live check/);
+    expect(example()?.textContent).toMatch(/invented/);
+  });
+
+  it("shows the example when a check cannot be read either", async () => {
+    fetched.mockImplementation(async () => hostError(503));
+    render(
+      <PublicMode value>
+        <RunView runId={ID} onDone={() => {}} />
+      </PublicMode>,
+    );
+    await later(61_000);
+    expect(example()).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("shows the example when the machine stops in the middle of a run", async () => {
+    fetched.mockResolvedValueOnce(Response.json({ status: "running", missing: [] }));
+    fetched.mockImplementation(async () => hostError(503));
+    render(
+      <PublicMode value>
+        <RunView runId={ID} onDone={() => {}} />
+      </PublicMode>,
+    );
+    await later(70_000);
+    expect(text()).toMatch(/can't be reached/);
+    expect(example()).toBeTruthy();
+  });
+
+  it("does not put invented figures beside the reader's own draft", async () => {
+    fetched.mockResolvedValueOnce(
+      Response.json({ status: "awaiting_approval", draft: "Your draft", draft_version: 1 }),
+    );
+    fetched.mockImplementation(async () => hostError(503));
+    render(
+      <PublicMode value>
+        <RunView runId={ID} onDone={() => {}} />
+      </PublicMode>,
+    );
+    await later(0);
+    fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+    await later(61_000);
+    expect(text()).toMatch(/Your draft/);
+    expect(example()).toBeNull();
+  });
+
+  it("shows nothing of it in local mode", async () => {
+    fetched.mockImplementation(async () => down());
+    await submit(false);
+    await later(61_000);
+    expect(example()).toBeNull();
+  });
+});

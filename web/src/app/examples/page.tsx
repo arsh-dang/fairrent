@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { Report } from "@/components/Report";
-import example from "@/lib/example.json";
+import { RecordedExample } from "@/components/RecordedExample";
 import { publicMode } from "@/lib/guard";
 import { GUTTER } from "@/lib/gutter";
-import type { View } from "@/lib/run";
 
 export const metadata: Metadata = { title: "Recorded example - FairRent" };
 
@@ -18,13 +16,7 @@ export default function Examples() {
       <div className="mx-auto max-w-report">
         <p className="text-tag text-ink-muted uppercase">Recorded example</p>
         <h1 className="mt-xs text-display">What a model adds</h1>
-        <p className="mt-md">
-          This is a recording, not a live check. Made-up figures: the rents below are invented. The
-          negotiation points were written by the model {example.model} when the recording was made,
-          for the question “{example.request}” This public demo has no AI model, so your own checks
-          have no negotiation points.
-        </p>
-        <Report view={example.view as View} />
+        <RecordedExample />
       </div>
     </main>
   );

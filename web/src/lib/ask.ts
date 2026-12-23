@@ -89,7 +89,7 @@ export async function startRun(
   }
   const body = await readJson(answer);
   if (answer.ok && isRunId(body.run_id)) return { runId: body.run_id };
-  const { code, retryAfter, fields, uncoveredState, candidates } = refused(answer, body);
+  const { code, retryAfter, fields, uncoveredState, candidates } = refused(answer, body, isPublic);
   const area = areaMessage(code, uncoveredState, candidates);
   if (area) return { refusal: { code, message: area, fields: ["area_text"] } };
   return refusal(code, retryAfter, fields);

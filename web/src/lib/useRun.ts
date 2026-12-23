@@ -28,7 +28,7 @@ export function useRun(runId: string, pollMs: number, isPublic = false) {
     const { signal } = controller;
     void (async () => {
       while (!signal.aborted) {
-        const ask = (one: AbortSignal) => getRun(runId, one);
+        const ask = (one: AbortSignal) => getRun(runId, one, isPublic);
         const read = isPublic
           ? await whileWaking(
               ask,

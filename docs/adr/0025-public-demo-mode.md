@@ -104,6 +104,10 @@ Plus data out. Anything that keeps calling the site keeps it awake: **no outside
 ### Waking
 A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s and the API in 3.7 to 4.7 s (three starts; a shared Fly CPU and waking Neon will be slower). So the web says it is waking and retries for up to a minute (SPEC AC-136). While stopped nothing is purged: an expired run is already unreadable and is deleted at the next start.
 
+**A machine that cannot start** (2026-12-24, after Fly refused `syd`; SPEC AC-141): a page already loaded waits its minute and then shows the recorded example from its own code. A visitor arriving then gets Fly's error page: every page, the example included, is served by that one machine.
+
+**Region** (2026-12-24): Fly refused to create a machine in `syd` ("deprecated"), though its regions page still lists it. Decided: check on 2026-12-24, -25 and -26; if it still cannot be used on the 26th, move the app and database to Singapore under a new ADR, keeping the Sydney Neon project until that works.
+
 ### Neon history and the certificate (before task 9)
 - Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and at first retention was left at its default. **Superseded the same day (user): retention is set to 0**, since the rent data reloads from its source and a deleted visitor run should not stay recoverable. This gives up point-in-time restore. To be confirmed in the console before launch (it read 6 hours on 2026-12-24).
 - `hosted-setup` from the Mac: `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` (Neon's chain ends at ISRG Root X1 / X2; that file holds both). Used against Neon on 2026-12-24. Do not use `system` with psycopg's bundled libpq.

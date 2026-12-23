@@ -81,7 +81,11 @@ const problem = (code: string, retryAfter: string | null = null): Read => ({
   },
 });
 
-export async function getRun(runId: string, signal: AbortSignal): Promise<Read> {
+export async function getRun(
+  runId: string,
+  signal: AbortSignal,
+  isPublic = false,
+): Promise<Read> {
   let answer: Response;
   try {
     answer = await fetch(`/api/runs/${runId}`, { signal, cache: "no-store" });
@@ -90,7 +94,7 @@ export async function getRun(runId: string, signal: AbortSignal): Promise<Read> 
   }
   const body = await readJson(answer);
   if (answer.ok && typeof body.status === "string") return { run: body as unknown as Run };
-  const { code, retryAfter } = refused(answer, body);
+  const { code, retryAfter } = refused(answer, body, isPublic);
   return problem(code, retryAfter);
 }
 

@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { DemoNote } from "@/components/DemoNote";
 import { Notice } from "@/components/Notice";
 import { usePublic } from "@/components/PublicMode";
+import { ExampleMeanwhile } from "@/components/RecordedExample";
 import {
   check,
   type Errors,
@@ -223,6 +224,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
         )}
       </div>
       {refusal && <Notice code={refusal.code} message={refusal.message} />}
+      {isPublic && refusal?.code === "API_DOWN" && <ExampleMeanwhile />}
     </form>
   );
 }

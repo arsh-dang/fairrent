@@ -313,3 +313,8 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Task 9 (run by the user): `hosted-setup` applied `001_baseline` to Neon and set the three role passwords; rent data copied (839,996 bond rows, 272 MB); public mode run locally against Neon reached approval in 5 s.
 - Task 10: `.github/workflows/deploy.yml` (by hand, `production` approval, pinned actions and flyctl, one machine, image rollback) and `docs/runbooks/deploy.md`. Not run. No automatic alerts.
 - Review finding left open for the owner: with `gh` signed in as the owner on a machine with agents, the approval gate does not stop an agent.
+
+## 2026-12-24: Fly refused `syd` (ADR-0025)
+- First deploy: the image built on amd64 (252 MB) and pushed; creating the machine failed, "Region syd is deprecated". `fly platform regions` lists no `syd`; status page shows no notice.
+- Advisor: move app and database to Singapore after one check (medium). User chose to wait with a deadline (2026-12-26), then Singapore. Overridden: timing only.
+- Web (AC-141): a host error page now counts as waking, and after a minute the page shows the recorded example built into it. Files: api.ts, RecordedExample.tsx, RentCheckForm.tsx, RunView.tsx.

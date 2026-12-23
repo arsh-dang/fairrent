@@ -115,7 +115,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 
 ## Next steps
 - Backlog: rank nearby suburb names by ABS census population instead of area.
-- NEXT: task 9 done 2026-12-24 (user ran hosted-setup and the copy: 001_baseline applied, 3 role passwords set, 839996 bond rows, 272 MB). Open: confirm Neon history retention reads 0; delete the Neon lines from the env file; smoke test public mode against Neon; then tasks 10-11 on the user's word. Polish: at 390px the decision bar's Reject wraps.
+- NEXT: task 9 DONE (2026-12-24): hosted schema, roles and 839996 rows in Neon (272 MB); public mode run against Neon from the Mac reached awaiting_approval in 5 s. Open: confirm history retention reads 0; delete the Neon lines from the env file; tasks 10-11 (workflow, first deploy) on the user's word; commits not pushed. Polish: at 390px the decision bar's Reject wraps.
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.
 4. Later: runtime `db.py` pool, tracing. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output in LLMClient (usage counting done in K11 step 1; limits enforced since K20); dependency audit in CI; langfuse dep.

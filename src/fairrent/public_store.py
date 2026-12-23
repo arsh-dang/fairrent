@@ -15,6 +15,12 @@ from fairrent.checkpoints import PostgresStore
 
 RUN_LIFE = timedelta(hours=24)  # approval included
 HITS_PER_HOUR = 20  # run requests from one address (AC-132)
+# Runs from everyone together. A run keeps about 90 KB (load test), and runs live 24 hours: this
+# holds them to about 260 MB of the database's 1 GB.
+RUNS_PER_HOUR_ALL = 120
+# Run requests from everyone together: each is a row, and many addresses must not fill the database.
+HITS_PER_HOUR_ALL = 10_000  # busy retries count too, so far above the ceiling on runs
+HIT_LIFE = timedelta(hours=1)  # a count older than the limit's window is of no use
 BUSY_FOR = timedelta(minutes=5)  # a run still `running` after this no longer blocks its address
 HIT_LOCK_KEY = 7_461_238  # one caller at a time counts and inserts
 
@@ -31,8 +37,9 @@ class PublicStore(PostgresStore):
             row: Any = conn.execute(_GET_SQL, (run_id, RUN_LIFE.total_seconds())).fetchone()
         return dict(row) if row else None
 
-    def hit(self, address_hash: str) -> int | None:
-        """Count one run request. None if it fits, else the seconds until one will."""
+    def hit(self, address_hash: str) -> tuple[str, int] | None:
+        """Count one run request. None if it fits; else whose limit is reached (`address` or
+        `all`) and the seconds until one will fit."""
         with self._connect() as conn, conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (HIT_LOCK_KEY,))
             oldest: Any = conn.execute(
@@ -42,13 +49,32 @@ class PublicStore(PostgresStore):
                 (address_hash, HITS_PER_HOUR - 1),
             ).fetchone()
             if oldest:
-                return max(int(oldest["s"]), 1)
+                return "address", max(int(oldest["s"]), 1)
+            oldest = conn.execute(
+                "SELECT ceil(extract(epoch FROM at + interval '1 hour' - now())) AS s "
+                "FROM checkpoints.rate_hits WHERE at > now() - interval '1 hour' "
+                "ORDER BY at DESC OFFSET %s LIMIT 1",
+                (HITS_PER_HOUR_ALL - 1,),
+            ).fetchone()
+            if oldest:
+                return "all", max(int(oldest["s"]), 1)
             conn.execute("INSERT INTO checkpoints.rate_hits (key) VALUES (%s)", (address_hash,))
         return None
 
+    def room_in_s(self) -> int:
+        """Seconds until a new run fits under the ceiling for everyone."""
+        with self._connect() as conn:
+            row: Any = conn.execute(
+                "SELECT ceil(extract(epoch FROM created_at + interval '1 hour' - now())) AS s "
+                "FROM checkpoints.runs WHERE created_at > now() - interval '1 hour' "
+                "ORDER BY created_at DESC OFFSET %s LIMIT 1",
+                (RUNS_PER_HOUR_ALL - 1,),
+            ).fetchone()
+        return max(int(row["s"]), 1) if row else 1
+
     def admit_owned(self, run_id: str, owner_hash: str, address_hash: str) -> str:
-        """Record a new run for its owner: `new`, `exists`, or `busy` if this address already
-        has one working."""
+        """Record a new run for its owner: `new`, `exists`, `busy` if this address already has
+        one working, or `full` if everyone together has had the hour's runs."""
         with self._connect() as conn, conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (HIT_LOCK_KEY,))
             if conn.execute(
@@ -61,6 +87,12 @@ class PublicStore(PostgresStore):
                 (address_hash, BUSY_FOR.total_seconds()),
             ).fetchone():
                 return "busy"
+            recent: Any = conn.execute(
+                "SELECT count(*) AS n FROM checkpoints.runs "
+                "WHERE created_at > now() - interval '1 hour'"
+            ).fetchone()
+            if recent["n"] >= RUNS_PER_HOUR_ALL:
+                return "full"
             conn.execute(
                 "INSERT INTO checkpoints.runs (thread_id, owner_hash, address_hash) "
                 "VALUES (%s, %s, %s)",
@@ -79,7 +111,7 @@ class PurgeStore(PostgresStore):
     def _purge_more(self, conn: psycopg.Connection[Any]) -> None:
         conn.execute(
             "DELETE FROM checkpoints.rate_hits WHERE at < now() - make_interval(secs => %s)",
-            (self.retention.total_seconds(),),
+            (HIT_LIFE.total_seconds(),),
         )
 
 

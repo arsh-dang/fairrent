@@ -1,0 +1,14 @@
+# Allow list: nothing enters the build context unless it is named here.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/**
+!web/package.json
+!web/pnpm-lock.yaml
+!web/next.config.ts
+!web/tsconfig.json
+!web/postcss.config.mjs
+!web/scripts/**
+!web/src/**
+**/__pycache__

@@ -157,6 +157,18 @@ describe("failures and the event stream", () => {
     expect(await code(await read(get(), params(ID)))).toEqual([503, "API_DOWN"]);
   });
 
+  it("says the server is busy, and when to retry, at the API's connection cap", async () => {
+    upstream.mockResolvedValueOnce(
+      new Response("Service Unavailable", {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      }),
+    );
+    const response = await read(get(), params(ID));
+    expect(response.headers.get("retry-after")).toBe("10");
+    expect(await code(response)).toEqual([503, "SERVER_BUSY"]);
+  });
+
   it("relays the stream as it arrives and closes upstream when the browser leaves", async () => {
     let seen: AbortSignal | undefined;
     upstream.mockImplementationOnce(async (_url, init) => {

@@ -8,6 +8,13 @@ database settings.
 
 from __future__ import annotations
 
+# isort: off
+from fairrent import hardening
+
+if __name__ == "__main__":  # before the slow imports: this process holds a database password
+    hardening.make_undumpable()
+# isort: on
+
 import logging
 import os
 import sys

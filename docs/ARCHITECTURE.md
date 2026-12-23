@@ -30,6 +30,7 @@ src/fairrent/
   migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) is not built
   public.py, public_api.py  public mode (SPEC 15, ADR-0025): startup checks; the no-model API with run ownership and 24-hour expiry
   public_store.py      public mode's stores: `fairrent_api` (cannot create or delete) and `fairrent_purge`; the startup role check
+  supervise.py         the container's entry point (`Dockerfile`): API and web server; either ending stops both
   hosted.py            `fairrent hosted-setup`: the hosted schema from migrations/hosted/, admin not a superuser (ADR-0026)
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)

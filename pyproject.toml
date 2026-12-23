@@ -32,6 +32,10 @@ dev = [
     "pyyaml", # reads the design tokens in tests
     "pip-audit==2.10.1",
 ]
+# the image builds the package with these, hashed in uv.lock, not with a fresh download
+build = [
+    "hatchling==1.33.0",
+]
 
 [build-system]
 requires = ["hatchling"]

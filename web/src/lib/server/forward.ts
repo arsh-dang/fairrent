@@ -12,6 +12,8 @@ const SENT = ["content-type", "idempotency-key"];
 const RETURNED = ["content-type", "retry-after"];
 const ANSWERS = ["application/json", "text/event-stream"];
 
+const BUSY_RETRY_S = 10;
+
 function refuse(status: number, code: string): Response {
   // the code and nothing else: no path, header, body or cause (ADR-0019)
   // eslint-disable-next-line no-console
@@ -94,7 +96,13 @@ export async function forward(
     return refuse(503, "API_DOWN"); // the cause may quote the request, so it goes nowhere
   }
   const kind = answer.headers.get("content-type") ?? "";
-  if (!ANSWERS.some((accepted) => kind.startsWith(accepted))) return refuse(503, "API_DOWN");
+  if (!ANSWERS.some((accepted) => kind.startsWith(accepted))) {
+    // the API's own cap on connections answers in plain text: it is busy, not gone
+    if (answer.status !== 503) return refuse(503, "API_DOWN");
+    const busy = refuse(503, "SERVER_BUSY");
+    busy.headers.set("retry-after", String(BUSY_RETRY_S));
+    return busy;
+  }
 
   const returned = new Headers({ "cache-control": "no-store" });
   for (const name of RETURNED) {

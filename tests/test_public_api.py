@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from fairrent import api, public_api
+from fairrent import api, public_api, public_store
 from fairrent.adapters.nsw_bond import AreaIndex
 from fairrent.config import Config
 from fairrent.public_store import PublicStore, PurgeStore, role_problems
@@ -314,7 +314,7 @@ def test_the_purge_drops_old_rate_records(web: Harness, cluster: Path) -> None:
     with connect(cluster, "admin") as admin:
         admin.execute(
             "INSERT INTO checkpoints.rate_hits (key, at) VALUES "
-            "(%s, now() - interval '25 hours'), (%s, now())",
+            "(%s, now() - interval '61 minutes'), (%s, now())",
             (MINE, THEIRS),
         )
     web.service.purge()
@@ -649,3 +649,47 @@ def test_requests_at_once_cannot_pass_the_limits(cluster: Path, web: Harness) ->
             pool.map(lambda n: store.admit_owned(f"run-{n}", "d4" * 32, who), range(12))
         )
     assert counted.count(None) == 20 and sorted(admitted) == ["busy"] * 11 + ["new"]
+
+
+# ---- ceilings for everyone together, from the load test ----------------------------------------
+
+
+def test_all_addresses_together_have_an_hourly_ceiling(
+    web: Harness, cluster: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(public_store, "RUNS_PER_HOUR_ALL", 3)
+    for n in range(3):
+        assert web.create(address=f"198.51.100.{n}").status_code == 202
+        web.jobs.run()  # only two may be working at once
+    refused = web.create(address="203.0.113.99")
+    assert code(refused) == (429, "SERVER_BUSY")
+    assert 3500 < int(refused.headers["Retry-After"]) <= 3600
+    age(cluster, 1.01)
+    assert web.create(address="203.0.113.99").status_code == 202
+
+
+def test_the_server_caps_requests_in_flight(cluster: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    given: list[dict[str, Any]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: given.append(kw))
+    add_lease(cluster)
+    public_api.serve(environment(cluster), port=8999, live=False, say=lambda _m: None)
+    assert given[0]["limit_concurrency"] == public_api.MAX_IN_FLIGHT == 64
+
+
+def test_all_addresses_together_have_a_ceiling_on_run_requests(
+    web: Harness, cluster: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(public_store, "HITS_PER_HOUR_ALL", 3)
+    refused_area = {"request": {**FORM, "area_text": "3000"}}
+    for n in range(3):
+        assert web.create(refused_area, address=f"198.51.100.{n}").status_code == 422
+    for _ in range(2):
+        refused = web.create(address="203.0.113.99")
+        assert code(refused) == (429, "SERVER_BUSY")
+        assert 3500 < int(refused.headers["Retry-After"]) <= 3600
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.rate_hits") == [(3,)]
+    with connect(cluster, "admin") as admin:
+        admin.execute("UPDATE checkpoints.rate_hits SET at = now() - interval '61 minutes'")
+    assert web.create(address="203.0.113.99").status_code == 202

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 import pytest
 from psycopg import errors
 
-from fairrent import checkpoints, cli, envfile, hosted
+from fairrent import checkpoints, cli, envfile, hosted, migrate
 from hostedsupport import HOSTED_ADMIN, HOSTED_ENV, host_env, hosted_cluster
 from pgsupport import connect
 
@@ -190,3 +191,117 @@ def test_the_command_reads_no_password_from_the_settings_file(
     assert cli.main(["hosted-setup", "--admin-user", "owner"]) == 2
     printed = "".join(capsys.readouterr())
     assert "FAIRRENT_API_PASSWORD must be set" in printed
+
+
+# ---- passwords sent as plain text (AC-135, ADR-0026) -------------------------------------------
+
+
+class Link:
+    """What the command looks at to decide how a password may travel."""
+
+    def __init__(self, host: str, ssl: bool, **parameters: str) -> None:
+        self.info = SimpleNamespace(host=host, get_parameters=lambda: parameters)
+        self.pgconn = SimpleNamespace(ssl_in_use=ssl)
+
+
+VERIFIED = {"sslmode": "verify-full", "sslrootcert": "system"}
+
+
+def test_plain_text_only_over_verified_tls_with_a_root_certificate() -> None:
+    assert hosted.plain_text_allowed(Link("db.example.net", True, **VERIFIED)) is True
+    # a local server keeps the hash: nothing needs the password itself there
+    assert hosted.plain_text_allowed(Link("/var/run/postgresql", False)) is False
+    assert hosted.plain_text_allowed(Link("127.0.0.1", False)) is False
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        Link("db.example.net", False, **VERIFIED),
+        Link("db.example.net", True, sslmode="require", sslrootcert="system"),
+        Link("db.example.net", True, sslmode="verify-ca", sslrootcert="system"),
+        Link("db.example.net", True, sslmode="verify-full"),
+    ],
+)
+def test_a_remote_server_without_that_gets_no_password(link: Link) -> None:
+    with pytest.raises(migrate.MigrationError, match="verify-full"):
+        hosted.plain_text_allowed(link)
+
+
+NEW = {role: f"{role}-new-{'abcdefgh' * 3}" for role in hosted.ROLE_PASSWORD_VARS}
+
+
+def test_the_server_is_given_the_password_and_keeps_only_a_hash(cluster: Path) -> None:
+    with connect(cluster, HOSTED_ADMIN) as admin:
+        hosted.set_plain_passwords(admin, NEW)
+    kept = one(cluster, "admin", "SELECT rolpassword FROM pg_authid WHERE rolname='fairrent_api'")
+    assert kept.startswith("SCRAM-SHA-256$")
+    assert NEW["fairrent_api"] not in (cluster / "log").read_text()
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "log_statement = 'ddl'",
+        "log_min_duration_statement = 0",
+        "log_min_duration_sample = 0",
+        "log_transaction_sample_rate = 1",
+    ],
+)
+def test_a_server_that_would_log_the_statement_gets_no_password(
+    cluster: Path, setting: str
+) -> None:
+    with connect(cluster, "admin") as superuser:
+        superuser.execute(f"ALTER ROLE {HOSTED_ADMIN} SET {setting}")
+    try:
+        with (
+            connect(cluster, HOSTED_ADMIN) as admin,
+            pytest.raises(migrate.MigrationError, match=setting.split()[0]) as refused,
+        ):
+            hosted.set_plain_passwords(admin, NEW)
+    finally:
+        with connect(cluster, "admin") as superuser:
+            superuser.execute(f"ALTER ROLE {HOSTED_ADMIN} RESET ALL")
+    assert "abcdefgh" not in str(refused.value)
+    assert "abcdefgh" not in (cluster / "log").read_text()
+
+
+def test_a_failed_statement_is_not_in_the_error(cluster: Path) -> None:
+    with (
+        connect(cluster, HOSTED_ADMIN) as admin,
+        pytest.raises(migrate.MigrationError) as failed,
+    ):
+        hosted.set_plain_passwords(admin, {"no_such_role": "secret-" + "abcdefgh" * 3})
+    assert "abcdefgh" not in str(failed.value)
+    assert failed.value.__cause__ is None and failed.value.__context__ is None
+
+
+def test_a_remote_server_is_given_the_passwords_this_way(
+    cluster: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[dict[str, str]] = []
+
+    def spy(conn: object, passwords: dict[str, str]) -> None:
+        given.append(passwords)
+        hosted_set(conn, passwords)
+
+    hosted_set = hosted.set_plain_passwords
+    monkeypatch.setattr(hosted, "set_plain_passwords", spy)
+    monkeypatch.setattr(hosted, "plain_text_allowed", lambda _conn: True)
+    with connect(cluster, HOSTED_ADMIN) as admin:
+        hosted.apply_hosted(admin, HOSTED_ENV)
+    assert [sorted(passwords) for passwords in given] == [sorted(hosted.ROLE_PASSWORD_VARS)]
+
+
+def test_an_unverified_remote_server_gets_nothing_at_all(
+    cluster: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    applied: list[object] = []
+    monkeypatch.setattr(hosted.dbconfig, "is_local", lambda _host: False)
+    monkeypatch.setattr(hosted.migrate, "apply_files", lambda *args: applied.append(args))
+    with (
+        connect(cluster, HOSTED_ADMIN) as admin,
+        pytest.raises(migrate.MigrationError, match="verify-full"),
+    ):
+        hosted.apply_hosted(admin, HOSTED_ENV)
+    assert applied == []

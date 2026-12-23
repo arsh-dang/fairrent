@@ -26,7 +26,7 @@ from fastapi import FastAPI, Header
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import JSONResponse, StreamingResponse
 
-from fairrent import api, ask, db, dbconfig, public
+from fairrent import api, ask, db, dbconfig, hardening, public
 from fairrent.adapters.errors import AdapterError
 from fairrent.adapters.nsw_bond import AreaIndex, load_area_index
 from fairrent.agent import rules
@@ -47,6 +47,7 @@ PURGE_EVERY_S = 3600.0
 ADDRESS_HEADER = "X-FairRent-Address"  # set by the web server from the platform's own header
 STREAMS_PER_ADDRESS = 2
 DB_WAIT_S = 10.0  # for a database slot, before 503
+MAX_IN_FLIGHT = 64  # connections the server holds at once; past it, 503 (load test, ADR-0025)
 
 
 class PublicRun(BaseModel):
@@ -170,7 +171,10 @@ class PublicService(api.Service):
             left = self._over.get(who, 0.0) - now
         if left <= 0:
             with self._db:
-                wait = self.store.hit(who)
+                full = self.store.hit(who)
+            if full and full[0] == "all":  # not this address's doing, so it is not remembered
+                raise api.ApiError(429, "SERVER_BUSY", retry_after=full[1])
+            wait = full[1] if full else None
             with self._mutex:
                 self._over = {key: until for key, until in self._over.items() if until > now}
                 if wait is not None:
@@ -225,6 +229,8 @@ class PublicService(api.Service):
         outcome = self.store.admit_owned(run_id, body.owner_hash, body.address_hash)
         if outcome == "busy":
             raise api.ApiError(429, "RUN_ACTIVE", retry_after=api.BUSY_RETRY_S)
+        if outcome == "full":
+            raise api.ApiError(429, "SERVER_BUSY", retry_after=self.store.room_in_s())
         if outcome == "new":
             return "new", 0  # nothing is spent, so there is nothing to reserve
         self._row(run_id)  # an expired run is not started a second time
@@ -344,6 +350,7 @@ def serve(
     say: Callable[[str], None] = print,
 ) -> int:
     """`fairrent serve` with FAIRRENT_MODE=public: check everything, then listen on loopback."""
+    hardening.make_undumpable()  # this process holds the database passwords
     try:
         settings = public.load_public(environ, from_file=from_file)
         if live:
@@ -398,7 +405,12 @@ def serve(
         import uvicorn
 
         uvicorn.run(  # no log config of its own: its records reach the filtered handler
-            create_app(service), host=api.HOST, port=port, access_log=False, log_config=None
+            create_app(service),
+            host=api.HOST,
+            port=port,
+            access_log=False,
+            log_config=None,
+            limit_concurrency=MAX_IN_FLIGHT,
         )
     finally:
         restore()

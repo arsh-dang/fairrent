@@ -136,6 +136,7 @@ def apply_files(
     files: list[tuple[Path, bytes]],
     passwords: dict[str, str],
     directory: Path,
+    set_passwords: Callable[[psycopg.Connection[Any], dict[str, str]], None] | None = None,
 ) -> list[str]:
     with conn.transaction():
         conn.execute(_BOOTSTRAP)
@@ -165,7 +166,7 @@ def apply_files(
         applied_now.append(path.stem)
     if _postgis_setup(conn, directory):
         applied_now.append("geo/postgis_setup")
-    _set_passwords(conn, passwords)
+    (set_passwords or _set_passwords)(conn, passwords)
     return applied_now
 
 

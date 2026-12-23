@@ -66,7 +66,25 @@ Fly.io, one machine running the web server and API, and Neon Postgres in Sydney 
 | Web | same machine: the API stays on loopback | [Vercel Hobby](https://vercel.com/docs/limits): the API would have to be public |
 
 - [Pooled Neon connections lack session advisory locks](https://neon.com/docs/connect/connection-pooling), which the run lock uses; the direct connection is required and start-up refuses a `-pooler` host.
-- The machine size is **not chosen**: memory is measured under load first (web server, API, data-tool child process, concurrent runs). 512 MB if the peak leaves a third spare, else 1 GB, which costs more than the $5 allowance.
+- Machine size: measured (below); **1 GB** recommended, which costs more than the $5 allowance. The user chooses.
+
+### One user, three processes
+The API, the data tools and the web server run as one non-root user. Each process that holds a database password makes itself non-dumpable (`hardening.py`), so the web server cannot read its environment. The flag is lost on exec: the data-tool process, started for each run, is readable for the few milliseconds of interpreter start-up. Closing that needs separate users under a root supervisor, which the non-root plan rules out. Accepted as a known limit.
+
+### Measured 2026-12-24
+`scripts/load_test.py`, arm64 container on a Mac, generated data about the size of the real set, database on loopback without TLS. Fly runs amd64, so figures carry about 25% headroom. Peak working set in MiB, sampled about twice a second (short spikes can be missed):
+
+| Visitors at once | idle | 5 | 20 | 60 | 150 |
+|---|---|---|---|---|---|
+| 512 MiB limit | 207 | 429 | 475 | 512 (the limit) | OOM-killed |
+| 1 GiB limit | 221 | 441 | 496 | 588 | 748 |
+
+- 748 plus 25% is 935, inside 1 GiB with little to spare. 512 MiB is too small: 20 visitors plus 25% already exceed it.
+- The frontend grows with traffic (to about 440); the API stays about 160 and each of the two working runs has a data-tool process of about 100.
+- Set the platform's concurrency hard limit (about 100) when deploying: nothing in the frontend bounds requests in flight.
+- A run takes about 10 seconds (median, start to approved) and keeps about 90 KB, hence the ceiling of 120 runs an hour from everyone together: about 260 MB over 24 hours. This counts tables and indexes, not the write-ahead history a host may also count; check Neon's storage accounting before launch.
+- The cap of 64 connections to the API is a chosen bound, not derived from a measurement; it was in place for these figures.
+- Run requests from everyone together are capped at 10,000 an hour (each is a row, kept one to two hours). A retry while the server is busy counts.
 
 ## Threat model
 | Threat | Control |

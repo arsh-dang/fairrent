@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from fairrent import dbconfig, migrate
@@ -24,6 +25,69 @@ ROLE_PASSWORD_VARS = {
     "fairrent_tools": "FAIRRENT_TOOLS_PASSWORD",
     "fairrent_purge": "FAIRRENT_PURGE_PASSWORD",
 }
+
+
+def plain_text_allowed(conn: Any) -> bool:
+    """Whether the role passwords travel as plain text. A hosted service such as Neon takes nothing
+    else, and they may only over `verify-full` TLS with a named root certificate. A local server
+    gets the hash, as `migrate` sends it. Any other remote connection is refused."""
+    if dbconfig.is_local(conn.info.host):
+        return False
+    used = conn.info.get_parameters()
+    if not (
+        conn.pgconn.ssl_in_use and used.get("sslmode") == "verify-full" and used.get("sslrootcert")
+    ):
+        raise migrate.MigrationError(
+            "passwords are sent only over verify-full TLS with a root certificate"
+        )
+    return True
+
+
+# What would put the statement, password included, in the server's log.
+_QUIET = (
+    ("log_statement", "none"),
+    ("log_min_duration_statement", "-1"),
+    ("log_min_duration_sample", "-1"),
+    ("log_transaction_sample_rate", "0"),
+)
+
+
+def set_plain_passwords(conn: psycopg.Connection[Any], passwords: dict[str, str]) -> None:
+    """`ALTER ROLE` with the password itself. Refused unless the server will not log it; nothing
+    of the statement or the driver's words is kept in the error."""
+    failure: migrate.MigrationError | None = None
+    role_in_error = ""
+    try:
+        with conn.transaction():
+            for name, value in _QUIET:
+                try:  # only a superuser, or a role granted the setting, may change it
+                    with conn.transaction():
+                        conn.execute(
+                            sql.SQL("SET LOCAL {} = {}").format(
+                                sql.Identifier(name), sql.Literal(value)
+                            )
+                        )
+                except psycopg.errors.InsufficientPrivilege:
+                    pass
+                row = conn.execute("SELECT current_setting(%s)", (name,)).fetchone()
+                found = next(iter(row.values())) if isinstance(row, dict) else row and row[0]
+                if found != value:
+                    raise migrate.MigrationError(
+                        f"the server would log the passwords: {name} must be {value}"
+                    )
+            for role, password in passwords.items():
+                role_in_error = role
+                conn.execute(
+                    sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(
+                        sql.Identifier(role), sql.Literal(password)
+                    )
+                )
+    except psycopg.Error as exc:
+        failure = migrate.MigrationError(
+            f"setting the password for role {role_in_error} failed ({type(exc).__name__})"
+        )
+    if failure is not None:  # outside the except block: no cause or context to read it from
+        raise failure
 
 
 def apply_hosted(
@@ -41,7 +105,8 @@ def apply_hosted(
         raise migrate.MigrationError("another setup is running")
     previous = conn.row_factory
     try:
-        applied = migrate.apply_files(conn, files, passwords, directory)
+        plain = set_plain_passwords if plain_text_allowed(conn) else None
+        applied = migrate.apply_files(conn, files, passwords, directory, plain)
         conn.row_factory = dict_row  # what the library's setup reads
         conn.execute("SET search_path = checkpoints")
         try:

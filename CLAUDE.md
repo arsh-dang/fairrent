@@ -22,6 +22,7 @@ Read docs/PROJECT_MEMORY.md at the start of every task. Spec: docs/SPEC.md. ADRs
 - MCP tools: validate inputs, return structured errors, never print to stdout (stdio transport).
 - Every tool result states `basis` (record|median). Never present a percentile from median-only data. Indicative ranges must be labelled as median-based and come from data, never from a fixed percentage.
 - Agent graph pauses for human approval before any report is final. Never bypass.
+- Public demo mode (SPEC 15, ADR-0025): no model and no model key, form input only; local mode is unchanged. Nothing is deployed without my say-so.
 - Secrets only in .env (gitignored). Never log or echo them (incl. GEMINI_API_KEY).
 - LLM calls only via agent/llm.py (ADR-0007). LLM never computes numbers; maths is SQL/Python. Free-tier model = synthetic input only.
 

@@ -99,14 +99,14 @@ The API, the data tools and the web server run as one non-root user. Each proces
 | 6 h | $2.13 | about $2.30 | no |
 | 24 h | $8.50 | $8.50 | **yes, by about $3.50** |
 
-Plus data out. Anything that keeps calling the site keeps it awake: **no outside uptime check** (it replaces the monitoring line below), and crawlers count.
+Plus data out. Anything that keeps calling the site keeps it awake: **no outside uptime check**, and crawlers count.
 
 ### Waking
 A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s and the API in 3.7 to 4.7 s (three starts; a shared Fly CPU and waking Neon will be slower). So the web says it is waking and retries for up to a minute (SPEC AC-136). While stopped nothing is purged: an expired run is already unreadable and is deleted at the next start.
 
 ### Neon history and the certificate (before task 9)
 - Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and at first retention was left at its default. **Superseded the same day (user): retention is set to 0**, since the rent data reloads from its source and a deleted visitor run should not stay recoverable. This gives up point-in-time restore. To be confirmed in the console before launch (it read 6 hours on 2026-12-24).
-- `hosted-setup` from the Mac: `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` (Neon's chain ends at ISRG Root X1 / X2; that file holds both). Not yet tried against Neon. Do not use `system` with psycopg's bundled libpq.
+- `hosted-setup` from the Mac: `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` (Neon's chain ends at ISRG Root X1 / X2; that file holds both). Used against Neon on 2026-12-24. Do not use `system` with psycopg's bundled libpq.
 
 ### Deploy
 `fly deploy --ha=false`. Without it Fly creates two machines (<https://docs.fly.io/launch/scale-count>), and the limits and running checks live in one process.
@@ -119,7 +119,7 @@ A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s
 | DNS rebinding or wrong host | exact public host name accepted |
 | Prompt injection, quota theft | no model and no key |
 | Text injection into a report | only matched postcodes, numbers and fixed choices are accepted |
-| Database exhaustion | per-address and global limits; statement timeouts on both runtime roles; expiry; alert on size and compute hours |
+| Database exhaustion | per-address and global limits; statement timeouts on both runtime roles; expiry; weekly manual check of size and compute hours |
 | Spoofed client address | platform header only; the machine takes traffic only through the platform |
 | Secret leak | host secret store; never in the image, repository or logs; built-bundle scan stays |
 | Database exposure | TLS with certificate check (ADR-0012); no superuser at runtime; data-tool role read-only; API role without `CREATE`, separate purge role (choice 3) |
@@ -128,9 +128,10 @@ A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s
 | Operator's machine or data | the hosted database is a separate copy of public data |
 
 ## Deploy, rollback, monitoring
-- **Deploy:** a separate workflow, started by hand, from `master` only, after CI passes; `permissions: contents: read`; actions pinned to full SHAs; a deploy token limited to the one app, held in a GitHub environment. Whether a required reviewer is available on that environment on the current plan is not checked. Migrations are a separate hand-run step with credentials that are not on the machine.
-- **Rollback:** redeploy the previous image by digest. Migrations only add, so old code still runs. Kill switch: stop the app.
-- **Monitoring:** a health route that does not touch the database; no outside uptime check (it would keep the machine awake); daily counts of runs, 429s and 5xx; alerts on machine memory, Neon compute hours and size.
+Written 2026-12-24, not yet run: `.github/workflows/deploy.yml` and `docs/runbooks/deploy.md` (SPEC AC-140).
+- **Deploy:** started by hand, from `master`, only for a commit whose CI passed; the GitHub environment `production` requires the owner's approval and holds a deploy token limited to the one app. One machine (`--ha=false`, checked after). Migrations are a separate hand-run step with credentials that are not on the machine.
+- **Rollback:** the same workflow redeploys an earlier image of the app. Migrations only add, so old code still runs. Kill switch: scale to no machine.
+- **Monitoring:** a health route that does not touch the database; no outside uptime check (it would keep the machine awake); a weekly look at Fly's metrics, Neon's usage and the day's run counts. **No automatic alerts**: Fly has none built in, and none are set up.
 
 ## Done by hand by the user
 1. Fly.io account and card; the app; a deploy token; the machine's secrets (`fly secrets set`), typed by the user.

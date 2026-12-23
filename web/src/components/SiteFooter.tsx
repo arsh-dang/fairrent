@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 
 import { Credit } from "@/components/Credit";
+import { usePublic } from "@/components/PublicMode";
 import { AUTHOR, CREDITS, GENERAL_INFORMATION, LINKEDIN_URL, REPO_URL } from "@/lib/credits";
 import { WRAP } from "@/lib/gutter";
 import { NAV_LINK } from "@/lib/styles";
@@ -11,6 +12,7 @@ import { useHowHref } from "@/lib/useHowHref";
 
 export function SiteFooter() {
   const how = useHowHref();
+  const isPublic = usePublic();
   return (
     <footer className="mt-chapter border-t border-hairline text-caption">
       <div className={`${WRAP} pt-roomy pb-xl`}>
@@ -27,6 +29,16 @@ export function SiteFooter() {
             <Link href="/about" prefetch={false} className={NAV_LINK}>
               About
             </Link>
+            {isPublic && (
+              <>
+                <Link href="/privacy" prefetch={false} className={NAV_LINK}>
+                  Privacy
+                </Link>
+                <Link href="/examples" prefetch={false} className={NAV_LINK}>
+                  Recorded example
+                </Link>
+              </>
+            )}
             <a href={REPO_URL} rel="noreferrer" className={NAV_LINK}>
               GitHub
             </a>

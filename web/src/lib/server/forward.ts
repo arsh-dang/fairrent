@@ -2,7 +2,8 @@
 // the bearer header, and passes nothing else through in either direction (ADR-0019).
 import "server-only";
 
-import { allowedHost, sameOrigin } from "@/lib/guard";
+import { allowedHost, publicMode, sameOrigin } from "@/lib/guard";
+import { clientAddress, visitorOf } from "@/lib/server/visitor";
 
 const MAX_BODY_BYTES = 4096;
 const TIMEOUT_MS = 30_000;
@@ -52,6 +53,13 @@ export async function forward(
   if (!Number.isInteger(port) || port <= 0) return refuse(503, "API_DOWN");
 
   const headers = new Headers(token ? { authorization: `Bearer ${token}` } : {});
+  if (publicMode()) {
+    // built here every time: the browser's own headers of these names are never copied
+    const visitor = visitorOf(request.headers);
+    const address = clientAddress(request.headers);
+    if (visitor) headers.set("x-fairrent-visitor", visitor);
+    if (address) headers.set("x-fairrent-address", address);
+  }
   let body: Uint8Array<ArrayBuffer> | undefined;
   if (request.method === "POST") {
     if (!request.headers.get("content-type")?.startsWith("application/json")) {

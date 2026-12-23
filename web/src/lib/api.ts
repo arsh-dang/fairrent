@@ -1,6 +1,13 @@
 // Reading what the proxy answers (SPEC 14). Nothing from a response is shown as it is.
 
-export type Refused = { code: string; retryAfter: string | null; fields: string[] };
+export type Refused = {
+  code: string;
+  retryAfter: string | null;
+  fields: string[];
+  uncoveredState: string | null;
+  /** suburb names from the server's own list */
+  candidates: string[];
+};
 
 const CODE = /^[A-Z_]{1,40}$/;
 
@@ -10,10 +17,12 @@ export async function readJson(answer: Response): Promise<Record<string, unknown
 }
 
 export function refused(answer: Response, body: Record<string, unknown>): Refused {
-  const error = (body.error ?? {}) as { code?: unknown; fields?: unknown };
+  const error = (body.error ?? {}) as Record<string, unknown>;
   return {
     code: typeof error.code === "string" && CODE.test(error.code) ? error.code : "INTERNAL",
     retryAfter: answer.headers.get("retry-after"),
     fields: Array.isArray(error.fields) ? error.fields.map(String) : [],
+    uncoveredState: typeof error.uncovered_state === "string" ? error.uncovered_state : null,
+    candidates: Array.isArray(error.candidates) ? error.candidates.slice(0, 10).map(String) : [],
   };
 }

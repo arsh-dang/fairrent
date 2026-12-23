@@ -15,7 +15,13 @@ const config: NextConfig = {
   reactStrictMode: true,
   // no AGENTS.md written into the project, and no MCP endpoint on the development server
   agentRules: false,
-  experimental: { mcpServer: false, agentUpgrade: false, agentFeedback: false },
+  experimental: {
+    mcpServer: false,
+    agentUpgrade: false,
+    agentFeedback: false,
+    // with a proxy.ts every body is held in memory first, 10 MB by default; the API takes 4 KB
+    proxyClientMaxBodySize: 8192,
+  },
   // a lock file higher up must not move the project root
   turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
 };

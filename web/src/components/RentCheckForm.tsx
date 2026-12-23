@@ -4,6 +4,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 
 import { DemoNote } from "@/components/DemoNote";
 import { Notice } from "@/components/Notice";
+import { usePublic } from "@/components/PublicMode";
 import {
   check,
   type Errors,
@@ -37,6 +38,7 @@ const INPUT =
 
 export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => void }) {
   const id = useId();
+  const isPublic = usePublic();
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -72,7 +74,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
     }
     busy.current = true;
     setSending(true);
-    const started = await startRun(request, attempt.current.key);
+    const started = await startRun(request, attempt.current.key, isPublic);
     busy.current = false;
     setSending(false);
     if ("runId" in started) return onStarted(started.runId);

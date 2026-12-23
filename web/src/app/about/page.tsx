@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { FlowDiagram } from "@/components/FlowDiagram";
 import { AUTHOR, AUTHOR_GITHUB, LINKEDIN_URL, REPO_URL } from "@/lib/credits";
+import { publicMode } from "@/lib/guard";
 import { GUTTER } from "@/lib/gutter";
 import results from "@/lib/results.json";
 import { PROSE_LINK } from "@/lib/styles";
@@ -41,11 +43,20 @@ const SECTIONS = [
   },
 ] as const;
 
+// what differs on the public site, which has no model (AC-134)
+const PUBLIC_TEXT: Record<string, string> = {
+  "Human approval":
+    "The graph stops before any report is final. A person approves the draft or rejects it. On this site an undecided draft expires after 24 hours.",
+  Security:
+    "On this site only the web server can be reached; the API and database are not open to visitors. The browser never holds the API token, and code computes every figure.",
+};
+
 const file = (path: string) => `${REPO_URL}/blob/master/${path}`;
 
 const STACK = ["LangGraph", "MCP", "FastAPI", "Postgres / PostGIS", "Next.js", "Playwright"];
 
 export default function About() {
+  const isPublic = publicMode();
   return (
     <main className={`w-full flex-1 py-section ${GUTTER}`}>
       <div className="mx-auto max-w-search">
@@ -55,6 +66,17 @@ export default function About() {
           An agent that checks a weekly rent against recorded leases, and waits for you before it
           calls anything final.
         </p>
+        {isPublic && (
+          <p className="mt-md rounded-card bg-surface-soft p-md">
+            This public demo runs without an AI model: you fill in the form and code writes the
+            report. The rest of this page describes the full project, which also uses a model when
+            run on your own computer. See a{" "}
+            <Link href="/examples" prefetch={false} className={PROSE_LINK}>
+              recorded example
+            </Link>
+            .
+          </p>
+        )}
 
         </div>
 
@@ -78,7 +100,7 @@ export default function About() {
         {SECTIONS.map((section) => (
           <section key={section.title} className="mt-section">
             <h2 className="text-headline">{section.title}</h2>
-            <p className="mt-md">{section.text}</p>
+            <p className="mt-md">{(isPublic && PUBLIC_TEXT[section.title]) || section.text}</p>
             <ul aria-label={`Decisions about ${section.title}`} className="mt-md grid gap-sm">
               {section.adrs.map(([name, title]) => (
                 <li key={name}>

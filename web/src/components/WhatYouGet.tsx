@@ -1,5 +1,8 @@
+"use client";
+
 // What a report holds, beside a preview made of the hero card's made-up home. No real places.
 import { Icon, ICON_TILE } from "@/components/Icon";
+import { usePublic } from "@/components/PublicMode";
 import { WRAP } from "@/lib/gutter";
 import sample from "@/lib/sample.json";
 
@@ -10,6 +13,9 @@ const POINTS = [
 ] as const;
 
 export function WhatYouGet() {
+  const isPublic = usePublic();
+  // negotiation points are written by a model, which public mode does not have (AC-134)
+  const points = isPublic ? POINTS.filter(([title]) => title !== "Negotiation points") : POINTS;
   return (
     <section aria-labelledby="get-title" className={`${WRAP} grid gap-section pb-section split:grid-cols-2 split:items-center md:pb-chapter`}>
       <div>
@@ -20,7 +26,7 @@ export function WhatYouGet() {
           A short report you can take into a conversation with the agent or landlord.
         </p>
         <ul className="mt-lg">
-          {POINTS.map(([title, text, icon]) => (
+          {points.map(([title, text, icon]) => (
             <li key={title} className="flex gap-md border-b border-hairline py-md last:border-b-0">
               <span className={ICON_TILE}>
                 <Icon d={icon} />
@@ -50,13 +56,15 @@ export function WhatYouGet() {
               </li>
             ))}
           </ul>
-          <div className="mt-md rounded-card bg-surface-soft p-md text-caption">
-            <p className="text-label">Negotiation points</p>
-            <p className="mt-xxs text-ink-muted">
-              Ask for a reduction based on how the rent compares with recent leases.
-            </p>
-            <p className="mt-xxs text-ink-muted">Compare it with the cheaper areas listed above.</p>
-          </div>
+          {!isPublic && (
+            <div className="mt-md rounded-card bg-surface-soft p-md text-caption">
+              <p className="text-label">Negotiation points</p>
+              <p className="mt-xxs text-ink-muted">
+                Ask for a reduction based on how the rent compares with recent leases.
+              </p>
+              <p className="mt-xxs text-ink-muted">Compare it with the cheaper areas listed above.</p>
+            </div>
+          )}
         </div>
       </div>
     </section>

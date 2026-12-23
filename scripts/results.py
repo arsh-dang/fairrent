@@ -57,9 +57,11 @@ def count(part: str) -> object:
             run = ["pnpm", "--dir", "web", "exec", "vitest", "run", "--reporter=json"]
             _run([*run, f"--outputFile={report}"])
             return int(json.loads(report.read_text(encoding="utf-8"))["numPassedTests"])
-    return _found(
-        r"Total: (\d+) tests",
-        _run(["pnpm", "--dir", "web", "exec", "playwright", "test", "--list"]),
+    listed = ["pnpm", "--dir", "web", "exec", "playwright", "test", "--list"]
+    # local mode and public mode each have their own configuration
+    return sum(
+        _found(r"Total: (\d+) tests", _run([*listed, *extra]))
+        for extra in ([], ["-c", "playwright.public.config.ts"])
     )
 
 

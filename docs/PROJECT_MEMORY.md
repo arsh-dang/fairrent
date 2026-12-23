@@ -4,7 +4,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 
 ## Current status
 - 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
-- 2026-12-23: PUBLIC MODE, tasks 1-6 of 8 committed, not pushed (ADR-0025). Task 7 (web) next.
+- 2026-12-23: PUBLIC MODE, tasks 1-7 of 8 committed, not pushed (ADR-0025). Task 8 (container, load test) next.
 
 ## Decisions made
 - 2026-12-23 DECISION (user; ADR-0025 choices): hosted baseline + no-superuser admin command; area list loaded at startup (reload on deploy); separate least-privilege purge role. Commit ADR-0025 as Proposed; build tasks 1-8 in order, spec-first and test-first, reviewers per stopping rule, one commit each, no push; ask before downloading Docker base images (named, pinned by digest); stop after task 8 with memory numbers. Deploy and Neon (9-11) not started.

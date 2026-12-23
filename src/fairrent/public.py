@@ -54,16 +54,21 @@ def mode(environ: Mapping[str, str]) -> str:
     return value
 
 
+def refused_names(*sources: Mapping[str, str]) -> list[str]:
+    """What public mode refuses to start with, by name (AC-126). Each source is looked at on its
+    own: a blank value in one must not hide the other's."""
+    found = {n for source in sources for n in forbidden_debug_settings(source)}
+    found |= {n for s in sources for n in s if n in FORBIDDEN or n.startswith(TRACING_PREFIXES)}
+    return sorted(found)
+
+
 def load_public(
     environ: Mapping[str, str], *, from_file: Mapping[str, str] | None = None
 ) -> PublicSettings:
     """Check everything and report every problem at once, by name only (AC-126). `from_file` is
     what the settings file holds: looked at to refuse, never to take a value."""
     held = from_file or {}
-    # each source on its own: a blank value in one must not hide the other's
-    found = {n for source in (environ, held) for n in forbidden_debug_settings(source)}
-    found |= {n for n in (*environ, *held) if n in FORBIDDEN or n.startswith(TRACING_PREFIXES)}
-    refused = sorted(found)
+    refused = refused_names(environ, held)
     problems = [f"{name} is set; public mode refuses it" for name in refused]
     problems += [f"{name} is not set" for name in REQUIRED if not environ.get(name, "")]
     host = environ.get("FAIRRENT_DB_HOST", "").strip()

@@ -1,4 +1,7 @@
+"use client";
+
 import { Icon, ICON_TILE } from "@/components/Icon";
+import { usePublic } from "@/components/PublicMode";
 import { WRAP } from "@/lib/gutter";
 
 const STEPS = [
@@ -7,17 +10,26 @@ const STEPS = [
   ["Review and approve", "Read the draft, ask for changes, then approve. Nothing is final before that.", "M5 12l5 5 9-10"],
 ] as const;
 
+// public mode has no model and no change requests (AC-134)
+const PUBLIC_REVIEW = [
+  "Review and approve",
+  "Read the draft, then approve or reject it. Nothing is final before that.",
+  STEPS[2][2],
+] as const;
+
 export function HowItWorks() {
+  const isPublic = usePublic();
+  const steps = isPublic ? [STEPS[0], STEPS[1], PUBLIC_REVIEW] : STEPS;
   return (
     <section id="how" aria-labelledby="how-title" className={`${WRAP} py-section md:py-chapter`}>
       <h2 id="how-title" className="text-heading">
         How it works
       </h2>
       <p className="mt-sm max-w-sample text-intro text-ink-muted">
-        Three steps. The figures come from data, and the advice only goes out once you&apos;ve read it.
+        Three steps. The figures come from data, and a report is only final once you&apos;ve read it.
       </p>
       <ol aria-labelledby="how-title" className="mt-xxl grid gap-lg md:grid-cols-3">
-        {STEPS.map(([title, text, icon], index) => (
+        {steps.map(([title, text, icon], index) => (
           <li key={title} className="rounded-feature border border-hairline p-snug">
             <span className={ICON_TILE}>
               <Icon d={icon} />

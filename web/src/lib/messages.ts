@@ -56,6 +56,21 @@ function wait(header: string | null): string {
   return `Try again in ${count} ${unit}${count === 1 ? "" : "s"}.`;
 }
 
+/** Why public mode would not take an area (AC-129), or null for any other code. */
+export function areaMessage(
+  code: string,
+  uncoveredState: string | null,
+  candidates: string[],
+): string | null {
+  if (code === "OUT_OF_COVERAGE") return reasonMessage(code, uncoveredState);
+  if (code === "AMBIGUOUS_AREA") {
+    const which = candidates.length ? `: ${candidates.join(", ")}` : "";
+    return `More than one suburb has that name${which}. Enter the full name or the 4-digit postcode.`;
+  }
+  if (code === "INVALID_INPUT") return "Enter a suburb name or a 4-digit postcode.";
+  return null;
+}
+
 /** A request the API or the proxy refused. `fallback` says what was being tried. */
 export function refusalMessage(code: string, retryAfter: string | null, fallback: string): string {
   switch (code) {
@@ -64,6 +79,10 @@ export function refusalMessage(code: string, retryAfter: string | null, fallback
     case "SERVER_BUSY":
     case "TOO_MANY_STREAMS":
       return `The server is busy. ${wait(retryAfter)}`;
+    case "RUN_ACTIVE":
+      return `Your last check is already being checked. ${wait(retryAfter)}`;
+    case "TOO_MANY_REQUESTS":
+      return `Too many requests. ${wait(retryAfter)}`;
     case "SPEND_LIMIT":
       return `Today's spending limit is reached. ${wait(retryAfter)}`;
     case "MODEL_QUOTA":

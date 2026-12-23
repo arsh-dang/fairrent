@@ -279,9 +279,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"config error: {exc}", file=sys.stderr)
             return 2
         if chosen == "public":
-            print("config error: FAIRRENT_MODE=public is not complete yet for web", file=sys.stderr)
-            return 2
-
+            try:
+                held = envfile.contents()  # looked at to refuse, never to take a value (AC-126)
+            except envfile.EnvFileError as exc:  # names a line or a key, never a value
+                print(f"config error: {exc}", file=sys.stderr)
+                return 2
+            return web.run_web(os.environ, port=args.port, api_port=args.api_port, from_file=held)
         return web.run_web(args.env, port=args.port, api_port=args.api_port)
     if args.command == "purge":
         return _with_redaction(args, _purge_with)

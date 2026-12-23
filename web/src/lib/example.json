@@ -1,0 +1,64 @@
+{
+  "request": "Is $620/week fair for a 3 bed house in Area A?",
+  "model": "gemini-3.5-flash-lite",
+  "view": {
+    "subject": "3-bedroom house, Area A",
+    "asking": "$620",
+    "basis": "record",
+    "basis_label": "Made-up lease records",
+    "records": "30",
+    "median": "$540",
+    "gap": "$80 (14.8%) above the median",
+    "verdict": "above",
+    "verdict_text": "The asking rent of $620 is above the typical range of recent leases; it is $80 (14.8%) above the median.",
+    "percentile": "92nd",
+    "fair_range": "$500 to $580",
+    "nearby_cheaper": [
+      {
+        "area": "Area B",
+        "median": "$520",
+        "cheaper_by": "$20"
+      }
+    ],
+    "nearby_compared": true,
+    "nearby_baseline": "Area A",
+    "nearby_shown": true,
+    "sections": [
+      {
+        "title": "What this means",
+        "lines": [
+          "This rent is higher than what similar homes here have been going for. You have grounds to ask for less."
+        ]
+      },
+      {
+        "title": "Negotiation points",
+        "lines": [
+          "Discuss how the property compares to typical leases in the area and explore potential adjustments to the asking price.",
+          "Inquire about the property's specific features that may justify the price relative to the broader market.",
+          "Compare the costs against the cheaper areas listed above to support a discussion on value."
+        ]
+      }
+    ],
+    "caveats": [
+      "Based on made-up lease records, not advertised asking rents.",
+      "Covers an invented six-month period.",
+      "In this data, house includes terraces, townhouses and semi-detached homes.",
+      "General information, not advice."
+    ],
+    "sources": [
+      "Made-up figures, invented for this example. No rental data was used."
+    ],
+    "range": {
+      "label": "Typical range",
+      "text": "Asking $620 is above the typical range of $500 to $580; the median is $540.",
+      "low": "$500",
+      "high": "$580",
+      "median": "$540",
+      "asking": "$620",
+      "low_at": 8.0,
+      "high_at": 64.0,
+      "median_at": 36.0,
+      "asking_at": 92.0
+    }
+  }
+}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Notice } from "@/components/Notice";
+import { usePublic } from "@/components/PublicMode";
 import type { Decision, Problem } from "@/lib/run";
 
 export const NOTES_MAX = 500;
@@ -28,6 +29,7 @@ type Props = {
 
 export function ReviewControls(props: Props) {
   const { revisionsLeft, hasPoints, sending, refusal, notes, onNotes, onDecide } = props;
+  const isPublic = usePublic(); // no writer there, so nothing about changes (AC-134)
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -168,7 +170,7 @@ export function ReviewControls(props: Props) {
             </button>
           </div>
         )}
-        {revisionsLeft === 0 && (
+        {revisionsLeft === 0 && !isPublic && (
           <p className="mt-base text-caption text-ink-muted">
             {hasPoints ? "No more changes can be requested." : "This report has nothing to redraft."}
           </p>

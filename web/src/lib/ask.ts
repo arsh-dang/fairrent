@@ -1,7 +1,7 @@
 // The Ask form's values: what is valid, and starting a run (SPEC AC-100, AC-102). The bounds
 // mirror the API's `FormRequest`; the API checks them again and is the one that counts.
 import { readJson, refused } from "@/lib/api";
-import { refusalMessage } from "@/lib/messages";
+import { areaMessage, refusalMessage } from "@/lib/messages";
 import { isRunId } from "@/lib/runId";
 
 export const FIELDS = [
@@ -69,19 +69,26 @@ function refusal(code: string, retryAfter: string | null = null, named: string[]
   return { refusal: { code, message, fields } };
 }
 
-export async function startRun(request: RentRequest, key: string): Promise<Started> {
+export async function startRun(
+  request: RentRequest,
+  key: string,
+  isPublic = false,
+): Promise<Started> {
   let answer: Response;
   try {
     answer = await fetch("/api/runs", {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": key },
-      body: JSON.stringify({ request, synthetic: true }),
+      // public mode takes the form's values and nothing else (AC-128)
+      body: JSON.stringify(isPublic ? { request } : { request, synthetic: true }),
     });
   } catch {
     return refusal("API_DOWN");
   }
   const body = await readJson(answer);
   if (answer.ok && isRunId(body.run_id)) return { runId: body.run_id };
-  const { code, retryAfter, fields } = refused(answer, body);
+  const { code, retryAfter, fields, uncoveredState, candidates } = refused(answer, body);
+  const area = areaMessage(code, uncoveredState, candidates);
+  if (area) return { refusal: { code, message: area, fields: ["area_text"] } };
   return refusal(code, retryAfter, fields);
 }

@@ -137,3 +137,79 @@ def test_there_is_no_host_option() -> None:
 
     with pytest.raises(SystemExit):
         cli.main(["web", "--host", "0.0.0.0"])  # noqa: S104
+
+
+# ---- public mode (SPEC 15, AC-133) -------------------------------------------------------------
+
+PUBLIC = {
+    "FAIRRENT_MODE": "public",
+    "FAIRRENT_API_TOKEN": TOKEN,
+    "FAIRRENT_PUBLIC_HOST": "fairrent.example.dev",
+    "FAIRRENT_API_PASSWORD": "a-database-password",
+    "FAIRRENT_ADDRESS_SECRET": "s" * 40,
+    "PATH": "/usr/bin",
+    "NODE_OPTIONS": "--require /tmp/evil.js",
+}
+
+
+def test_the_public_frontend_listens_for_the_platform_and_gets_no_secret(tmp_path: Path) -> None:
+    binary = installed(tmp_path)
+    code, ran, said = start(tmp_path, PUBLIC, port=8080, api_port=8000)
+    assert code == 0, said
+    argv, env, _ = ran.calls[0]
+    assert argv == [str(binary), "start", "-H", "0.0.0.0", "-p", "8080"]  # noqa: S104
+    assert env == {
+        "PATH": "/usr/bin",
+        "FAIRRENT_MODE": "public",
+        "FAIRRENT_PUBLIC_HOST": "fairrent.example.dev",
+        "FAIRRENT_API_TOKEN": TOKEN,
+        "FAIRRENT_API_PORT": "8000",
+        "FAIRRENT_WEB_PORT": "8080",
+        "NEXT_TELEMETRY_DISABLED": "1",
+    }
+
+
+@pytest.mark.parametrize(
+    "host", ["", "https://fairrent.example.dev", "a.dev/path", "a.dev b.dev", "*.dev", "-a.dev"]
+)
+def test_the_public_frontend_needs_one_exact_host(tmp_path: Path, host: str) -> None:
+    installed(tmp_path)
+    code, ran, said = start(
+        tmp_path, {**PUBLIC, "FAIRRENT_PUBLIC_HOST": host}, port=8080, api_port=8000
+    )
+    assert code == 2 and ran.calls == [] and "FAIRRENT_PUBLIC_HOST" in said[0]
+
+
+@pytest.mark.parametrize("name", ["GEMINI_API_KEY", "LANGSMITH_TRACING", "PGPASSWORD"])
+def test_the_public_frontend_refuses_what_public_mode_refuses(tmp_path: Path, name: str) -> None:
+    installed(tmp_path)
+    code, ran, said = start(tmp_path, {**PUBLIC, name: "1"}, port=8080, api_port=8000)
+    assert code == 2 and ran.calls == [] and name in said[0]
+
+
+def test_the_public_frontend_looks_in_the_settings_file_too(tmp_path: Path) -> None:
+    installed(tmp_path)
+    code, ran, said = start(
+        tmp_path, PUBLIC, port=8080, api_port=8000, from_file={"MODEL_NAME": "x"}
+    )
+    assert code == 2 and ran.calls == [] and "MODEL_NAME" in said[0]
+
+
+def test_the_command_line_hands_the_settings_file_over_to_be_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fairrent import cli, envfile
+
+    installed(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # the real launcher replaces this process: it must never get that far here
+    monkeypatch.setattr(os, "execve", lambda *_a: pytest.fail("a server would have started"))
+    path = tmp_path / envfile.FILE_NAME
+    path.write_text("MODEL_NAME=x\n")
+    path.chmod(0o600)
+    monkeypatch.setattr(envfile, "_default_directory", lambda: tmp_path)
+    for name, value in PUBLIC.items():
+        if name not in ("PATH", "NODE_OPTIONS"):
+            monkeypatch.setenv(name, value)
+    assert cli.main(["web"]) == 2
+    assert "MODEL_NAME" in "".join(capsys.readouterr())

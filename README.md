@@ -8,7 +8,9 @@ It is a portfolio project that runs on your own machine, with New South Wales da
 
 ## Example
 
-A [live run](docs/examples/first-run.md) on real NSW bond lodgements, with a made-up asking rent: *2-bed unit in postcode 2300, $900/week*.
+A [live run](docs/examples/first-run.md) on real NSW bond lodgements, with a made-up asking rent: *2-bed unit in postcode 2300, $900/week*. The report as approved in the web app:
+
+<img src="docs/screenshots/live-report-2300.png" width="470" alt="Approved report for a 2-bedroom unit in postcode 2300 asking $900: above typical, median $740, 179 recent leases, 84th percentile, typical range $625 to $850, two cheaper areas nearby and three negotiation points.">
 
 © State of New South Wales. For current information go to www.nsw.gov.au.
 

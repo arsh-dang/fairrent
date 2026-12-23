@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { getRun, type Problem, type Progress, type Run, watchSteps } from "@/lib/run";
+import { unreachable, whileWaking } from "@/lib/waking";
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
@@ -15,7 +16,8 @@ const pause = (ms: number, signal: AbortSignal) =>
   });
 
 /** Follows a run until it stops running or cannot be read; stops when the caller goes away. */
-export function useRun(runId: string, pollMs: number) {
+export function useRun(runId: string, pollMs: number, isPublic = false) {
+  const [waking, setWaking] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -26,9 +28,20 @@ export function useRun(runId: string, pollMs: number) {
     const { signal } = controller;
     void (async () => {
       while (!signal.aborted) {
-        const read = await getRun(runId, signal);
+        const ask = (one: AbortSignal) => getRun(runId, one);
+        const read = isPublic
+          ? await whileWaking(
+              ask,
+              (answer) => "problem" in answer && answer.problem.code === "API_DOWN",
+              (now) => !signal.aborted && setWaking(now),
+              signal,
+            )
+          : await ask(signal);
         if (signal.aborted) return;
-        if ("problem" in read) return setProblem(read.problem);
+        if ("problem" in read) {
+          const { code, message } = read.problem;
+          return setProblem(isPublic ? { code, message: unreachable(code, message) } : read.problem);
+        }
         setRun(read.run);
         // a stopped run has no progress: the next one must not start from this one's
         if (read.run.status !== "running") return setProgress(null);
@@ -38,7 +51,7 @@ export function useRun(runId: string, pollMs: number) {
       }
     })();
     return () => controller.abort();
-  }, [runId, pollMs, attempt]);
+  }, [runId, pollMs, attempt, isPublic]);
 
   const retry = () => {
     setProblem(null);
@@ -50,5 +63,5 @@ export function useRun(runId: string, pollMs: number) {
     setProgress(null);
     retry();
   };
-  return { run, progress, problem, retry, reload };
+  return { run, progress, problem, retry, reload, waking };
 }

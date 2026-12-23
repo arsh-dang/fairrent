@@ -1,7 +1,7 @@
 # 25. Public demo mode
 
 Date: 2026-12-23
-Status: Proposed (2026-12-23). The decision and the three choices below are the user's; nothing is deployed. It supersedes ADR-0017 and ADR-0019 **for public mode only**; local mode is unchanged.
+Status: Accepted (2026-12-24, by the user, after two rounds of review). Nothing is deployed. It supersedes ADR-0017 and ADR-0019 **for public mode only**; local mode is unchanged.
 
 ## Context
 The app is built for one user on their own machine: a shared bearer token, one configured approver, a web server and API that listen on loopback only. A live demo has anonymous visitors.
@@ -61,12 +61,12 @@ Fly.io, one machine running the web server and API, and Neon Postgres in Sydney 
 
 | | Chosen | Not chosen |
 |---|---|---|
-| API | [Fly.io](https://docs.fly.io/about/pricing): $5 of usage a month with a card; shared-cpu-1x 512 MB $3.69, 1 GB $6.70 a month running; egress $0.04/GB Asia-Pacific. A running machine keeps the background run | [Cloud Run](https://cloud.google.com/run/pricing): background work needs [instance-based billing](https://docs.cloud.google.com/run/docs/configuring/billing-settings) |
+| API | [Fly.io](https://docs.fly.io/about/pricing): $5 of usage a month with a card; shared-cpu-1x 512 MB $3.69, 1 GB $6.70 a month running (`iad` prices; Sydney below); egress $0.04/GB Asia-Pacific. A running machine keeps the background run | [Cloud Run](https://cloud.google.com/run/pricing): background work needs [instance-based billing](https://docs.cloud.google.com/run/docs/configuring/billing-settings) |
 | Database | [Neon](https://neon.com/pricing): 1 GB and 100 CU-hours a month free, sleeps after 5 minutes, PostGIS, [Postgres 18](https://neon.com/docs/postgresql/postgres-version-policy), [Sydney](https://neon.com/docs/introduction/regions) | [Supabase](https://supabase.com/pricing): 500 MB free, paused after a week idle |
 | Web | same machine: the API stays on loopback | [Vercel Hobby](https://vercel.com/docs/limits): the API would have to be public |
 
 - [Pooled Neon connections lack session advisory locks](https://neon.com/docs/connect/connection-pooling), which the run lock uses; the direct connection is required and start-up refuses a `-pooler` host.
-- Machine size: measured (below); **1 GB** recommended, which costs more than the $5 allowance. The user chooses.
+- Machine size: **1 GB** (user, 2026-12-24), stopping when idle and starting on a request, `min_machines_running = 0` (`fly.toml`, with a hard limit of 100 requests in flight).
 
 ### One user, three processes
 The API, the data tools and the web server run as one non-root user. Each process that holds a database password makes itself non-dumpable (`hardening.py`), so the web server cannot read its environment. The flag is lost on exec: the data-tool process, started for each run, is readable for the few milliseconds of interpreter start-up. Closing that needs separate users under a root supervisor, which the non-root plan rules out. Accepted as a known limit.
@@ -81,10 +81,35 @@ The API, the data tools and the web server run as one non-root user. Each proces
 
 - 748 plus 25% is 935, inside 1 GiB with little to spare. 512 MiB is too small: 20 visitors plus 25% already exceed it.
 - The frontend grows with traffic (to about 440); the API stays about 160 and each of the two working runs has a data-tool process of about 100.
-- Set the platform's concurrency hard limit (about 100) when deploying: nothing in the frontend bounds requests in flight.
-- A run takes about 10 seconds (median, start to approved) and keeps about 90 KB, hence the ceiling of 120 runs an hour from everyone together: about 260 MB over 24 hours. This counts tables and indexes, not the write-ahead history a host may also count; check Neon's storage accounting before launch.
+- The frontend has no cap of its own on requests in flight: `fly.toml` sets the platform's hard limit to 100.
+- A run takes about 10 seconds (median, start to approved) and keeps about 90 KB, hence the ceiling of 120 runs an hour from everyone together: about 260 MB over 24 hours. This counts tables and indexes, not the write-ahead history a host may also count; see the history note below.
 - The cap of 64 connections to the API is a chosen bound, not derived from a measurement; it was in place for these figures.
 - Run requests from everyone together are capped at 10,000 an hour (each is a row, kept one to two hours). A retry while the server is busy counts.
+
+### Accepted risks (user, 2026-12-24)
+- **Start-up window:** each data-tool process can be read by the web server's user for the few milliseconds before it protects itself. It needs code execution in the web server first.
+- **Six addresses can use up everyone's hour:** 20 requests an hour each against 120 runs an hour together. The message then points to the recorded examples.
+
+### Cost (Fly pricing read 2026-12-24)
+<https://docs.fly.io/about/pricing>. The page computes prices from a formula in it: shared-cpu-1x with 1 GB is $6.70 per 30 days in `iad`, times 1.2692 in `syd`: **$0.0118 an hour, $8.50 per 30 days**. A stopped machine pays $0.15 per GB of root file system a month (image about 1.4 GB, under $0.21). Outbound data in Oceania $0.04 per GB; a shared IPv4 address is free. The page says a card gives $5 of usage a month on the Free plan (personal organisation).
+
+| Awake a day | Machine | With stopped storage | Over $5 |
+|---|---|---|---|
+| 2 h | $0.71 | about $0.90 | no |
+| 6 h | $2.13 | about $2.30 | no |
+| 24 h | $8.50 | $8.50 | **yes, by about $3.50** |
+
+Plus data out. Anything that keeps calling the site keeps it awake: **no outside uptime check** (it replaces the monitoring line below), and crawlers count.
+
+### Waking
+A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s and the API in 3.7 to 4.7 s (three starts; a shared Fly CPU and waking Neon will be slower). So the web says it is waking and retries for up to a minute (SPEC AC-136). While stopped nothing is purged: an expired run is already unreadable and is deleted at the next start.
+
+### Neon history and the certificate (before task 9)
+- Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and retention is left as it is. The window can be set in Settings > Postgres > History window; setting it to zero would also drop deleted visitor runs from restore history, at the cost of point-in-time restore.
+- `hosted-setup` from the Mac: `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` (Neon's chain ends at ISRG Root X1 / X2; that file holds both). Not yet tried against Neon. Do not use `system` with psycopg's bundled libpq.
+
+### Deploy
+`fly deploy --ha=false`. Without it Fly creates two machines (<https://docs.fly.io/launch/scale-count>), and the limits and running checks live in one process.
 
 ## Threat model
 | Threat | Control |
@@ -105,7 +130,7 @@ The API, the data tools and the web server run as one non-root user. Each proces
 ## Deploy, rollback, monitoring
 - **Deploy:** a separate workflow, started by hand, from `master` only, after CI passes; `permissions: contents: read`; actions pinned to full SHAs; a deploy token limited to the one app, held in a GitHub environment. Whether a required reviewer is available on that environment for a private repository on the current plan is not checked. Migrations are a separate hand-run step with credentials that are not on the machine.
 - **Rollback:** redeploy the previous image by digest. Migrations only add, so old code still runs. Kill switch: stop the app.
-- **Monitoring:** a health route that does not touch the database; an outside uptime check; daily counts of runs, 429s and 5xx; alerts on machine memory, Neon compute hours and size.
+- **Monitoring:** a health route that does not touch the database; no outside uptime check (it would keep the machine awake); daily counts of runs, 429s and 5xx; alerts on machine memory, Neon compute hours and size.
 
 ## Done by hand by the user
 1. Fly.io account and card; the app; a deploy token; the machine's secrets (`fly secrets set`), typed by the user.

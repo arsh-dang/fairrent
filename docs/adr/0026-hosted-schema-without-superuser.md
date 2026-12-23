@@ -1,7 +1,7 @@
 # 26. Hosted schema without a superuser
 
 Date: 2026-12-23
-Status: Proposed. It amends ADR-0013 for the hosted database only, and serves ADR-0025.
+Status: Accepted (2026-12-24, by the user).
 
 ## Context
 `fairrent migrate` refuses a remote host and a non-superuser (ADR-0013), and migration 001 needs a superuser. A hosted Postgres such as Neon gives neither. Applied migrations are never edited.

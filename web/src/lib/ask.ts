@@ -73,11 +73,13 @@ export async function startRun(
   request: RentRequest,
   key: string,
   isPublic = false,
+  signal?: AbortSignal,
 ): Promise<Started> {
   let answer: Response;
   try {
     answer = await fetch("/api/runs", {
       method: "POST",
+      signal,
       headers: { "content-type": "application/json", "idempotency-key": key },
       // public mode takes the form's values and nothing else (AC-128)
       body: JSON.stringify(isPublic ? { request } : { request, synthetic: true }),

@@ -214,3 +214,26 @@ describe("the development server", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 });
+
+describe("a body that never finishes", () => {
+  it("is given up on, and nothing reaches the API", async () => {
+    vi.useFakeTimers();
+    let cancelled = false;
+    const slow = new ReadableStream<Uint8Array>({
+      start: (stream) => stream.enqueue(new TextEncoder().encode("{")),
+      cancel: () => void (cancelled = true),
+    });
+    const request = new Request(`http://${HOST}/api/runs`, {
+      method: "POST",
+      body: slow,
+      headers: { host: HOST, origin: `http://${HOST}`, "content-type": "application/json" },
+      duplex: "half",
+    } as RequestInit);
+    const answer = create(request);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await code(await answer)).toEqual([408, "TOO_SLOW"]);
+    expect(cancelled).toBe(true);
+    expect(upstream).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});

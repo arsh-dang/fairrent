@@ -13,6 +13,7 @@ const RETURNED = ["content-type", "retry-after"];
 const ANSWERS = ["application/json", "text/event-stream"];
 
 const BUSY_RETRY_S = 10;
+const BODY_MS = 5_000;
 
 function refuse(status: number, code: string): Response {
   // the code and nothing else: no path, header, body or cause (ADR-0019)
@@ -21,15 +22,34 @@ function refuse(status: number, code: string): Response {
   return Response.json({ error: { code } }, { status, headers: { "cache-control": "no-store" } });
 }
 
-/** The body, or null when it is larger than the API accepts. Stops reading at the limit. */
-async function smallBody(request: Request): Promise<Uint8Array<ArrayBuffer> | null> {
+/** The body; or why there is none. Stops at the size the API accepts and after `BODY_MS`, so a
+ * sender that trickles cannot hold one of the server's places. */
+async function smallBody(
+  request: Request,
+): Promise<Uint8Array<ArrayBuffer> | "too large" | "too slow"> {
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of request.body ?? []) {
-    size += chunk.byteLength;
-    if (size > MAX_BODY_BYTES) return null;
-    chunks.push(chunk);
+  const reader = request.body?.getReader();
+  let late = false;
+  const deadline = setTimeout(() => {
+    late = true;
+    void reader?.cancel().catch(() => {}); // ends the pending read
+  }, BODY_MS);
+  try {
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        void reader.cancel().catch(() => {});
+        return "too large";
+      }
+      chunks.push(value);
+    }
+  } finally {
+    clearTimeout(deadline);
   }
+  if (late) return "too slow";
   const whole = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
@@ -68,7 +88,8 @@ export async function forward(
       return refuse(415, "UNSUPPORTED_MEDIA_TYPE");
     }
     const read = await smallBody(request);
-    if (read === null) return refuse(413, "TOO_LARGE");
+    if (read === "too large") return refuse(413, "TOO_LARGE");
+    if (read === "too slow") return refuse(408, "TOO_SLOW");
     body = read;
     for (const name of SENT) {
       const value = request.headers.get(name);

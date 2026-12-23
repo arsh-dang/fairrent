@@ -8,10 +8,12 @@ import { Report } from "@/components/Report";
 import { ReviewControls } from "@/components/ReviewControls";
 import { type Card, StateCard } from "@/components/StateCard";
 import { ProgressView, progressWords } from "@/components/ProgressView";
+import { usePublic } from "@/components/PublicMode";
 import { reasonMessage, redraftMessage } from "@/lib/messages";
 import { decide, type Decision, type Problem, type Run, UNCONFIRMED } from "@/lib/run";
 import { useRun } from "@/lib/useRun";
 import { useWide } from "@/lib/useWide";
+import { WAKING } from "@/lib/waking";
 import { OUTLINE } from "@/lib/styles";
 
 const ENDS: Record<string, Card> = {
@@ -117,7 +119,8 @@ export function RunView({
   onDone: () => void;
   pollMs?: number;
 }) {
-  const { run, progress, problem, retry, reload } = useRun(runId, pollMs);
+  const isPublic = usePublic();
+  const { run, progress, problem, retry, reload, waking } = useRun(runId, pollMs, isPublic);
   // held here, so a refused or stale decision does not lose what was written
   const [notes, setNotes] = useState("");
   const [sending, setSending] = useState(false);
@@ -191,7 +194,9 @@ export function RunView({
   const newer = { code: "STALE_DRAFT", message: "This is a newer draft. Read it before you decide." };
   const stale = asRefused ?? (held ? newer : null);
   // nothing is claimed about the run until it has been read
-  const spoken = run
+  const spoken = waking
+    ? WAKING
+    : run
     ? announce(run)
     : problem
       ? ""
@@ -210,7 +215,7 @@ export function RunView({
         role="status"
         aria-atomic="true"
         // the card or the steps below show it: read out here, not shown twice
-        className={working || (run && notCovered(run)) ? "sr-only" : "mt-md"}
+        className={!waking && (working || (run && notCovered(run))) ? "sr-only" : "mt-md"}
       >
         {spoken}
         {working && progressWords(progress) && <span className="sr-only"> {progressWords(progress)}</span>}

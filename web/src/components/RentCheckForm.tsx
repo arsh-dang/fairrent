@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { DemoNote } from "@/components/DemoNote";
 import { Notice } from "@/components/Notice";
@@ -15,6 +15,7 @@ import {
   startRun,
   type Values,
 } from "@/lib/ask";
+import { unreachable, WAKING, whileWaking } from "@/lib/waking";
 
 const EMPTY: Values = {
   area_text: "",
@@ -43,6 +44,9 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
   const [errors, setErrors] = useState<Errors>({});
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [sending, setSending] = useState(false);
+  const [waking, setWaking] = useState(false);
+  const left = useRef<AbortController | null>(null); // stops the retries with the form
+  useEffect(() => () => left.current?.abort(), []);
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | HTMLSelectElement | null>>>({});
   const busy = useRef(false); // state lags a second submit in the same tick
   const attempt = useRef<{ values: string; key: string } | null>(null);
@@ -74,7 +78,23 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
     }
     busy.current = true;
     setSending(true);
-    const started = await startRun(request, attempt.current.key, isPublic);
+    const { key } = attempt.current;
+    const ask = (signal?: AbortSignal) => startRun(request, key, isPublic, signal);
+    left.current = new AbortController();
+    const { signal } = left.current;
+    let started = isPublic
+      ? await whileWaking(
+          ask,
+          (answer) => "refusal" in answer && answer.refusal.code === "API_DOWN",
+          setWaking,
+          signal,
+        )
+      : await ask();
+    if (signal.aborted) return;
+    if (isPublic && "refusal" in started) {
+      const { refusal: no } = started;
+      started = { refusal: { ...no, message: unreachable(no.code, no.message) } };
+    }
     busy.current = false;
     setSending(false);
     if ("runId" in started) return onStarted(started.runId);
@@ -197,7 +217,7 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
       <div aria-live="polite">
         {sending && (
           <div className="mt-md">
-            <p className="text-ink-muted">Starting the check…</p>
+            <p className="text-ink-muted">{waking ? WAKING : "Starting the check…"}</p>
             <div aria-hidden="true" className="mt-base h-control rounded-card bg-surface-soft" />
           </div>
         )}

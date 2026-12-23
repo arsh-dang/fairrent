@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -171,6 +171,13 @@ def _suburb_target(rows: list[tuple[Any, ...]]) -> Target:
 
 def resolve_target(conn: psycopg.Connection[Any], area: str, state: str | None) -> Target:
     """The postcode for an `area` input (a postcode or a suburb name). Nothing is guessed."""
+    return _resolve(area, state, lambda key: conn.execute(_SUBURB_SQL, (key,)).fetchall())
+
+
+def _resolve(
+    area: str, state: str | None, rows_for: Callable[[str], list[tuple[Any, ...]]]
+) -> Target:
+    """The rules of `resolve_target`, over any source of a name's suburb rows."""
     if state is not None and state != STATE:
         raise AdapterError(
             "OUT_OF_COVERAGE",
@@ -184,7 +191,7 @@ def resolve_target(conn: psycopg.Connection[Any], area: str, state: str | None) 
             raise AdapterError("OUT_OF_COVERAGE", "that postcode is not an NSW postcode")
         return Target(text, text, "postcode")
     key = name_key(text)
-    rows = conn.execute(_SUBURB_SQL, (key,)).fetchall() if key else []
+    rows = rows_for(key) if key else []
     by_suburb: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
     for row in rows:
         by_suburb.setdefault((str(row[0]), str(row[1])), []).append(row)
@@ -216,6 +223,39 @@ def resolve_target(conn: psycopg.Connection[Any], area: str, state: str | None) 
             ),
         )
     return target
+
+
+_COVERED_ALL_SQL = "SELECT DISTINCT postcode FROM rent.nsw_bond_lodgements"
+_SUBURBS_ALL_SQL = (
+    "SELECT name_key, state, suburb_code, suburb_name, postcode, share, is_primary "
+    "FROM rent.suburb_postcode "
+    "ORDER BY name_key, state, suburb_code, is_primary DESC, share DESC, postcode"
+)
+
+
+@dataclass(frozen=True)
+class AreaIndex:
+    """Every covered postcode and suburb name, held in memory (SPEC 15, AC-129)."""
+
+    postcodes: frozenset[str]
+    suburbs: Mapping[str, list[tuple[Any, ...]]]
+
+    def match(self, area: str) -> str:
+        """The covered postcode, or the list's own spelling of the suburb, for typed text. The
+        same rules as the data tool's, so what is kept resolves there the same way. Raises
+        `AdapterError`, whose text never holds what was typed."""
+        target = _resolve(area, None, lambda key: self.suburbs.get(key, []))
+        if target.postcode not in self.postcodes:
+            raise AdapterError("OUT_OF_COVERAGE", "there are no leases for that area")
+        return target.name
+
+
+def load_area_index(conn: psycopg.Connection[Any]) -> AreaIndex:
+    suburbs: dict[str, list[tuple[Any, ...]]] = {}
+    for key, *row in conn.execute(_SUBURBS_ALL_SQL).fetchall():
+        suburbs.setdefault(str(key), []).append(tuple(row))
+    covered = conn.execute(_COVERED_ALL_SQL).fetchall()
+    return AreaIndex(frozenset(str(row[0]) for row in covered), suburbs)
 
 
 class NswBondAdapter:

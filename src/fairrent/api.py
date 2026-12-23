@@ -140,6 +140,10 @@ def _utc_now() -> datetime:
 
 
 class Service:
+    writer = True  # public mode builds its graph with none (AC-127)
+    # the only field names a refusal may repeat; None repeats any plain name (local mode)
+    named_fields: frozenset[str] | None = None
+
     def __init__(
         self,
         cfg: Config,
@@ -179,6 +183,7 @@ class Service:
                 timezone=self.cfg.timezone,
                 clock=lambda: self.clock(),
                 end_on_replay_gap=True,  # a client must learn why (NO_RECORDING)
+                writer=self.writer,
             )
 
     @contextmanager
@@ -328,9 +333,13 @@ class Service:
         with self._db:
             return self._create(run_id, body)
 
-    def _create(self, run_id: str, body: CreateRun) -> dict[str, str]:
+    def _gate(self, body: CreateRun) -> None:
+        """A free tier model may be sent synthetic input only (SPEC 12)."""
         if not body.synthetic and not self.cfg.allow_real_user_data:
             raise ApiError(403, "SYNTHETIC_REQUIRED")
+
+    def _create(self, run_id: str, body: CreateRun) -> dict[str, str]:
+        self._gate(body)
         row = self.store.get_run(run_id)
         if row is not None:  # the same key again: report, never start twice
             return {"run_id": run_id, "status": self._status(run_id, row)}
@@ -564,6 +573,24 @@ class _EventStream(StreamingResponse):
 
 
 def create_app(service: Service) -> FastAPI:
+    app = base_app(service)
+
+    @app.post("/runs", status_code=202)
+    def create(
+        body: CreateRun, key: Annotated[uuid.UUID, Header(alias="Idempotency-Key")]
+    ) -> dict[str, str]:
+        return service.create(str(key), body)
+
+    @app.post("/runs/{run_id}/decision")
+    def decide(run_id: str, body: Decision) -> JSONResponse:
+        status, payload = service.decide(run_id, body)
+        return JSONResponse(payload, status_code=status)
+
+    return app
+
+
+def base_app(service: Service) -> FastAPI:
+    """Everything both modes share: the guards, the error shapes and the two reading routes."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(ApiError)
@@ -583,23 +610,14 @@ def create_app(service: Service) -> FastAPI:
         names = set()
         for item in exc.errors():
             last = item["loc"][-1]
-            names.add(last if isinstance(last, str) and _FIELD_NAME.fullmatch(last) else "body")
+            plain = isinstance(last, str) and _FIELD_NAME.fullmatch(last)
+            known = service.named_fields is None or last in service.named_fields
+            names.add(str(last) if plain and known else "body")
         return _error(422, "INVALID", fields=sorted(names))
-
-    @app.post("/runs", status_code=202)
-    def create(
-        body: CreateRun, key: Annotated[uuid.UUID, Header(alias="Idempotency-Key")]
-    ) -> dict[str, str]:
-        return service.create(str(key), body)
 
     @app.get("/runs/{run_id}")
     def read(run_id: str) -> dict[str, Any]:
         return service.view(run_id)
-
-    @app.post("/runs/{run_id}/decision")
-    def decide(run_id: str, body: Decision) -> JSONResponse:
-        status, payload = service.decide(run_id, body)
-        return JSONResponse(payload, status_code=status)
 
     @app.get("/runs/{run_id}/events")
     def events(run_id: str) -> StreamingResponse:

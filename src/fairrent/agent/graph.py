@@ -181,6 +181,7 @@ def build_graph(
     mono: Callable[[], float] = time.monotonic,
     store: RunStore | None = None,
     end_on_replay_gap: bool = False,
+    writer: bool = True,
 ) -> Agent:
     check_lowered(limits)  # a caller may only lower the limits (AC-20)
     if store is None and not isinstance(checkpointer, InMemorySaver):
@@ -284,6 +285,8 @@ def build_graph(
         if isinstance(given, FormRequest):  # by type, never by a flag: nothing to parse (ADR-0021)
             asked = Request.model_validate({**given.model_dump(), "as_of": state["as_of"]})
             return {"request": asked.model_dump(mode="json"), "status": "running"}
+        if not writer:  # no model to read it with, and none may see it (AC-127)
+            return _end("error", INTERNAL_ERROR, "INTERNAL")
         raw = given[:RAW_INPUT_MAX]
         parsed: dict[str, Any] | None = None
         update: dict[str, Any] = {}
@@ -445,8 +448,9 @@ def build_graph(
 
     def write_draft(state: AgentState) -> dict[str, Any]:
         facts = rules.build_facts(dict(state))
-        # the model writes only negotiation points, so with none to write it is not asked
-        revisable = bool(facts["negotiation_allowed"])
+        # the model writes only negotiation points, so with none to write it is not asked. With no
+        # writer (public mode, AC-127) it is never asked and there is nothing to rewrite
+        revisable = writer and bool(facts["negotiation_allowed"])
         written = ""
         update: dict[str, Any] = {}
         if revisable:

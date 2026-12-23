@@ -693,3 +693,16 @@ def test_all_addresses_together_have_a_ceiling_on_run_requests(
     with connect(cluster, "admin") as admin:
         admin.execute("UPDATE checkpoints.rate_hits SET at = now() - interval '61 minutes'")
     assert web.create(address="203.0.113.99").status_code == 202
+
+
+def test_the_server_starts_the_hourly_purge(cluster: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    import uvicorn
+
+    started = threading.Event()
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    monkeypatch.setattr(public_api, "_purge_hourly", lambda service: started.set())
+    add_lease(cluster)
+    public_api.serve(environment(cluster), port=8999, live=False, say=lambda _m: None)
+    assert started.wait(timeout=5)

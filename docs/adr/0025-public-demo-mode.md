@@ -47,7 +47,7 @@ No daily cap is needed without a model. Limits protect the machine and database:
 
 ### Data
 - Runs and checkpoints expire after 24 hours (retention and approval time set by mode). An expired run is not readable even before it is deleted. The purge runs at start-up and hourly while the machine is awake, so a sleeping machine deletes at its next start; the privacy note says that. Spend rows go with their run.
-- The database host may keep history for point-in-time restore; the privacy note says deleted data can be recovered from it for about 6 hours (see the history note below).
+- The database host may keep history for point-in-time restore; retention is set to 0 (see the history note below).
 - Privacy note on the page: what is collected (area, bedrooms, type, rent; one cookie; a hashed address for limits), where it is held, 24-hour deletion, no account, no model reads it, the hosts (Fly.io, Neon) hold it and see network addresses, do not enter personal details, not advice.
 - Logs hold no visitor input, cookie or address.
 - The hosted database holds `rent.*` and `checkpoints.*` data. The `geo.*` boundary shapes are not copied (runtime reads none), so it is about 284 MB of the local 555 MB.
@@ -105,7 +105,7 @@ Plus data out. Anything that keeps calling the site keeps it awake: **no outside
 A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s and the API in 3.7 to 4.7 s (three starts; a shared Fly CPU and waking Neon will be slower). So the web says it is waking and retries for up to a minute (SPEC AC-136). While stopped nothing is purged: an expired run is already unreadable and is deleted at the next start.
 
 ### Neon history and the certificate (before task 9)
-- Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and retention is left at its default (user, 2026-12-24); the privacy note says deleted data can be recovered from it for about 6 hours. The window can be set in Settings > Postgres > History window; setting it to zero would also drop deleted visitor runs from restore history, at the cost of point-in-time restore.
+- Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and at first retention was left at its default. **Superseded the same day (user): retention is set to 0**, since the rent data reloads from its source and a deleted visitor run should not stay recoverable. This gives up point-in-time restore. To be confirmed in the console before launch (it read 6 hours on 2026-12-24).
 - `hosted-setup` from the Mac: `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` (Neon's chain ends at ISRG Root X1 / X2; that file holds both). Not yet tried against Neon. Do not use `system` with psycopg's bundled libpq.
 
 ### Deploy

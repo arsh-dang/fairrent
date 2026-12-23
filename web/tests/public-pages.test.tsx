@@ -88,10 +88,8 @@ describe("the privacy note", () => {
       /one cookie/i,
       /network address/i,
       /no AI model reads/i,
-      /24 hours/,
-      /deleted at the next/i,
-      /restore history of about 6 hours/i,
-      /can still be recovered from it/i,
+      /deleted 24 hours after the run/i,
+      /if the server has gone to sleep, when it next starts/i,
       /don.t enter personal details/i,
       /not (legal or financial )?advice/i,
       /Fly\.io/,
@@ -99,6 +97,7 @@ describe("the privacy note", () => {
     ]) {
       expect(text()).toMatch(said);
     }
+    expect(text()).not.toMatch(/restore history|recovered/i);
   });
 
   it("is not a page in local mode, and nor is the example", () => {

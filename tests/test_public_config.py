@@ -176,7 +176,7 @@ def test_a_short_purge_password_refuses() -> None:
 def command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: dict[str, str], argv: list[str]
 ) -> int:
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(envfile, "_default_directory", lambda: tmp_path)
     for name in (*public.FORBIDDEN, *GOOD):
         monkeypatch.delenv(name, raising=False)
     for name, value in given.items():

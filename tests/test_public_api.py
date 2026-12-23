@@ -8,6 +8,7 @@ import logging
 import traceback
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,7 +33,9 @@ FORM = {
     "area_text": "2300", "bedrooms": 2, "dwelling_type": "unit", "asking_weekly_rent_aud": 700,
 }  # fmt: skip
 TYPED = "Zed Qwerty 0400"
+SECRET = "address-secret-" + "0123456789abcdef" * 2
 MINE, THEIRS = "a1" * 32, "b2" * 32
+HOME, ELSEWHERE = "203.0.113.7", "198.51.100.9"
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +57,7 @@ class Harness:
         self.service = public_api.PublicService(
             CONFIG,
             token=TOKEN,
+            address_secret=SECRET.encode(),
             store=PublicStore.from_env(host_env(base)),
             purger=PurgeStore.from_env(host_env(base)),
             redactor=Redactor(),
@@ -64,15 +68,24 @@ class Harness:
         app = public_api.create_app(self.service)
         self.client = TestClient(app, base_url="http://127.0.0.1")
 
-    def headers(self, visitor: str | None, **more: str) -> dict[str, str]:
+    def headers(
+        self, visitor: str | None, address: str | None = HOME, **more: str
+    ) -> dict[str, str]:
         mine = {} if visitor is None else {"X-FairRent-Visitor": visitor}
+        if address is not None:
+            mine["X-FairRent-Address"] = address
         return {**AUTH, **mine, **more}
 
-    def create(self, body: Any = None, key: str | None = None, visitor: str | None = MINE) -> Any:
+    def create(
+        self,
+        body: Any = None,
+        key: str | None = None,
+        visitor: str | None = MINE,
+        address: str | None = HOME,
+    ) -> Any:
+        headers = self.headers(visitor, address, **{"Idempotency-Key": key or str(uuid.uuid4())})
         return self.client.post(
-            "/runs",
-            json={"request": FORM} if body is None else body,
-            headers=self.headers(visitor, **{"Idempotency-Key": key or str(uuid.uuid4())}),
+            "/runs", json={"request": FORM} if body is None else body, headers=headers
         )
 
     def paused(self) -> str:
@@ -229,6 +242,7 @@ def test_the_run_id_is_the_servers_own(web: Harness, cluster: Path) -> None:
     other = web.create(key=key, visitor=THEIRS)
     assert other.status_code == 202 and other.json()["run_id"] != mine
     # another visitor's run id, replayed as a key, is just a key
+    web.jobs.run()
     assert web.create(key=mine, visitor=THEIRS).json()["run_id"] != mine
 
 
@@ -351,7 +365,7 @@ def environment(cluster: Path) -> dict[str, str]:
     return {
         **host_env(cluster),
         "FAIRRENT_API_TOKEN": TOKEN,
-        "FAIRRENT_ADDRESS_SECRET": "address-secret-" + "0123456789abcdef" * 2,
+        "FAIRRENT_ADDRESS_SECRET": SECRET,
     }
 
 
@@ -498,3 +512,140 @@ def test_the_server_logs_warnings_and_up_only(
         root.setLevel(before[0])
         root.handlers = before[1]
     assert seen == [(logging.WARNING, None)]  # the web server logs through the same filter
+
+
+# ---- limits (AC-132) ---------------------------------------------------------------------------
+
+
+def limited(answer: Any, name: str) -> None:
+    assert code(answer) == (429, name), answer.text
+    assert 0 < int(answer.headers["Retry-After"]) <= 3600
+
+
+def test_an_address_gets_twenty_run_requests_an_hour(web: Harness, cluster: Path) -> None:
+    refused_area = {"request": {**FORM, "area_text": "3000"}}
+    for _ in range(19):
+        assert web.create(refused_area).status_code == 422  # these count too
+    assert web.create().status_code == 202
+    web.jobs.run()
+    limited(web.create(), "RATE_LIMITED")
+    limited(web.create(refused_area), "RATE_LIMITED")
+    assert web.create(address=ELSEWHERE).status_code == 202
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.rate_hits") == [(21,)]  # no more
+
+
+def test_the_count_survives_a_restart_and_passes_with_the_hour(cluster: Path, web: Harness) -> None:
+    for _ in range(20):
+        web.create({"request": {**FORM, "area_text": "3000"}})
+    again = Harness(cluster)
+    limited(again.create(), "RATE_LIMITED")
+    with connect(cluster, "admin") as admin:
+        admin.execute("UPDATE checkpoints.rate_hits SET at = now() - interval '61 minutes'")
+    # a server that has not already refused this address: the hour is read from the database
+    assert Harness(cluster).create().status_code == 202
+
+
+def test_an_address_has_one_run_working_at_a_time(web: Harness, cluster: Path) -> None:
+    key = str(uuid.uuid4())
+    assert web.create(key=key).status_code == 202
+    limited(web.create(visitor=THEIRS), "RUN_ACTIVE")
+    assert web.create(key=key).status_code == 202  # the same run again is not a second one
+    assert web.create(visitor=THEIRS, address=ELSEWHERE).status_code == 202
+    web.jobs.run()
+    assert web.create(visitor=THEIRS).status_code == 202  # waiting for approval is not working
+
+
+def test_a_run_stuck_working_does_not_block_its_address_for_long(
+    web: Harness, cluster: Path
+) -> None:
+    web.create()
+    age(cluster, 0.1)
+    assert web.create().status_code == 202
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff"),
+        ("203.0.113.7", "::ffff:203.0.113.7"),
+    ],
+)
+def test_one_network_is_one_address(web: Harness, first: str, second: str) -> None:
+    assert web.create(address=first).status_code == 202
+    limited(web.create(address=second), "RUN_ACTIVE")
+
+
+@pytest.mark.parametrize("address", [None, "", "not-an-address", "203.0.113.7, 10.0.0.1"])
+def test_a_run_request_needs_a_readable_address(
+    web: Harness, cluster: Path, address: str | None
+) -> None:
+    assert code(web.create(address=address)) == (422, "INVALID")
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs") == [(0,)]
+
+
+def test_no_address_is_stored(web: Harness, cluster: Path) -> None:
+    web.paused()
+    stored = rows(cluster, "SELECT address_hash, key FROM checkpoints.runs, checkpoints.rate_hits")
+    assert HOME not in str(stored) and len(stored[0][0]) == 64
+    assert HOME.encode() not in stored_bytes(cluster)
+
+
+def test_an_address_holds_two_streams(web: Harness) -> None:
+    run_id = web.paused()
+    service = web.service
+    first = service.open_address_stream(run_id, HOME)
+    service.open_address_stream(run_id, HOME)
+    refused = web.client.get(f"/runs/{run_id}/events", headers=web.headers(MINE))
+    limited(refused, "TOO_MANY_STREAMS")
+    first()
+    assert web.client.get(f"/runs/{run_id}/events", headers=web.headers(MINE)).status_code == 200
+    # that one has closed again, so its place is free
+    assert web.client.get(f"/runs/{run_id}/events", headers=web.headers(MINE)).status_code == 200
+    bare = web.client.get(f"/runs/{run_id}/events", headers=web.headers(MINE, None))
+    assert code(bare) == (422, "INVALID")
+
+
+def test_a_request_that_cannot_get_a_database_slot_is_turned_away(
+    web: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = web.paused()
+    monkeypatch.setattr(public_api, "DB_WAIT_S", 0.05)
+    held = [web.service._db.acquire() for _ in range(api.MAX_DB_REQUESTS)]
+    try:
+        for answer in (
+            web.client.get(f"/runs/{run_id}", headers=web.headers(MINE)),
+            web.create(),
+        ):
+            assert code(answer) == (503, "SERVER_BUSY")
+            assert answer.headers["Retry-After"]
+    finally:
+        for _ in held:
+            web.service._db.release()
+
+
+def test_an_address_over_its_limit_costs_the_database_nothing(web: Harness) -> None:
+    for _ in range(21):
+        web.create({"request": {**FORM, "area_text": "3000"}})
+    asked: list[str] = []
+    web.service.store.hit = asked.append  # type: ignore[assignment,method-assign]
+    limited(web.create(), "RATE_LIMITED")
+    assert asked == []
+
+
+def test_a_stream_that_fails_to_open_gives_its_place_back(web: Harness) -> None:
+    for _ in range(3):
+        with pytest.raises(api.ApiError) as refused:
+            web.service.open_address_stream(str(uuid.uuid4()), HOME)
+        assert refused.value.code == "NOT_FOUND"
+    assert web.service._open == {} and web.service.streams == 0
+
+
+def test_requests_at_once_cannot_pass_the_limits(cluster: Path, web: Harness) -> None:
+    store = web.service.store
+    who = "c3" * 32
+    with ThreadPoolExecutor(12) as pool:
+        counted = list(pool.map(lambda _: store.hit(who), range(24)))
+        admitted = list(
+            pool.map(lambda n: store.admit_owned(f"run-{n}", "d4" * 32, who), range(12))
+        )
+    assert counted.count(None) == 20 and sorted(admitted) == ["busy"] * 11 + ["new"]

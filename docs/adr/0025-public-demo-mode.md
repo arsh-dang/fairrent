@@ -35,7 +35,7 @@ The [Gemini API terms](https://ai.google.dev/gemini-api/terms) (effective 2026-0
 ### The web server is the only public door
 - The API stays on `127.0.0.1` with its bearer token; the token never reaches the browser.
 - In public mode the web server listens for the platform's proxy and accepts only the configured public host name and origin, in place of the loopback host check (ADR-0019). It sends HSTS.
-- The web server takes the client address from the platform's header only, discards any such header of the visitor's own, and builds the owner and address headers itself on every request, never copying the browser's; it forwards no cookie to the API.
+- The web server takes the client address from the platform's header only, discards any such header of the visitor's own, and builds the owner and address headers itself on every request, never copying the browser's (the API hashes the address before storing it); it forwards no cookie to the API.
 - One exact health path answers without the host check, without the API or database.
 
 ### Rate limit

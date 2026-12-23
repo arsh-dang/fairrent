@@ -561,13 +561,13 @@ class _Door:
 class _EventStream(StreamingResponse):
     """Frees the stream slot however the response ends, even if the body is never read."""
 
-    def __init__(self, service: Service, run_id: str) -> None:
+    def __init__(self, service: Service, run_id: str, release: Callable[[], None]) -> None:
         super().__init__(
             service.events(run_id),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store"},
         )
-        self._release = service.close_stream
+        self._release = release
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
@@ -601,9 +601,14 @@ def create_app(service: Service) -> FastAPI:
     return app
 
 
-def event_stream(service: Service, run_id: str) -> StreamingResponse:
-    service.open_stream(run_id)
-    return _EventStream(service, run_id)
+def event_stream(
+    service: Service, run_id: str, release: Callable[[], None] | None = None
+) -> StreamingResponse:
+    """A run's progress. `release` frees what the caller has already taken for this stream."""
+    if release is None:
+        service.open_stream(run_id)
+        release = service.close_stream
+    return _EventStream(service, run_id, release)
 
 
 def base_app(service: Service) -> FastAPI:

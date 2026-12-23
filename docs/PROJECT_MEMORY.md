@@ -4,7 +4,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 
 ## Current status
 - 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
-- 2026-12-23: LANDING MOCKUP, ONE-ROW FORM AND PROGRESS PAGE (AC-121) PUSHED.
+- 2026-12-23: PUBLIC MODE, tasks 1-6 of 8 committed, not pushed (ADR-0025). Task 7 (web) next.
 
 ## Decisions made
 - 2026-12-23 DECISION (user; ADR-0025 choices): hosted baseline + no-superuser admin command; area list loaded at startup (reload on deploy); separate least-privilege purge role. Commit ADR-0025 as Proposed; build tasks 1-8 in order, spec-first and test-first, reviewers per stopping rule, one commit each, no push; ask before downloading Docker base images (named, pinned by digest); stop after task 8 with memory numbers. Deploy and Neon (9-11) not started.
@@ -111,6 +111,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Deferred (security review, low): add `defusedxml` so openpyxl uses it (expat already limits entity expansion); stream loader inserts if a month ever exceeds ~250k rows (MAX_ROWS refuses beyond that).
 
 ## Next steps
+- 2026-12-23: task 8 also sets the global ceilings (hourly runs that fit 24 hours inside the database's 1 GB, ADR-0025) and a cap on requests in flight.
 - Backlog: rank nearby suburb names by ABS census population instead of area.
 - NEXT: user pushes, then public (live checks passed 2026-12-23: 2000 unusually low, 2300 above, 2650 regional, 3216 not covered; 2000 and 2650 first ran in old web code). Polish: at 390px the decision bar's Reject wraps. See Go-public checklist.
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
@@ -141,8 +142,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - 2026-12-21: The assistant's web fetcher got 403 from official pages, but `fairrent fetch` (httpx, honest User-Agent, one request each) got 200 from www.nsw.gov.au and discover.data.vic.gov.au. If a real 403 ever comes back, report it; never evade.
 - 2026-12-20: record-decision is user-invoked only; steps were followed manually only when the user asked to apply and log.
 - 2026-12-20: Review fixes that mattered: tool params for the retry ladder; medians need `bedrooms_key`; windows end at data_as_of; band from IQR for record data.
-- 2026-12-21: `.gitignore` has `*.csv`, fixtures need `!tests/fixtures/**/*.csv` (present). NSW xlsx quirks: header on row 3 (title row 1, blank row 2), Bedrooms and Weekly Rent stored as TEXT with `U` for unknown, dwelling codes F/H/T/O/U plus one stray `5`.
-- 2026-12-21: The env-file Bash guard blocks any command whose TEXT contains the dot-env string, even in a heredoc or commit message; write it as "the env file" or use the Edit tool.
+- 2026-12-21: `.gitignore` has `*.csv`; fixtures need the `!tests/fixtures/**/*.csv` exception (present).
 - 2026-12-21: `fairrent_api` keeps `search_path = checkpoints, pg_catalog` on purpose (langgraph creates tables unqualified); pg_catalog-first would make CREATE TABLE land in pg_catalog. A non-owner GRANT may only warn, so test the effect, not an error. Raise errors outside `except` blocks (`from None` still leaves `__context__`).
 - 2026-12-20: `/model` with pasted text as args fails; pass only the model name.
 - Step 4 review leftovers (2026-12-21): draft check allows any fact number in any role (the verdict direction and figure are now fixed, K6); median-basis facts/caveats/e2e test come with the Victoria adapter; one stdio child per tool call (reuse a session per run); `--live` on a paid tier records without `--synthetic`; add tests for hostile revise notes, E6, LLM failure at draft, the `--live` branch.

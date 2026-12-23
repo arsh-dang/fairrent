@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import logging
+import math
 import re
 import threading
 import time
@@ -42,6 +44,9 @@ APPROVER = "the person who asked"  # never a configured name (AC-130)
 VISITOR_HEADER = "X-FairRent-Visitor"  # set by the web server from its own cookie
 _VISITOR = re.compile(r"[0-9a-f]{64}")
 PURGE_EVERY_S = 3600.0
+ADDRESS_HEADER = "X-FairRent-Address"  # set by the web server from the platform's own header
+STREAMS_PER_ADDRESS = 2
+DB_WAIT_S = 10.0  # for a database slot, before 503
 
 
 class PublicRun(BaseModel):
@@ -57,6 +62,7 @@ class PublicDecision(BaseModel):
 
 class _OwnedRun(api.CreateRun):
     owner_hash: str = Field(exclude=True)
+    address_hash: str = Field(exclude=True)
 
 
 def _owner_hash(visitor: str) -> str:
@@ -67,6 +73,28 @@ def _run_id(visitor: str, key: uuid.UUID) -> str:
     """The server's own id: another visitor's id sent as a key names a different run (AC-130)."""
     mixed = hmac.new(visitor.encode(), key.bytes, hashlib.sha256).digest()
     return str(uuid.UUID(bytes=mixed[:16], version=4))
+
+
+def _network(address: str | None) -> str:
+    """One visitor's network: an IPv4 address, or the /64 of an IPv6 one (AC-132)."""
+    try:
+        found = ipaddress.ip_address(address or "")
+    except ValueError:
+        raise api.ApiError(422, "INVALID", fields=["body"]) from None
+    if isinstance(found, ipaddress.IPv6Address):
+        if found.ipv4_mapped is None:
+            return str(ipaddress.ip_network((found.packed[:8] + bytes(8), 64)))
+        found = found.ipv4_mapped
+    return str(found)
+
+
+class _Slots(threading.BoundedSemaphore):
+    """The database slots, waited for only so long: a queue with no end helps nobody."""
+
+    def __enter__(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        if not self.acquire(timeout=DB_WAIT_S):
+            raise api.ApiError(503, "SERVER_BUSY", retry_after=api.BUSY_RETRY_S)
+        return True
 
 
 def _no_model(prompt: str) -> str:
@@ -86,6 +114,7 @@ class PublicService(api.Service):
         cfg: Config,
         *,
         token: str,
+        address_secret: bytes,
         store: PublicStore,
         purger: PurgeStore,
         redactor: Redactor,
@@ -105,6 +134,10 @@ class PublicService(api.Service):
             **over,
         )
         self.areas, self.purger = areas, purger
+        self._db = _Slots(api.MAX_DB_REQUESTS)
+        self._secret = address_secret
+        self._open: dict[str, int] = {}  # streams by address hash
+        self._over: dict[str, float] = {}  # address hash -> when it may ask again
 
     def _gate(self, body: api.CreateRun) -> None:
         """No model reads anything here, so the free tier's rule has nothing to guard."""
@@ -126,17 +159,73 @@ class PublicService(api.Service):
             raise api.ApiError(422, exc.code, **extra) from None
         return request.model_copy(update={"area_text": kept})
 
-    def ask(self, visitor: str | None, key: uuid.UUID, body: PublicRun) -> dict[str, str]:
+    def _address_hash(self, address: str | None) -> str:
+        return hmac.new(self._secret, _network(address).encode(), hashlib.sha256).hexdigest()
+
+    def _count(self, who: str) -> None:
+        """Count a run request, or refuse it. A refused address is remembered until it may ask
+        again, so repeating does not use a database slot."""
+        now = time.monotonic()
+        with self._mutex:
+            left = self._over.get(who, 0.0) - now
+        if left <= 0:
+            with self._db:
+                wait = self.store.hit(who)
+            with self._mutex:
+                self._over = {key: until for key, until in self._over.items() if until > now}
+                if wait is not None:
+                    self._over[who] = now + wait
+            if wait is None:
+                return
+            left = wait
+        raise api.ApiError(429, "RATE_LIMITED", retry_after=math.ceil(left))
+
+    def open_address_stream(self, run_id: str, address: str | None) -> Callable[[], None]:
+        """Take one of the address's streams and one of the server's; returns the release."""
+        who = self._address_hash(address)
+        with self._mutex:
+            if self._open.get(who, 0) >= STREAMS_PER_ADDRESS:
+                raise api.ApiError(429, "TOO_MANY_STREAMS", retry_after=api.BUSY_RETRY_S)
+            self._open[who] = self._open.get(who, 0) + 1
+
+        def release_address() -> None:
+            with self._mutex:
+                self._open[who] -= 1
+                if not self._open[who]:
+                    del self._open[who]
+
+        try:
+            self.open_stream(run_id)
+        except BaseException:
+            release_address()
+            raise
+
+        def release() -> None:
+            release_address()
+            self.close_stream()
+
+        return release
+
+    def ask(
+        self, visitor: str | None, address: str | None, key: uuid.UUID, body: PublicRun
+    ) -> dict[str, str]:
         if visitor is None or not _VISITOR.fullmatch(visitor):
             raise api.ApiError(422, "INVALID", fields=["body"])
+        who = self._address_hash(address)
+        self._count(who)  # before matching: refused areas count too
         request = self._matched(body.request)  # before anything is stored (AC-129)
-        owned = _OwnedRun(request=request, synthetic=False, owner_hash=_owner_hash(visitor))
+        owned = _OwnedRun(
+            request=request, synthetic=False, owner_hash=_owner_hash(visitor), address_hash=who
+        )
         return self.create(_run_id(visitor, key), owned)
 
     def _admit(self, run_id: str, body: api.CreateRun) -> tuple[str, int | None]:
         if not isinstance(body, _OwnedRun):
             raise TypeError("a public run always has an owner")
-        if self.store.admit_owned(run_id, body.owner_hash):
+        outcome = self.store.admit_owned(run_id, body.owner_hash, body.address_hash)
+        if outcome == "busy":
+            raise api.ApiError(429, "RUN_ACTIVE", retry_after=api.BUSY_RETRY_S)
+        if outcome == "new":
             return "new", 0  # nothing is spent, so there is nothing to reserve
         self._row(run_id)  # an expired run is not started a second time
         return "exists", None
@@ -166,6 +255,7 @@ class PublicService(api.Service):
 
 # at module level: an annotation is read from here
 Visitor = Annotated[str | None, Header(alias=VISITOR_HEADER)]
+Address = Annotated[str | None, Header(alias=ADDRESS_HEADER)]
 
 
 def create_app(service: PublicService) -> FastAPI:
@@ -176,8 +266,9 @@ def create_app(service: PublicService) -> FastAPI:
         body: PublicRun,
         key: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
         visitor: Visitor = None,
+        address: Address = None,
     ) -> dict[str, str]:
-        return service.ask(visitor, key, body)
+        return service.ask(visitor, address, key, body)
 
     @app.get("/runs/{run_id}")
     def read(run_id: str, visitor: Visitor = None) -> dict[str, Any]:
@@ -192,9 +283,10 @@ def create_app(service: PublicService) -> FastAPI:
         return JSONResponse(payload, status_code=status)
 
     @app.get("/runs/{run_id}/events")
-    def events(run_id: str, visitor: Visitor = None) -> StreamingResponse:
+    def events(run_id: str, visitor: Visitor = None, address: Address = None) -> StreamingResponse:
         service.own(run_id, visitor)
-        return api.event_stream(service, run_id)
+        release = service.open_address_stream(run_id, address)
+        return api.event_stream(service, run_id, release)
 
     return app
 
@@ -287,6 +379,7 @@ def serve(
             service = PublicService(
                 settings.config,
                 token=settings.token,
+                address_secret=settings.address_secret,
                 store=store,
                 purger=purger,
                 redactor=redactor,

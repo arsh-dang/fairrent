@@ -14,6 +14,9 @@ import psycopg
 from fairrent.checkpoints import PostgresStore
 
 RUN_LIFE = timedelta(hours=24)  # approval included
+HITS_PER_HOUR = 20  # run requests from one address (AC-132)
+BUSY_FOR = timedelta(minutes=5)  # a run still `running` after this no longer blocks its address
+HIT_LOCK_KEY = 7_461_238  # one caller at a time counts and inserts
 
 _GET_SQL = (
     "SELECT status, created_at, finished_at, owner_hash FROM checkpoints.runs "
@@ -28,15 +31,42 @@ class PublicStore(PostgresStore):
             row: Any = conn.execute(_GET_SQL, (run_id, RUN_LIFE.total_seconds())).fetchone()
         return dict(row) if row else None
 
-    def admit_owned(self, run_id: str, owner_hash: str) -> bool:
-        """Record a new run for its owner; False if the id is taken."""
-        with self._connect() as conn:
-            row = conn.execute(
-                "INSERT INTO checkpoints.runs (thread_id, owner_hash) VALUES (%s, %s) "
-                "ON CONFLICT (thread_id) DO NOTHING RETURNING thread_id",
-                (run_id, owner_hash),
+    def hit(self, address_hash: str) -> int | None:
+        """Count one run request. None if it fits, else the seconds until one will."""
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (HIT_LOCK_KEY,))
+            oldest: Any = conn.execute(
+                "SELECT ceil(extract(epoch FROM at + interval '1 hour' - now())) AS s "
+                "FROM checkpoints.rate_hits WHERE key = %s AND at > now() - interval '1 hour' "
+                "ORDER BY at DESC OFFSET %s LIMIT 1",
+                (address_hash, HITS_PER_HOUR - 1),
             ).fetchone()
-        return row is not None
+            if oldest:
+                return max(int(oldest["s"]), 1)
+            conn.execute("INSERT INTO checkpoints.rate_hits (key) VALUES (%s)", (address_hash,))
+        return None
+
+    def admit_owned(self, run_id: str, owner_hash: str, address_hash: str) -> str:
+        """Record a new run for its owner: `new`, `exists`, or `busy` if this address already
+        has one working."""
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (HIT_LOCK_KEY,))
+            if conn.execute(
+                "SELECT 1 FROM checkpoints.runs WHERE thread_id = %s", (run_id,)
+            ).fetchone():
+                return "exists"
+            if conn.execute(
+                "SELECT 1 FROM checkpoints.runs WHERE address_hash = %s AND status = 'running' "
+                "AND created_at > now() - make_interval(secs => %s)",
+                (address_hash, BUSY_FOR.total_seconds()),
+            ).fetchone():
+                return "busy"
+            conn.execute(
+                "INSERT INTO checkpoints.runs (thread_id, owner_hash, address_hash) "
+                "VALUES (%s, %s, %s)",
+                (run_id, owner_hash, address_hash),
+            )
+        return "new"
 
     def settle_spend(self, reservation: int, cost: float) -> None:
         """There is no model and no money, so nothing was reserved."""

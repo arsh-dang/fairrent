@@ -105,11 +105,22 @@ def test_it_checks_health_and_a_rollback_uses_the_named_image() -> None:
     assert '--image "$IMAGE" --rollback' in step("Deploy")["run"]
 
 
-@pytest.mark.parametrize(
-    "command",
-    ["fly", "fly *", "flyctl", "flyctl *", "*/bin/fly *", "*/bin/flyctl *", "gh workflow run*", "gh secret*", "gh variable*",
-     "gh api *environments*", "gh api *pending_deployments*"],
-)  # fmt: skip
+DENIED = (
+    "fly",
+    "fly *",
+    "flyctl",
+    "flyctl *",
+    "*/bin/fly *",
+    "*/bin/flyctl *",
+    "gh workflow run*",
+    "gh secret*",
+    "gh variable*",
+    "gh api *environments*",
+    "gh api *pending_deployments*",
+)
+
+
+@pytest.mark.parametrize("command", DENIED)
 def test_agents_in_this_project_are_denied_the_deploy_commands(command: str) -> None:
     settings = json.loads((ROOT / ".claude/settings.json").read_text())
     assert f"Bash({command})" in settings["permissions"]["deny"]

@@ -132,6 +132,7 @@ Written 2026-12-24, not yet run: `.github/workflows/deploy.yml` and `docs/runboo
 - **Deploy:** started by hand, from `master`, only for a commit whose CI passed; the GitHub environment `production` requires the owner's approval and holds a deploy token limited to the one app. One machine (`--ha=false`, checked after). Migrations are a separate hand-run step with credentials that are not on the machine.
 - **Rollback:** the same workflow redeploys an earlier image of the app. Migrations only add, so old code still runs. Kill switch: scale to no machine.
 - **Monitoring:** a health route that does not touch the database; no outside uptime check (it would keep the machine awake); a weekly look at Fly's metrics, Neon's usage and the day's run counts. **No automatic alerts**: Fly has none built in, and none are set up.
+- **Agents:** this project's settings deny `fly`, `flyctl`, `gh workflow run`, `gh secret`, `gh variable` and `gh api` environment calls (2026-12-24). Not every route: the dispatch API, `gh run rerun` and GraphQL are not covered, and any rule can be worked around; signing `fly` out after setup is the stronger control, and `gh` stays signed in.
 
 ## Done by hand by the user
 1. Fly.io account and card; the app; a deploy token; the machine's secrets (`fly secrets set`), typed by the user.

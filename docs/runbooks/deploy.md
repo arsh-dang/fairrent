@@ -8,9 +8,9 @@ ADR-0025, ADR-0026, SPEC AC-138 and AC-140. **Nothing here has been run.** Comma
 
 ## One-time setup (*you*)
 1. Fly.io account with a card; `brew install flyctl`, `fly auth login`.
-2. Create the app. The name becomes `https://<app>.fly.dev`:
+2. Create the app. The name becomes `https://<app>.fly.dev`. If `fairrent` is taken, pick another and use it everywhere below:
    ```
-   APP=<app name>
+   APP=fairrent
    fly apps create "$APP"
    ```
 3. Give the app its settings. The three passwords come from your password manager; the token and address secret are new and need not be kept.
@@ -32,14 +32,16 @@ ADR-0025, ADR-0026, SPEC AC-138 and AC-140. **Nothing here has been run.** Comma
    ```
    `<neon direct host>` is in the Neon console under Connect, with pooling off; it has no `-pooler` in it. It is kept out of this public repository.
    Never put the Neon owner password or a model key on Fly: start-up refuses the loader and model settings.
-4. Make a deploy token limited to this app, expiring in 90 days, and hand it to GitHub. Paste it at the prompt, including the `FlyV1 ` prefix:
+4. The GitHub secret must be a **deploy token limited to this one app** (`fly tokens create deploy -a fairrent`), never your own login or an organisation token. Make it expire in 90 days and hand it to GitHub, pasting it at the prompt with its `FlyV1 ` prefix:
    ```
-   fly tokens create deploy --app "$APP" --expiry 2160h
+   fly tokens create deploy -a "$APP" --expiry 2160h
    gh secret set FLY_API_TOKEN --env production
    gh variable set FLY_APP_NAME --env production --body "$APP"
    ```
    Put a reminder in your calendar to replace it.
-5. **Sign out: `fly auth logout`.** A signed-in `fly` on a machine where an agent has a shell can deploy, open a console on the app (which shows the database passwords) or change its secrets, with no approval. `gh` signed in as you can also start this workflow and approve it: approve only runs you started, and block those commands for agents.
+5. **Sign out: `fly auth logout`.** A signed-in `fly` on a machine where an agent has a shell can deploy, open a console on the app (which shows the database passwords) or change its secrets, with no approval. `gh` signed in as you can also start this workflow and approve it: approve only runs you started. `.claude/settings.json` denies these commands to agents in this project; they do not cover every route (the dispatch API, `gh run rerun`, GraphQL), so sign out as well.
+
+**Every later section that uses `fly` starts with `fly auth login` and ends with `fly auth logout`.**
 
 ## Deploy
 1. The commit is on `master` and its CI run is green.

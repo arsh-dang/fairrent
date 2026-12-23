@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -102,3 +103,13 @@ def test_a_rollback_does_not_wait_for_masters_own_ci() -> None:
 def test_it_checks_health_and_a_rollback_uses_the_named_image() -> None:
     assert '"https://$APP.fly.dev/healthz"' in step("Health")["run"]
     assert '--image "$IMAGE" --rollback' in step("Deploy")["run"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["fly", "fly *", "flyctl", "flyctl *", "*/bin/fly *", "*/bin/flyctl *", "gh workflow run*", "gh secret*", "gh variable*",
+     "gh api *environments*", "gh api *pending_deployments*"],
+)  # fmt: skip
+def test_agents_in_this_project_are_denied_the_deploy_commands(command: str) -> None:
+    settings = json.loads((ROOT / ".claude/settings.json").read_text())
+    assert f"Bash({command})" in settings["permissions"]["deny"]

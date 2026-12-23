@@ -14,7 +14,18 @@
       "Bash(psql *TRUNCATE*)",
       "Bash(psql *truncate*)",
       "Bash(psql *DELETE FROM*)",
-      "Bash(psql *delete from*)"
+      "Bash(psql *delete from*)",
+      "Bash(fly)",
+      "Bash(fly *)",
+      "Bash(flyctl)",
+      "Bash(flyctl *)",
+      "Bash(*/bin/fly *)",
+      "Bash(*/bin/flyctl *)",
+      "Bash(gh workflow run*)",
+      "Bash(gh secret*)",
+      "Bash(gh variable*)",
+      "Bash(gh api *environments*)",
+      "Bash(gh api *pending_deployments*)"
     ],
     "ask": ["Bash(git push *)"]
   },

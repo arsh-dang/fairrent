@@ -7,6 +7,10 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Review caught: turning line breaks into spaces in change requests would have weakened secret redaction; reverted.
 - Open: the model can still assume things about the renter in other words.
 
+## 2026-12-23: About-page browser test flake
+- CI failed twice reading one `/about?_rsc` body. It was the click's own fetch, not a prefetch, so the earlier diagnosis did not apply.
+- The test now owns those bodies with `route.fetch`; a planted cancelled body and a cut-off body prove it reads the first and fails on the second.
+
 ## 2026-12-23: Draft check for points about the renter
 - The redraft still offered references, on-time payments and a move-in date; now refused (AC-124), and the writer's prompt states every refused kind.
 - First live run with the checks alone: 3 of 11 lost their draft. With the rules in the prompt: 11 of 11.

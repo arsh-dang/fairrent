@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { type APIResponse, expect, type Page, type Request, test } from "@playwright/test";
 import axe from "axe-core";
 
 import results from "../src/lib/results.json" with { type: "json" };
@@ -42,6 +42,11 @@ const blank = (): Seen => ({ violations: [], foreign: [], leaked: [], reads: [],
 });
 
 let seen = blank();
+
+/** What the test fetches itself, so that no body can be lost before it is looked at. */
+const routed = (url: URL) =>
+  !url.pathname.endsWith("/events") &&
+  (url.pathname.startsWith("/api/") || url.searchParams.has("_rsc"));
 
 async function watch(page: Page, token: string, into: Seen) {
   into.pages.push(page);
@@ -100,34 +105,52 @@ async function watch(page: Page, token: string, into: Seen) {
         }),
     );
   });
-  // API answers are read on their way through: the app leaves some bodies unread, and the
-  // browser cannot hand those over later
-  await page.route(
-    (url) => url.pathname.startsWith("/api/") && !url.pathname.endsWith("/events"),
-    async (route) => {
+  // API answers and the router's fetches for other pages (_rsc) are read on their way through.
+  // The browser drops a body whose fetch the page cancels or aborts, as the router does, and
+  // cannot hand it over later: so the test fetches these itself and owns the only sure copy.
+  const owned = new Set<Request>();
+  await page.route(routed, async (route) => {
+    const done = (async () => {
+      const url = route.request().url();
+      let response: APIResponse;
       try {
-        const response = await route.fetch();
+        // a redirect followed here would be seen by nothing: not the scan, not the origin check
+        response = await route.fetch({ maxRedirects: 0 });
         const body = await response.text();
-        into.apiBodies += 1;
         const headers = Object.values(response.headers()).join("\n");
-        if (headers.includes(token)) into.leaked.push(`header of api ${response.url()}`);
-        if (body.includes(token)) into.leaked.push(`body of api ${response.url()}`);
-        await route.fulfill({ response });
+        if (headers.includes(token)) into.leaked.push(`header of routed ${url}`);
+        if (body.includes(token)) into.leaked.push(`body of routed ${url}`);
       } catch {
-        into.leaked.push(`unread, so unchecked: ${route.request().url()}`);
+        into.leaked.push(`unread, so unchecked: ${url}`);
         await route.abort().catch(() => {});
+        return;
       }
-    },
-  );
+      if (response.status() >= 300 && response.status() < 400) {
+        into.leaked.push(`redirect on ${url}`);
+        await route.abort().catch(() => {});
+        return;
+      }
+      if (new URL(url).pathname.startsWith("/api/")) into.apiBodies += 1;
+      owned.add(route.request());
+      await route.fulfill({ response }).catch((error: Error) => {
+        into.leaked.push(`read, but not handed to the page: ${url}: ${error.message}`);
+      });
+    })();
+    into.reads.push(done);
+    await done;
+  });
   page.on("response", (response) => {
     const url = response.url();
     const read = async () => {
       const headers = Object.values(await response.allHeaders()).join("\n");
       if (headers.includes(token)) into.leaked.push(`header of page ${url}`);
-      // the event stream is checked from the copy above, API bodies on their way through
+      // the event stream is checked from the copy above
+      if (url.endsWith("/events")) return;
+      // read above already. Anything else, a test's own mock included, is read here or fails.
+      if (owned.has(response.request())) return;
       const status = response.status();
       const bodiless = status === 204 || (status >= 300 && status < 400);
-      if (url.includes("/api/") || bodiless) return;
+      if (bodiless) return;
       if ((await response.text()).includes(token)) into.leaked.push(`body of page ${url}`);
     };
     into.reads.push(
@@ -140,7 +163,14 @@ async function watch(page: Page, token: string, into: Seen) {
 
 /** Waits for every response to be read, then looks at everything the browser still holds. */
 async function settle(token: string, found: Seen) {
-  await Promise.all(found.reads);
+  // reads that start while earlier ones are awaited are awaited too
+  const drain = async () => {
+    for (let n = 0; n < found.reads.length; ) {
+      n = found.reads.length;
+      await Promise.all(found.reads);
+    }
+  };
+  await drain();
   for (const page of found.pages) {
     if (page.isClosed() || !page.url().startsWith("http")) continue;
     const held = await page.evaluate(() => {
@@ -163,6 +193,7 @@ async function settle(token: string, found: Seen) {
     const cookies = JSON.stringify(await page.context().cookies());
     if (cookies.includes(token)) found.leaked.push("cookie");
   }
+  await drain();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -712,7 +743,21 @@ for (const width of WIDTHS) {
 function planted(canary: string) {
   return createServer((request, response) => {
     const headers = { "x-planted": canary };
-    if (request.url === "/api/runs/x/events") {
+    if (request.url?.includes("_rsc=")) {
+      // as the router's fetch for another page: streamed, or cut off half way
+      response.writeHead(200, { "content-type": "text/x-component" });
+      if (request.url.startsWith("/broken")) {
+        response.write("half", () => response.destroy());
+      } else {
+        response.end(`${canary} `.repeat(3));
+      }
+    } else if (request.url === "/broken.txt") {
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.write("half", () => response.destroy());
+    } else if (request.url === "/api/redirect") {
+      response.writeHead(302, { ...headers, location: "/api/planted" });
+      response.end();
+    } else if (request.url === "/api/runs/x/events") {
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(`data: ${canary}\n\n`);
     } else if (request.url?.startsWith("/api/")) {
@@ -747,6 +792,17 @@ test("the token check finds a planted token wherever it is", async ({ context })
     await (await fetch("/api/planted")).text();
     await fetch("/api/sent", { method: "POST", headers: { "x-sent": value }, body: value });
     await (await fetch("/api/runs/x/events")).text();
+    // a router that stops reading: the browser drops the body, so only the test's copy is left
+    await (await fetch("/cancelled?_rsc=1")).body!.cancel();
+    // the test aborts what it cannot read, so the page sees this fetch fail
+    await fetch("/broken?_rsc=2")
+      .then((r) => r.text())
+      .catch(() => {});
+    // cut off on the path the test does not fetch itself
+    await fetch("/broken.txt")
+      .then((r) => r.text())
+      .catch(() => {});
+    await fetch("/api/redirect").catch(() => {});
   }, canary);
   await settle(canary, found);
   server.close();
@@ -754,8 +810,8 @@ test("the token check finds a planted token wherever it is", async ({ context })
   for (const place of [
     "header of page",
     "body of page",
-    "header of api",
-    "body of api",
+    "header of routed",
+    "body of routed",
     "event stream",
     "request header",
     "request body",
@@ -767,7 +823,14 @@ test("the token check finds a planted token wherever it is", async ({ context })
     "localStorage",
     "sessionStorage",
     "cookie",
+    `body of routed http://127.0.0.1:${port}/cancelled?_rsc=1`,
+    `unread, so unchecked: http://127.0.0.1:${port}/broken?_rsc=2`,
+    `unread, so unchecked: http://127.0.0.1:${port}/broken.txt`,
+    `header of routed http://127.0.0.1:${port}/api/redirect`,
+    `redirect on http://127.0.0.1:${port}/api/redirect`,
   ]) {
     expect(leaks).toContain(place);
   }
+  // the dropped body was read all the same
+  expect(leaks).not.toContain(`unread, so unchecked: http://127.0.0.1:${port}/cancelled`);
 });

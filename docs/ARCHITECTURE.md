@@ -28,6 +28,9 @@ src/fairrent/
   (repo root) migrations/   *.sql: roles, rent tables, checkpoint schema; applied by migrate.py (admin only)
   checkpoints.py       Postgres checkpoint store as `fairrent_api`: strict loading, per-run lock, 30-day purge (ADR-0016); the graph sees it only as a `RunStore`. Also holds the API's run records, hourly limit and spend reservations (same role, same schema, one admission lock)
   migrate.py           admin migration runner and `fairrent migrate` (local superuser, ADR-0013); db.py (runtime pool) is not built
+  public.py, public_api.py  public mode (SPEC 15, ADR-0025): startup checks; the no-model API with run ownership and 24-hour expiry
+  public_store.py      public mode's stores: `fairrent_api` (cannot create or delete) and `fairrent_purge`; the startup role check
+  hosted.py            `fairrent hosted-setup`: the hosted schema from migrations/hosted/, admin not a superuser (ADR-0026)
   redact.py            single scrubber for keys: exceptions, logs, checkpoints, API errors, traces
   doctor.py            `fairrent doctor`: settings and database report, never a value (built; only cli.py calls it)
   ask.py               `fairrent ask`: runs the graph, takes approve/revise/reject at the terminal, free tier needs --synthetic, prints a run summary (calls, tokens, time) on every exit (built)

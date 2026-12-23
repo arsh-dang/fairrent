@@ -240,6 +240,11 @@ class AreaIndex:
     postcodes: frozenset[str]
     suburbs: Mapping[str, list[tuple[Any, ...]]]
 
+    def other_state(self, area: str) -> str | None:
+        """The state of a suburb name that exists only outside NSW."""
+        states = {str(row[0]) for row in self.suburbs.get(name_key(area), [])}
+        return None if not states or STATE in states else min(states)
+
     def match(self, area: str) -> str:
         """The covered postcode, or the list's own spelling of the suburb, for typed text. The
         same rules as the data tool's, so what is kept resolves there the same way. Raises

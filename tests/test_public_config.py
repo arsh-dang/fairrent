@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from fairrent import cli, envfile, public
+from fairrent import cli, dbconfig, envfile, public
 from fairrent.config import ConfigError
 from fairrent.redact import Redactor
 
@@ -199,3 +199,26 @@ def test_web_checks_the_mode(
 ) -> None:
     assert command(tmp_path, monkeypatch, {"FAIRRENT_MODE": value}, ["web"]) == 2
     assert "FAIRRENT_MODE" in "".join(capsys.readouterr()) or value == "public"
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ({"FAIRRENT_DB_HOST": "ep-x-pooler.example.net"}, "pooler"),
+        ({"FAIRRENT_DB_HOST": "db.example.net"}, "FAIRRENT_DB_SSLROOTCERT"),
+    ],
+)
+def test_the_database_host_is_checked(extra: dict[str, str], named: str) -> None:
+    with pytest.raises(ConfigError, match=named):
+        public.load_public({**GOOD, **extra})
+
+
+def test_a_remote_connection_names_its_root_certificate() -> None:
+    env = {
+        "FAIRRENT_DB_HOST": "db.example.net",
+        "FAIRRENT_DB_SSLROOTCERT": "system",
+        "FAIRRENT_TOOLS_PASSWORD": "tools-password-123456",
+    }
+    args = dbconfig.connection_args(env, role="r", credential_var="FAIRRENT_TOOLS_PASSWORD")
+    assert (args["sslmode"], args["sslrootcert"]) == ("verify-full", "system")
+    assert "FAIRRENT_DB_SSLROOTCERT" in dbconfig.TOOLS_ENV  # the data-tool child reads it too

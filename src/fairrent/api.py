@@ -35,7 +35,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from fairrent import ask, dbconfig, public
+from fairrent import ask, dbconfig
 from fairrent.agent import graph as agent_graph
 from fairrent.agent import rules
 from fairrent.agent.budget import CallBudget, Limits
@@ -333,6 +333,12 @@ class Service:
         with self._db:
             return self._create(run_id, body)
 
+    def _admit(self, run_id: str, body: CreateRun) -> tuple[str, int | None]:
+        """Record a new run if the limits allow it (see `PostgresStore.admit`)."""
+        return self.store.admit(
+            run_id, amount=self._reservation(), cap=self.settings.daily_spend_usd
+        )
+
     def _gate(self, body: CreateRun) -> None:
         """A free tier model may be sent synthetic input only (SPEC 12)."""
         if not body.synthetic and not self.cfg.allow_real_user_data:
@@ -350,9 +356,7 @@ class Service:
                 return {"run_id": run_id, "status": "running"}
             self._take_slot(run_id)
         try:
-            outcome, reservation = self.store.admit(
-                run_id, amount=self._reservation(), cap=self.settings.daily_spend_usd
-            )
+            outcome, reservation = self._admit(run_id, body)
             if outcome == "rate":
                 raise ApiError(429, "RATE_LIMITED", retry_after=self.store.retry_after_s())
             if outcome == "spend":
@@ -586,11 +590,24 @@ def create_app(service: Service) -> FastAPI:
         status, payload = service.decide(run_id, body)
         return JSONResponse(payload, status_code=status)
 
+    @app.get("/runs/{run_id}")
+    def read(run_id: str) -> dict[str, Any]:
+        return service.view(run_id)
+
+    @app.get("/runs/{run_id}/events")
+    def events(run_id: str) -> StreamingResponse:
+        return event_stream(service, run_id)
+
     return app
 
 
+def event_stream(service: Service, run_id: str) -> StreamingResponse:
+    service.open_stream(run_id)
+    return _EventStream(service, run_id)
+
+
 def base_app(service: Service) -> FastAPI:
-    """Everything both modes share: the guards, the error shapes and the two reading routes."""
+    """Everything both modes share: the guards and the error shapes. No routes."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(ApiError)
@@ -614,15 +631,6 @@ def base_app(service: Service) -> FastAPI:
             known = service.named_fields is None or last in service.named_fields
             names.add(str(last) if plain and known else "body")
         return _error(422, "INVALID", fields=sorted(names))
-
-    @app.get("/runs/{run_id}")
-    def read(run_id: str) -> dict[str, Any]:
-        return service.view(run_id)
-
-    @app.get("/runs/{run_id}/events")
-    def events(run_id: str) -> StreamingResponse:
-        service.open_stream(run_id)
-        return _EventStream(service, run_id)
 
     app.add_middleware(_Door, token=service.settings.token, redactor=service.redactor)
     if service.settings.cors_origin:  # added last, so it is outermost and answers preflights
@@ -704,24 +712,3 @@ def serve(
     finally:
         restore()
     return 0
-
-
-def serve_public(
-    environ: Mapping[str, str],
-    *,
-    port: int,
-    live: bool,
-    from_file: Mapping[str, str] | None = None,
-    say: Callable[[str], None] = print,
-) -> int:
-    """`fairrent serve` with FAIRRENT_MODE=public (SPEC 15): check the settings; no model."""
-    try:
-        public.load_public(environ, from_file=from_file)
-    except ConfigError as exc:
-        say(f"config error: {exc}")
-        return ask.EXIT_CONFIG
-    if live:
-        say("config error: public mode has no model, so --live is refused")
-        return ask.EXIT_CONFIG
-    say("config error: public mode is not complete yet")
-    return ask.EXIT_CONFIG

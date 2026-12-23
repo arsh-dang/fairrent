@@ -84,6 +84,10 @@ def _parser() -> argparse.ArgumentParser:
     front = commands.add_parser("web", help="run the frontend on 127.0.0.1 (ADR-0019)")
     front.add_argument("--port", type=int, default=3000)
     front.add_argument("--api-port", type=int, default=8000, help="where `fairrent serve` is")
+    host = commands.add_parser(
+        "hosted-setup", help="make the hosted database for public mode (ADR-0026)"
+    )
+    host.add_argument("--admin-user", required=True, help="the database owner (not a superuser)")
     commands.add_parser(
         "doctor", help="check the settings and database access; never prints a value"
     )
@@ -256,9 +260,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             except envfile.EnvFileError as exc:  # names a line or a key, never a value
                 print(f"config error: {exc}", file=sys.stderr)
                 return 2
-            return api.serve_public(os.environ, port=args.port, live=args.live, from_file=held)
+            from fairrent import public_api
+
+            return public_api.serve(os.environ, port=args.port, live=args.live, from_file=held)
 
         return api.serve(args.env, port=args.port, live=args.live)
+    if args.command == "hosted-setup":
+        from fairrent import hosted
+
+        # the real environment only: the settings file holds the local database's passwords
+        return hosted.run_hosted_setup(os.environ, admin_user=args.admin_user, say=print)
     if args.command == "web":
         from fairrent import public, web
 

@@ -67,10 +67,12 @@ class AdminRefused(MigrationError):
     """The admin session is not allowed to run migrations (nothing was changed)."""
 
 
-def _passwords(env: Mapping[str, str]) -> dict[str, str]:
+def role_passwords(
+    env: Mapping[str, str], variables: Mapping[str, str] = ROLE_PASSWORD_VARS
+) -> dict[str, str]:
     found: dict[str, str] = {}
     problems = []
-    for role, var in ROLE_PASSWORD_VARS.items():
+    for role, var in variables.items():
         value = normalise_secret(env.get(var, ""))
         if len(value) < MIN_PASSWORD_LENGTH:
             problems.append(f"{var} must be set to at least {MIN_PASSWORD_LENGTH} characters")
@@ -85,7 +87,7 @@ def _passwords(env: Mapping[str, str]) -> dict[str, str]:
     return found
 
 
-def _files(directory: Path) -> list[tuple[Path, bytes]]:
+def migration_files(directory: Path) -> list[tuple[Path, bytes]]:
     """Valid migration files with their bytes. Refuses odd names, symlinks and duplicates."""
     found: list[tuple[Path, bytes]] = []
     prefixes: set[str] = set()
@@ -112,8 +114,8 @@ def apply_migrations(
     directory: Path = MIGRATIONS_DIR,
 ) -> list[str]:
     """Apply pending migrations, then (re)set role passwords. Returns the versions applied now."""
-    passwords = _passwords(env)  # fail before touching the database
-    files = _files(directory)
+    passwords = role_passwords(env)  # fail before touching the database
+    files = migration_files(directory)
     if not files:
         raise MigrationError(f"no migration files found in {directory}")
     if not conn.autocommit:
@@ -124,12 +126,12 @@ def apply_migrations(
     if row != (True,):
         raise MigrationError("another migrate is running")
     try:
-        return _apply(conn, files, passwords, directory)
+        return apply_files(conn, files, passwords, directory)
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
 
 
-def _apply(
+def apply_files(
     conn: psycopg.Connection[Any],
     files: list[tuple[Path, bytes]],
     passwords: dict[str, str],
@@ -279,7 +281,7 @@ def _run(
 ) -> int:
 
     try:
-        passwords = _passwords(settings)  # fail before touching the database
+        passwords = role_passwords(settings)  # fail before touching the database
         args = dbconfig.admin_args(settings, user=admin_user)
         if ask_password:
             try:

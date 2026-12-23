@@ -10,7 +10,8 @@ import hashlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import timedelta
+from typing import Any, Self
 
 import ormsgpack
 import psycopg
@@ -91,6 +92,9 @@ def _lock_key(run_id: str) -> int:
 
 
 class PostgresStore:
+    role, credential_var = ROLE, CREDENTIAL_VAR
+    retention = timedelta(days=RETENTION_DAYS)
+
     def __init__(self, args: Mapping[str, Any]) -> None:
         self._args = dict(args)
 
@@ -99,8 +103,8 @@ class PostgresStore:
         return dict(self._args)
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> PostgresStore:
-        return cls(dbconfig.connection_args(env, role=ROLE, credential_var=CREDENTIAL_VAR))
+    def from_env(cls, env: Mapping[str, str]) -> Self:
+        return cls(dbconfig.connection_args(env, role=cls.role, credential_var=cls.credential_var))
 
     @contextmanager
     def _connect(self) -> Iterator[psycopg.Connection[Any]]:
@@ -112,6 +116,10 @@ class PostgresStore:
             row_factory=dict_row,
         ) as conn:
             yield conn
+
+    def connect(self) -> psycopg.Connection[Any]:
+        """A plain connection as this store's role, for the startup checks."""
+        return psycopg.connect(**self._args, connect_timeout=10, autocommit=True)
 
     def setup(self) -> None:
         """Create or upgrade the library's tables. Not transactional (it builds indexes
@@ -253,6 +261,13 @@ class PostgresStore:
             ).fetchall()
         return [str(row["thread_id"]) for row in found]
 
+    def _purge_more(self, conn: psycopg.Connection[Any]) -> None:
+        """What a purge deletes besides runs."""
+        conn.execute(
+            "DELETE FROM checkpoints.spend WHERE day < (now() AT TIME ZONE 'UTC')::date - %s::int",
+            (self.retention.days,),
+        )
+
     def purge(self, *, apply: bool) -> PurgeResult:
         """Delete whole threads older than the retention period, whatever their status.
 
@@ -262,17 +277,13 @@ class PostgresStore:
         with self._connect() as conn:
             found = conn.execute(
                 "SELECT thread_id FROM checkpoints.runs "
-                "WHERE created_at < now() - make_interval(days => %s) ORDER BY created_at",
-                (RETENTION_DAYS,),
+                "WHERE created_at < now() - make_interval(secs => %s) ORDER BY created_at",
+                (self.retention.total_seconds(),),
             ).fetchall()
             result.due = [str(row["thread_id"]) for row in found]
             if not apply:
                 return result
-            conn.execute(
-                "DELETE FROM checkpoints.spend "
-                "WHERE day < (now() AT TIME ZONE 'UTC')::date - %s::int",
-                (RETENTION_DAYS,),
-            )
+            self._purge_more(conn)
             saver = PostgresSaver(conn, serde=StrictSerializer())
             for run_id in result.due:
                 with conn.transaction():  # the thread and its runs row go together or not at all

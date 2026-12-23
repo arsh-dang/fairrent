@@ -20,8 +20,8 @@ from fairrent.migrate import (
     LOCK_KEY,
     MIGRATIONS_DIR,
     MigrationError,
-    _passwords,
     apply_migrations,
+    role_passwords,
 )
 from fairrent.redact import SECRET_ENV_VARS
 from pgsupport import DBNAME, ENV, connect
@@ -78,7 +78,7 @@ def test_migrations_apply_once_and_are_idempotent(socket_dir: Path, migrated: Pa
     ]
 
 
-def test_a_changed_applied_migration_is_refused_and_new_ones_apply(
+def test_a_changed_applied_migration_is_refused_and_new_onesapply_files(
     migrated: Path, tmp_path: Path
 ) -> None:
     copy = tmp_path / "migrations"
@@ -115,7 +115,7 @@ def test_failed_migration_rolls_back_and_is_not_recorded(migrated: Path, tmp_pat
         {**ENV, "FAIRRENT_API_PASSWORD": ENV["FAIRRENT_LOADER_PASSWORD"]},
     ],
 )
-def test_bad_passwords_are_refused_before_touching_the_database(
+def test_badrole_passwords_are_refused_before_touching_the_database(
     migrated: Path, env: dict[str, str]
 ) -> None:
     with connect(migrated, "admin") as admin, pytest.raises(MigrationError) as info:
@@ -123,7 +123,7 @@ def test_bad_passwords_are_refused_before_touching_the_database(
     assert not any(v in str(info.value) for v in ENV.values())
 
 
-def test_passwords_are_stored_as_scram_verifiers_not_plaintext(migrated: Path) -> None:
+def testrole_passwords_are_stored_as_scram_verifiers_not_plaintext(migrated: Path) -> None:
     with connect(migrated, "admin") as admin:
         rows = admin.execute(
             "SELECT rolname, rolpassword FROM pg_authid WHERE rolname = ANY(%s)", (list(ROLES),)
@@ -379,7 +379,7 @@ def test_roles_cannot_log_in_between_creation_and_password(
             admin.execute("ALTER ROLE fairrent_tools LOGIN")
 
 
-def test_runner_rules_on_migration_files(migrated: Path, tmp_path: Path) -> None:
+def test_runner_rules_on_migrationmigration_files(migrated: Path, tmp_path: Path) -> None:
     def run(mutate: Any) -> str:
         copy = copy_migrations(tmp_path / str(time.monotonic_ns()))
         mutate(copy)
@@ -430,14 +430,14 @@ def test_runner_needs_an_autocommit_connection(migrated: Path) -> None:
 
 def test_password_values_are_normalised_and_quality_checked() -> None:
     quoted = {k: f'"{v}"  ' for k, v in ENV.items()}
-    assert _passwords(quoted) == {
+    assert role_passwords(quoted) == {
         "fairrent_loader": ENV["FAIRRENT_LOADER_PASSWORD"],
         "fairrent_tools": ENV["FAIRRENT_TOOLS_PASSWORD"],
         "fairrent_api": ENV["FAIRRENT_API_PASSWORD"],
     }
     for bad in ("a" * 20, "ab" * 10, "x" * 8 + "\x00" + "yzwvuts12345"):
         with pytest.raises(MigrationError, match="repetitive or contains a NUL"):
-            _passwords({**ENV, "FAIRRENT_API_PASSWORD": bad})
+            role_passwords({**ENV, "FAIRRENT_API_PASSWORD": bad})
 
 
 def test_db_password_variables_are_registered_with_the_redactor() -> None:

@@ -98,6 +98,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Decision bar at 390px: "Reject" wraps to a second row.
 
 ## Open questions
+- 2026-12-23 OPEN (before task 9): Neon's docs say role passwords must be sent in plain text; `hosted-setup` sends a SCRAM verifier, so its password step would fail there ([ADR-0026](adr/0026-hosted-schema-without-superuser.md), known limits). User to choose.
 - Backlog, after launch: show area candidates with postcodes for the renter to pick (tool contract change).
 - Runs paused before 53ba813 would publish their old draft uncleaned on approval (only possible if `fairrent serve` was used before it): reject them.
 - Before supplying prices: a failed attempt that a retry then recovers from adds no cost (`llm.py` counts only returned replies), and usage shown for an `INTERNAL` run omits the failed node's calls.

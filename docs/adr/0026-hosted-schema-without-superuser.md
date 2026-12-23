@@ -8,7 +8,7 @@ Status: Proposed. It amends ADR-0013 for the hosted database only, and serves AD
 
 ## Decision
 - A separate SQL baseline in `migrations/hosted/`, applied by a new command, `fairrent hosted-setup`. Local migrations and `migrate` do not change.
-- The admin is the database owner with `CREATEROLE`, not a superuser. Its password is typed at the prompt, never stored. A remote host needs `verify-full`.
+- The admin is the database owner with `CREATEROLE`, not a superuser. Its password is typed at the prompt, never stored. A remote host needs `verify-full`. The command reads the real environment only, never the settings file: that file holds the local database's passwords, which must not become the hosted roles'.
 - The admin owns every schema and table, including the checkpoint library's, which the command creates. Runtime roles own nothing:
   - `fairrent_tools`: `SELECT` on `rent`, read-only by default.
   - `fairrent_api`: `SELECT`, `INSERT`, `UPDATE` in `checkpoints`; no `CREATE`, no `DELETE`.
@@ -22,3 +22,7 @@ Status: Proposed. It amends ADR-0013 for the hosted database only, and serves AD
 - Bad: two places define the tables; the comparison test is the guard.
 - Bad: without a superuser, `EXECUTE` on the large-object functions cannot be revoked from `PUBLIC`. Runtime roles run only the application's own parameterised SQL. Accepted for a database holding public data and 24-hour runs.
 - Reversible: yes; drop the hosted database.
+
+## Known limits
+
+- Neon's documentation (read 2026-12-23, <https://neon.com/docs/manage/roles>) says role passwords must be sent as plain text and hashed ones are refused. This command sends a SCRAM verifier, so its password step would fail there. To be decided before the database is made (task 9).

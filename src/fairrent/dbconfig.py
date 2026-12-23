@@ -32,6 +32,7 @@ TOOLS_ENV = (
     "FAIRRENT_DB_PORT",
     "FAIRRENT_DB_NAME",
     "FAIRRENT_DB_SSLMODE",
+    "FAIRRENT_DB_SSLROOTCERT",
     "FAIRRENT_TOOLS_PASSWORD",
 )
 ALLOWED_SSLMODES = ("require", "verify-ca", "verify-full")
@@ -72,14 +73,14 @@ def _base_args(env: Mapping[str, str], credential_var: str | None) -> dict[str, 
     return args
 
 
-def _is_local(host: str) -> bool:
+def is_local(host: str) -> bool:
     return host.startswith("/") or host in LOCAL_HOSTS
 
 
 def _apply_tls(env: Mapping[str, str], args: dict[str, Any]) -> dict[str, Any]:
     """The one host and TLS rule (SPEC 5.6, ADR-0012). Adds sslmode and hostaddr to `args`."""
     host = args["host"]
-    local = _is_local(host)
+    local = is_local(host)
     sslmode = env.get("FAIRRENT_DB_SSLMODE", "").strip()
     if sslmode == "disable":
         if not local:
@@ -109,6 +110,8 @@ def _apply_tls(env: Mapping[str, str], args: dict[str, Any]) -> dict[str, Any]:
         )
     if sslmode or not local:
         args["sslmode"] = sslmode or "verify-full"
+    if not local and (root := env.get("FAIRRENT_DB_SSLROOTCERT", "").strip()):
+        args["sslrootcert"] = root  # `system`, or a CA file the data-tool child can read too
     return args
 
 
@@ -123,6 +126,22 @@ ADMIN_REFUSED_VARIABLES = (*REDIRECT_VARIABLES, "PGOPTIONS")
 MAX_ROLE_NAME_LENGTH = 63
 
 
+def _admin_name(user: str) -> str:
+    user = user.strip()
+    if not user or len(user) > MAX_ROLE_NAME_LENGTH or "\x00" in user:
+        raise DbConfigError("--admin-user must name the admin role (1 to 63 characters)")
+    return user
+
+
+def _refuse_redirects(env: Mapping[str, str]) -> None:
+    for variable in ADMIN_REFUSED_VARIABLES:
+        if env.get(variable, "").strip():
+            raise DbConfigError(
+                f"{variable} must not be set for the admin connection "
+                "(it can redirect or change the connection)"
+            )
+
+
 def admin_args(env: Mapping[str, str], *, user: str, password: str | None = None) -> dict[str, Any]:
     """Connection arguments for `fairrent migrate` (DECISION K10, ADR-0013).
 
@@ -132,21 +151,14 @@ def admin_args(env: Mapping[str, str], *, user: str, password: str | None = None
     The password is only what the person typed at the prompt. Otherwise libpq's own sources
     (trust, ~/.pgpass, PGPASSWORD) apply. Nothing admin-related is read from the settings file.
     """
-    user = user.strip()
-    if not user or len(user) > MAX_ROLE_NAME_LENGTH or "\x00" in user:
-        raise DbConfigError("--admin-user must name the admin role (1 to 63 characters)")
+    user = _admin_name(user)
     args = _base_args(env, None)
-    if not _is_local(args["host"]):
+    if not is_local(args["host"]):
         raise DbConfigError(
             "the admin connection is allowed only when FAIRRENT_DB_HOST is exactly 127.0.0.1, "
             "::1, localhost or a socket path (a loopback host, never a remote one)"
         )
-    for variable in ADMIN_REFUSED_VARIABLES:
-        if env.get(variable, "").strip():
-            raise DbConfigError(
-                f"{variable} must not be set for the admin connection "
-                "(it can redirect or change the connection)"
-            )
+    _refuse_redirects(env)
     args["user"] = user
     if password:
         args["password"] = password
@@ -157,6 +169,24 @@ def admin_args(env: Mapping[str, str], *, user: str, password: str | None = None
     args["require_auth"] = "!password,!md5"
     if args["host"] in LOOPBACK_IP:
         args["hostaddr"] = LOOPBACK_IP[args["host"]]
+    return args
+
+
+def hosted_admin_args(env: Mapping[str, str], *, user: str) -> dict[str, Any]:
+    """Connection arguments for `fairrent hosted-setup` (ADR-0026): the admin rules, except that
+    the host may be remote, then only over `verify-full` with a named root certificate."""
+    args = _base_args(env, None)
+    if is_local(args["host"]):
+        return admin_args(env, user=user)
+    user = _admin_name(user)
+    _refuse_redirects(env)
+    if "-pooler" in args["host"]:
+        raise DbConfigError("FAIRRENT_DB_HOST must be the direct host, not a pooler")
+    if not env.get("FAIRRENT_DB_SSLROOTCERT", "").strip():
+        raise DbConfigError("FAIRRENT_DB_SSLROOTCERT is not set (use `system` or a CA file)")
+    args["user"] = user
+    _apply_tls(env, args)
+    args["require_auth"] = "!password,!md5"
     return args
 
 

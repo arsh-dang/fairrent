@@ -1,11 +1,15 @@
-# ruff: noqa: F811  (tests take the `store` fixture by name)
-"""The public-mode API (SPEC 15, AC-127 to AC-129). Throwaway Postgres, stubbed tools, no model."""
+"""The public-mode API (SPEC 15, AC-127 to AC-131). A throwaway hosted database, stubbed tools,
+no model."""
 
 from __future__ import annotations
 
+import io
+import logging
+import traceback
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +18,13 @@ from fastapi.testclient import TestClient
 
 from fairrent import api, public_api
 from fairrent.adapters.nsw_bond import AreaIndex
-from fairrent.checkpoints import PostgresStore
 from fairrent.config import Config
-from fairrent.redact import Redactor
-from test_api import AUTH, TOKEN, Jobs, code, with_admin_truncate
-from test_checkpoints import rows, store, stored_bytes  # noqa: F401  (store is a fixture)
+from fairrent.public_store import PublicStore, PurgeStore, role_problems
+from fairrent.redact import Redactor, install_logging_redaction
+from hostedsupport import host_env, hosted_cluster
+from pgsupport import connect
+from test_api import AUTH, TOKEN, Jobs, code
+from test_checkpoints import rows, stored_bytes
 from test_graph import FakeTools, comparison
 
 CONFIG = Config("none", "none", "local", True, None, None, "Australia/Sydney")
@@ -26,10 +32,17 @@ FORM = {
     "area_text": "2300", "bedrooms": 2, "dwelling_type": "unit", "asking_weekly_rent_aud": 700,
 }  # fmt: skip
 TYPED = "Zed Qwerty 0400"
+MINE, THEIRS = "a1" * 32, "b2" * 32
+
+
+@pytest.fixture(scope="module")
+def cluster() -> Iterator[Path]:
+    with hosted_cluster() as base:
+        yield base
 
 
 class Harness:
-    def __init__(self, made_store: PostgresStore) -> None:
+    def __init__(self, base: Path) -> None:
         self.jobs = Jobs()
         self.tools = FakeTools(
             {
@@ -41,7 +54,8 @@ class Harness:
         self.service = public_api.PublicService(
             CONFIG,
             token=TOKEN,
-            store=made_store,
+            store=PublicStore.from_env(host_env(base)),
+            purger=PurgeStore.from_env(host_env(base)),
             redactor=Redactor(),
             areas=AreaIndex(frozenset({"2300"}), {}),
             make_tools=lambda: self.tools,
@@ -50,11 +64,15 @@ class Harness:
         app = public_api.create_app(self.service)
         self.client = TestClient(app, base_url="http://127.0.0.1")
 
-    def create(self, body: Any = None, key: str | None = None) -> Any:
+    def headers(self, visitor: str | None, **more: str) -> dict[str, str]:
+        mine = {} if visitor is None else {"X-FairRent-Visitor": visitor}
+        return {**AUTH, **mine, **more}
+
+    def create(self, body: Any = None, key: str | None = None, visitor: str | None = MINE) -> Any:
         return self.client.post(
             "/runs",
             json={"request": FORM} if body is None else body,
-            headers={**AUTH, "Idempotency-Key": key or str(uuid.uuid4())},
+            headers=self.headers(visitor, **{"Idempotency-Key": key or str(uuid.uuid4())}),
         )
 
     def paused(self) -> str:
@@ -64,18 +82,24 @@ class Harness:
         return str(made.json()["run_id"])
 
     def get(self, run_id: str) -> dict[str, Any]:
-        found = self.client.get(f"/runs/{run_id}", headers=AUTH)
+        found = self.client.get(f"/runs/{run_id}", headers=self.headers(MINE))
         assert found.status_code == 200, found.text
         return found.json()  # type: ignore[no-any-return]
 
-    def decide(self, run_id: str, body: dict[str, Any]) -> Any:
-        return self.client.post(f"/runs/{run_id}/decision", json=body, headers=AUTH)
+    def decide(self, run_id: str, body: dict[str, Any], visitor: str | None = MINE) -> Any:
+        return self.client.post(
+            f"/runs/{run_id}/decision", json=body, headers=self.headers(visitor)
+        )
 
 
 @pytest.fixture
-def web(store: PostgresStore, migrated: Path) -> Iterator[Harness]:
-    with_admin_truncate(migrated)
-    yield Harness(store)
+def web(cluster: Path) -> Iterator[Harness]:
+    with connect(cluster, "admin") as admin:
+        admin.execute(
+            "TRUNCATE checkpoints.runs, checkpoints.rate_hits, checkpoints.checkpoints, "
+            "checkpoints.checkpoint_blobs, checkpoints.checkpoint_writes"
+        )
+    yield Harness(cluster)
 
 
 def test_a_run_reaches_approval_with_no_model_and_is_approved(web: Harness) -> None:
@@ -101,11 +125,11 @@ def test_a_run_reaches_approval_with_no_model_and_is_approved(web: Harness) -> N
         {},
     ],
 )
-def test_only_the_form_is_accepted(web: Harness, migrated: Path, body: dict[str, Any]) -> None:
-    before = rows(migrated, "SELECT count(*) FROM checkpoints.runs")
+def test_only_the_form_is_accepted(web: Harness, cluster: Path, body: dict[str, Any]) -> None:
+    before = rows(cluster, "SELECT count(*) FROM checkpoints.runs")
     refused = web.create(body)
     assert code(refused) == (422, "INVALID") and "Zed" not in refused.text
-    assert rows(migrated, "SELECT count(*) FROM checkpoints.runs") == before
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs") == before
     assert web.jobs.waiting == []
 
 
@@ -126,14 +150,14 @@ def test_a_change_cannot_be_asked_for(web: Harness, extra: dict[str, Any]) -> No
     [(TYPED, "OUT_OF_COVERAGE", None), ("3000", "OUT_OF_COVERAGE", "Victoria")],
 )
 def test_an_unmatched_area_leaves_nothing_behind(
-    web: Harness, migrated: Path, typed: str, error: str, state: str | None
+    web: Harness, cluster: Path, typed: str, error: str, state: str | None
 ) -> None:
-    before = rows(migrated, "SELECT count(*) FROM checkpoints.runs")
+    before = rows(cluster, "SELECT count(*) FROM checkpoints.runs")
     refused = web.create({"request": {**FORM, "area_text": typed}})
     assert code(refused) == (422, error) and "Zed" not in refused.text
     assert refused.json()["error"].get("uncovered_state") == state
-    assert rows(migrated, "SELECT count(*) FROM checkpoints.runs") == before
-    assert web.jobs.waiting == [] and b"Zed Qwerty" not in stored_bytes(migrated)
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs") == before
+    assert web.jobs.waiting == [] and b"Zed Qwerty" not in stored_bytes(cluster)
 
 
 def test_the_typed_spelling_is_not_kept(web: Harness) -> None:
@@ -161,18 +185,316 @@ def test_a_visitors_own_field_name_is_not_echoed(web: Harness, body: dict[str, A
     assert refused.json()["error"]["fields"] == ["body"]
 
 
-def test_an_ambiguous_name_offers_the_lists_own_names(web: Harness, migrated: Path) -> None:
+def test_an_ambiguous_name_offers_the_lists_own_names(web: Harness, cluster: Path) -> None:
     row = ("NSW", "1", "Twin", "2300", 1.0, True)
     web.service.areas = AreaIndex(
         frozenset({"2300"}), {"twin": [row, ("NSW", "2", "Twin", "2060", 1.0, True)]}
     )
-    before = rows(migrated, "SELECT count(*) FROM checkpoints.runs")
+    before = rows(cluster, "SELECT count(*) FROM checkpoints.runs")
     refused = web.create({"request": {**FORM, "area_text": "tWIN"}})
     assert code(refused) == (422, "AMBIGUOUS_AREA") and "tWIN" not in refused.text
     assert refused.json()["error"]["candidates"] == ["Twin", "Twin"]
-    assert rows(migrated, "SELECT count(*) FROM checkpoints.runs") == before
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs") == before
 
 
 def test_no_local_model_setting_decides_who_may_ask(web: Harness) -> None:
     web.service.cfg = replace(CONFIG, allow_real_user_data=False)
     assert web.create().status_code == 202
+
+
+# ---- whose run it is (AC-130) -----------------------------------------------------------------
+
+READS = ("/runs/{}", "/runs/{}/events")
+
+
+@pytest.mark.parametrize("visitor", [THEIRS, None, "", "nonsense", MINE.upper()])
+def test_nobody_else_can_read_or_decide_a_run(web: Harness, visitor: str | None) -> None:
+    run_id = web.paused()
+    version = web.get(run_id)["draft_version"]
+    unknown = web.client.get(f"/runs/{uuid.uuid4()}", headers=web.headers(visitor))
+    for path in READS:
+        refused = web.client.get(path.format(run_id), headers=web.headers(visitor))
+        assert (refused.status_code, refused.content) == (404, unknown.content)
+    for decision in ("approve", "reject"):
+        body = {"decision": decision, "draft_version": version}
+        assert code(web.decide(run_id, body, visitor)) == (404, "NOT_FOUND")
+    assert web.get(run_id)["status"] == "awaiting_approval"
+
+
+def test_the_run_id_is_the_servers_own(web: Harness, cluster: Path) -> None:
+    key = str(uuid.uuid4())
+    mine = web.create(key=key).json()["run_id"]
+    assert mine != key and web.create(key=key).json()["run_id"] == mine  # same owner, same run
+    web.jobs.run()
+    other = web.create(key=key, visitor=THEIRS)
+    assert other.status_code == 202 and other.json()["run_id"] != mine
+    # another visitor's run id, replayed as a key, is just a key
+    assert web.create(key=mine, visitor=THEIRS).json()["run_id"] != mine
+
+
+def test_only_the_hash_of_the_identity_is_stored(web: Harness, cluster: Path) -> None:
+    web.paused()
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs WHERE owner_hash IS NULL") == [(0,)]
+    assert MINE.encode() not in stored_bytes(cluster)
+
+
+def test_a_run_with_no_owner_is_nobodys(web: Harness, cluster: Path) -> None:
+    run_id = web.paused()
+    with connect(cluster, "admin") as admin:
+        admin.execute("UPDATE checkpoints.runs SET owner_hash = NULL")
+    refused = web.client.get(f"/runs/{run_id}", headers=web.headers(MINE))
+    assert code(refused) == (404, "NOT_FOUND")
+
+
+def test_a_run_cannot_start_without_an_identity(web: Harness, cluster: Path) -> None:
+    assert code(web.create(visitor=None)) == (422, "INVALID")
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs") == [(0,)]
+
+
+# ---- 24 hours (AC-131) ------------------------------------------------------------------------
+
+
+def age(cluster: Path, hours: float) -> None:
+    with connect(cluster, "admin") as admin:
+        admin.execute(
+            "UPDATE checkpoints.runs SET created_at = now() - make_interval(secs => %s)",
+            (hours * 3600,),
+        )
+
+
+def test_approval_runs_out_with_the_run(web: Harness) -> None:
+    run_id = web.paused()
+    seen = web.get(run_id)
+    left = datetime.fromisoformat(seen["expires_at"]) - datetime.now(UTC)
+    assert timedelta(hours=23) < left <= timedelta(hours=24)
+
+
+def test_an_expired_run_is_gone_before_it_is_deleted(web: Harness, cluster: Path) -> None:
+    key = str(uuid.uuid4())
+    run_id = web.create(key=key).json()["run_id"]
+    web.jobs.run()
+    version = web.get(run_id)["draft_version"]
+    age(cluster, 24.1)
+    for path in READS:
+        assert web.client.get(path.format(run_id), headers=web.headers(MINE)).status_code == 404
+    body = {"decision": "approve", "draft_version": version}
+    assert code(web.decide(run_id, body)) == (404, "NOT_FOUND")
+    assert code(web.create(key=key)) == (404, "NOT_FOUND")  # never started a second time
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.runs") == [(1,)]
+
+
+def test_the_purge_deletes_what_has_expired_and_nothing_else(web: Harness, cluster: Path) -> None:
+    web.paused()
+    age(cluster, 24.1)
+    kept = web.paused()
+    result = web.service.purge()
+    assert len(result.deleted) == 1 and kept not in result.deleted
+    for table in ("runs", "checkpoints", "checkpoint_writes", "checkpoint_blobs"):
+        query = f"SELECT count(*) FROM checkpoints.{table} WHERE thread_id <> '{kept}'"  # noqa: S608
+        found = rows(cluster, query)
+        assert found == [(0,)], table
+    assert web.get(kept)["status"] == "awaiting_approval"
+
+
+def test_the_purge_drops_old_rate_records(web: Harness, cluster: Path) -> None:
+    with connect(cluster, "admin") as admin:
+        admin.execute(
+            "INSERT INTO checkpoints.rate_hits (key, at) VALUES "
+            "(%s, now() - interval '25 hours'), (%s, now())",
+            (MINE, THEIRS),
+        )
+    web.service.purge()
+    assert rows(cluster, "SELECT key FROM checkpoints.rate_hits") == [(THEIRS,)]
+
+
+def test_public_runs_hold_no_spend_rows(web: Harness, cluster: Path) -> None:
+    web.paused()
+    assert rows(cluster, "SELECT count(*) FROM checkpoints.spend") == [(0,)]
+
+
+# ---- the roles it runs as (AC-135) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", ["fairrent_api", "fairrent_tools", "fairrent_purge"])
+def test_the_set_up_roles_pass_the_startup_check(cluster: Path, role: str) -> None:
+    with connect(cluster, role) as conn:
+        assert role_problems(conn) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "undo", "said"),
+    [
+        ("ALTER ROLE fairrent_api CREATEDB", "ALTER ROLE fairrent_api NOCREATEDB", "CREATEDB"),
+        ("ALTER ROLE fairrent_api BYPASSRLS", "ALTER ROLE fairrent_api NOBYPASSRLS", "BYPASSRLS"),
+        ("GRANT pg_read_all_data TO fairrent_api", "REVOKE pg_read_all_data FROM fairrent_api",
+         "member"),
+        ("GRANT CREATE ON SCHEMA checkpoints TO fairrent_api",
+         "REVOKE CREATE ON SCHEMA checkpoints FROM fairrent_api", "create"),
+    ],
+)  # fmt: skip
+def test_a_role_with_more_than_its_job_is_refused(
+    cluster: Path, change: str, undo: str, said: str
+) -> None:
+    with connect(cluster, "admin") as admin:
+        admin.execute(change)
+        try:
+            with connect(cluster, "fairrent_api") as conn:
+                assert any(said in problem for problem in role_problems(conn))
+        finally:
+            admin.execute(undo)
+
+
+# ---- starting the server ----------------------------------------------------------------------
+
+
+def environment(cluster: Path) -> dict[str, str]:
+    return {
+        **host_env(cluster),
+        "FAIRRENT_API_TOKEN": TOKEN,
+        "FAIRRENT_ADDRESS_SECRET": "address-secret-" + "0123456789abcdef" * 2,
+    }
+
+
+def add_lease(cluster: Path) -> None:
+    with connect(cluster, "admin") as admin:
+        admin.execute("TRUNCATE rent.nsw_bond_lodgements")
+        admin.execute(
+            "INSERT INTO rent.nsw_bond_lodgements (lodgement_month, postcode, dwelling_type, "
+            "dwelling_code_raw, bedrooms, weekly_rent_aud, source, licence, source_period, "
+            "row_hash, dup_seq) VALUES ('2026-11-01', '2300', 'unit', 'F', 2, 500, 'nsw_bonds', "
+            "'CC BY 4.0', '2026-11', repeat('a', 64), 1)"
+        )
+
+
+def test_the_server_starts_with_the_areas_that_have_data(
+    cluster: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    started: list[Any] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: started.append((app, kw)))
+    purged: list[int] = []
+    monkeypatch.setattr(public_api.PublicService, "purge", lambda self: purged.append(1))
+    add_lease(cluster)
+    said: list[str] = []
+    assert public_api.serve(environment(cluster), port=8999, live=False, say=said.append) == 0
+    assert started[0][1]["host"] == "127.0.0.1" and "no model" in said[-1]
+    assert purged == [1]  # at start-up, before it listens
+
+
+def test_the_server_refuses_an_empty_database(cluster: Path) -> None:
+    with connect(cluster, "admin") as admin:
+        admin.execute("TRUNCATE rent.nsw_bond_lodgements")
+    said: list[str] = []
+    assert public_api.serve(environment(cluster), port=8999, live=False, say=said.append) == 2
+    assert "no rent data" in said[-1]
+
+
+def test_the_server_refuses_a_role_with_too_much(cluster: Path) -> None:
+    add_lease(cluster)
+    said: list[str] = []
+    with connect(cluster, "admin") as admin:
+        admin.execute("ALTER ROLE fairrent_tools CREATEDB")
+        try:
+            code_ = public_api.serve(environment(cluster), port=8999, live=False, say=said.append)
+        finally:
+            admin.execute("ALTER ROLE fairrent_tools NOCREATEDB")
+    assert code_ == 2 and "CREATEDB" in said[-1]
+
+
+# ---- staying up, and saying little -------------------------------------------------------------
+
+
+def test_the_ownership_check_counts_towards_the_database_cap(web: Harness) -> None:
+    run_id = web.paused()
+    free: list[int] = []
+    real = web.service.store.get_run
+
+    def watched(asked: str) -> Any:
+        free.append(web.service._db._value)
+        return real(asked)
+
+    web.service.store.get_run = watched  # type: ignore[method-assign]
+    web.client.get(f"/runs/{run_id}", headers=web.headers(THEIRS))
+    assert free and max(free) < api.MAX_DB_REQUESTS
+
+
+def test_a_victorian_suburb_is_named_as_victoria(web: Harness) -> None:
+    web.service.areas = AreaIndex(
+        frozenset({"2300"}), {"vicville": [("VIC", "1", "Vicville", "3000", 1.0, True)]}
+    )
+    refused = web.create({"request": {**FORM, "area_text": "Vicville"}})
+    assert code(refused) == (422, "OUT_OF_COVERAGE")
+    assert refused.json()["error"]["uncovered_state"] == "Victoria"
+
+
+def test_one_failed_purge_does_not_end_the_hourly_one(
+    web: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    ran: list[int] = []
+
+    def purge() -> Any:
+        ran.append(1)
+        if len(ran) == 1:
+            raise RuntimeError("secret-detail")
+
+    waits: list[float] = []
+
+    def wait(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) > 2:
+            raise SystemExit
+
+    web.service.purge = purge  # type: ignore[method-assign]
+    with pytest.raises(SystemExit):
+        public_api._purge_hourly(web.service, wait)
+    assert len(ran) == 2 and waits[0] == 3600.0
+    assert "RuntimeError" in caplog.text and "secret-detail" not in caplog.text
+
+
+def test_public_logs_name_the_error_and_nothing_it_said() -> None:
+    """Through a real logger with redaction installed, which rewrites every record first."""
+    out = io.StringIO()
+    handler = logging.StreamHandler(out)
+    handler.addFilter(public_api.NoDetail())
+    logger = logging.Logger("probe")
+    logger.addHandler(handler)
+    restore = install_logging_redaction(Redactor(), root=logger)
+    try:
+        try:
+            raise ValueError("rent 700 in Zedtown\nhost db.example.net")
+        except ValueError:
+            logger.error("run %s failed: %s", "r1", traceback.format_exc())
+            logger.exception("request failed")
+        try:
+            raise ExceptionGroup("Zedtown", [ValueError("db.example.net")])
+        except ExceptionGroup:
+            logger.error("run %s failed: %s", "r2", traceback.format_exc())
+    finally:
+        restore()
+    assert out.getvalue().splitlines() == [
+        "run r1 failed: ValueError",
+        "request failed (ValueError)",
+        "run r2 failed: ExceptionGroup",
+    ]
+
+
+def test_the_server_logs_warnings_and_up_only(
+    cluster: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    seen: list[tuple[int, Any]] = []
+    root = logging.getLogger()
+    before = root.level, list(root.handlers)
+    monkeypatch.setattr(
+        uvicorn, "run", lambda app, **kw: seen.append((root.level, kw["log_config"]))
+    )
+    add_lease(cluster)
+    root.setLevel(logging.INFO)  # as the command line leaves it
+    try:
+        public_api.serve(environment(cluster), port=8999, live=False, say=lambda _m: None)
+    finally:
+        root.setLevel(before[0])
+        root.handlers = before[1]
+    assert seen == [(logging.WARNING, None)]  # the web server logs through the same filter

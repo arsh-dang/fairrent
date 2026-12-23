@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from fairrent import dbconfig
 from fairrent.apitoken import ApiConfigError, check_token
 from fairrent.config import Config, ConfigError, valid_timezone
 from fairrent.redact import Redactor, forbidden_debug_settings
@@ -65,6 +66,15 @@ def load_public(
     refused = sorted(found)
     problems = [f"{name} is set; public mode refuses it" for name in refused]
     problems += [f"{name} is not set" for name in REQUIRED if not environ.get(name, "")]
+    host = environ.get("FAIRRENT_DB_HOST", "").strip()
+    if "-pooler" in host:  # a pooled connection loses the run lock
+        problems.append("FAIRRENT_DB_HOST must be the direct host, not a pooler")
+    if (
+        host
+        and not dbconfig.is_local(host)
+        and not environ.get("FAIRRENT_DB_SSLROOTCERT", "").strip()
+    ):
+        problems.append("FAIRRENT_DB_SSLROOTCERT is not set (use `system` or a CA file)")
     secret = environ.get(ADDRESS_SECRET_VAR, "")
     if len(secret) < MIN_SECRET_LENGTH:
         problems.append(f"{ADDRESS_SECRET_VAR} must be at least {MIN_SECRET_LENGTH} characters")

@@ -3,7 +3,7 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
-- 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) COMMITTED, NOT PUSHED. 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README has no report picture: waiting on the user's new approved run.
+- 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
 - 2026-12-23: LANDING MOCKUP, ONE-ROW FORM AND PROGRESS PAGE (AC-121) COMMITTED, NOT PUSHED.
 - 2026-12-21: Licences verified by the user. `fairrent fetch` (ADR-0008, SPEC 9.1, AC-36..43) and `fairrent import` + wide-median checks (AC-44..47, Amendment C) BUILT, mutation-checked, four review rounds. Real runs: NSW Nov 2026 fetched clean (24,364 rows, 31 rejected, 142 unknown) and sits in `data/raw/nsw_bonds/`; Victoria got HTTP 403 from the dffh host, so it is a manual source: the Jun 2026 file (`data/inbox/vic_moving_annual/`) was imported in learning mode, then released to `data/raw/` once the user approved the 7 `expected_sheets` (DECISION K3; 1,022 rows, 0 rejected). NSW loader BUILT (SPEC 9.2, AC-48..52, ~560 tests): not yet run against the user's database; real file parses to 23,722 loadable rows (32 bad, 610 unknown). NSW query adapter + MCP tools BUILT (adjacency now comes from the ABS-built tables, K16).
 

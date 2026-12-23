@@ -13,6 +13,7 @@ from pathlib import Path
 import psycopg
 
 from fairrent import dbconfig, envfile
+from fairrent.config import ConfigError
 from fairrent.fetch import run
 from fairrent.fetch.errors import FetchError, SourceConfigError
 from fairrent.fetch.sources import load_sources
@@ -242,11 +243,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.env, admin_user=args.admin_user, ask_password=args.ask_admin_password, say=print
         )
     if args.command == "serve":
-        from fairrent import api
+        from fairrent import api, public
+
+        try:
+            chosen = public.mode(os.environ)  # the real environment only, never the file (AC-125)
+        except ConfigError as exc:
+            print(f"config error: {exc}", file=sys.stderr)
+            return 2
+        if chosen == "public":
+            try:
+                held = envfile.contents()
+            except envfile.EnvFileError as exc:  # names a line or a key, never a value
+                print(f"config error: {exc}", file=sys.stderr)
+                return 2
+            return api.serve_public(os.environ, port=args.port, live=args.live, from_file=held)
 
         return api.serve(args.env, port=args.port, live=args.live)
     if args.command == "web":
-        from fairrent import web
+        from fairrent import public, web
+
+        try:
+            chosen = public.mode(os.environ)  # AC-125
+        except ConfigError as exc:
+            print(f"config error: {exc}", file=sys.stderr)
+            return 2
+        if chosen == "public":
+            print("config error: FAIRRENT_MODE=public is not complete yet for web", file=sys.stderr)
+            return 2
 
         return web.run_web(args.env, port=args.port, api_port=args.api_port)
     if args.command == "purge":

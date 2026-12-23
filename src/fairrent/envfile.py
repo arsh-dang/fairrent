@@ -190,3 +190,10 @@ def load(
         elif key not in environ:
             merged[key] = value
     return merged
+
+
+def contents(directory: Path | None = None) -> dict[str, str]:
+    """Every key in the file, allowed or not; empty when there is no file. For a caller that has
+    to refuse settings (public mode), never for taking them."""
+    text = _read(directory or _default_directory())
+    return parse(text) if text is not None else {}

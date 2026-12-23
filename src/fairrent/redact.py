@@ -38,11 +38,14 @@ SECRET_ENV_VARS = (
     "FAIRRENT_TOOLS_PASSWORD",
     "FAIRRENT_API_PASSWORD",
     "FAIRRENT_API_TOKEN",
+    "FAIRRENT_PURGE_PASSWORD",
+    "FAIRRENT_ADDRESS_SECRET",
 )
 
 # Settings that must not be on (SPEC section 12). config.py calls forbidden_debug_settings().
 FORBIDDEN_ENV_VARS = (
     "LANGCHAIN_TRACING_V2",
+    "LANGSMITH_TRACING_V2",
     "LANGCHAIN_TRACING",
     "LANGCHAIN_API_KEY",
     "LANGSMITH_TRACING",

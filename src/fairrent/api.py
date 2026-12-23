@@ -35,7 +35,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from fairrent import ask, dbconfig
+from fairrent import ask, dbconfig, public
 from fairrent.agent import graph as agent_graph
 from fairrent.agent import rules
 from fairrent.agent.budget import CallBudget, Limits
@@ -686,3 +686,24 @@ def serve(
     finally:
         restore()
     return 0
+
+
+def serve_public(
+    environ: Mapping[str, str],
+    *,
+    port: int,
+    live: bool,
+    from_file: Mapping[str, str] | None = None,
+    say: Callable[[str], None] = print,
+) -> int:
+    """`fairrent serve` with FAIRRENT_MODE=public (SPEC 15): check the settings; no model."""
+    try:
+        public.load_public(environ, from_file=from_file)
+    except ConfigError as exc:
+        say(f"config error: {exc}")
+        return ask.EXIT_CONFIG
+    if live:
+        say("config error: public mode has no model, so --live is refused")
+        return ask.EXIT_CONFIG
+    say("config error: public mode is not complete yet")
+    return ask.EXIT_CONFIG

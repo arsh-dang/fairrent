@@ -302,3 +302,9 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 ## 2026-12-21: Verdict fixed in code (DECISION K6, ADR-0007 Amendment 1)
 - `rules.verdict_field` builds `{direction, figure, sentence}`; the draft prompt tells the writer to copy it; `draft_problems` rejects a missing Verdict section, a different figure, any other direction word, or a verdict when none is possible. Tests: flipped direction, wrong figure, extra direction word, no-verdict claim; mutation-checked (direction check and figure check each caught).
 - 2026-12-22 K2/K16/K17: ABS fetch (fixed_url, shapefile_zip, per-source cap, pinned sha256), geo loader, migrations 004/005 + geo/postgis_setup.sql, suburb names, pooling, nearby_areas, reload (AC-76). Reviewed twice; fixes: border-suburb fallback, state from suburbs, sliver accounting. Live 2300 re-run lists nearby cheaper areas.
+
+## 2026-12-24: Public mode task 8, the container and its load test (ADR-0025, ADR-0026 amendment 1)
+- `Dockerfile` (digest-pinned bases, non-root), `supervise.py`, `hardening.py`, `scripts/load_test.py`. Hourly ceilings: 120 runs, 10,000 run requests; 64 connections to the API. Hosted role passwords go as plain text only over verify-full TLS.
+- Load test (arm64, sampled): 1 GiB peaks 748 MiB at 150 visitors; 512 MiB is full at 60 and OOM-killed at 150. 1 GB recommended.
+- Found only in the container: `sslrootcert=system` fails to verify with psycopg-binary's OpenSSL (the image names the Debian CA file); the data-tool process was readable by the web server's user until it protected itself before its imports.
+- Reviews: spec, security, architecture, data; second round security and data, clean. Known limits: start-up window of the data-tool process, one user for all processes; no frontend cap on requests in flight (set at deploy).

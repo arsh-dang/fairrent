@@ -4,10 +4,11 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 
 ## Current status
 - 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
-- 2026-12-23: PUBLIC MODE, tasks 1-7 of 8 committed, not pushed (ADR-0025). Task 8 (container, load test) next.
+- 2026-12-24: PUBLIC MODE, tasks 1-8 committed, not pushed, not deployed (ADR-0025). Load test: 512 MB OOM-killed at 150 visitors and full at 60; 1 GB peaks 748 MiB at 150 (1 GB recommended, user to choose). Tasks 9-11 (Neon, workflow, deploy) need the user; set a platform concurrency limit at deploy.
 
 ## Decisions made
 - 2026-12-23 DECISION (user; ADR-0025 choices): hosted baseline + no-superuser admin command; area list loaded at startup (reload on deploy); separate least-privilege purge role. Commit ADR-0025 as Proposed; build tasks 1-8 in order, spec-first and test-first, reviewers per stopping rule, one commit each, no push; ask before downloading Docker base images (named, pinned by digest); stop after task 8 with memory numbers. Deploy and Neon (9-11) not started.
+- 2026-12-24 DECISION (user): hosted role passwords go as plain text only over verify-full TLS with a root certificate, else refused; never logged ([ADR-0026](adr/0026-hosted-schema-without-superuser.md)). Public mode approve/reject only and the anonymised recorded example confirmed. Task 8: the three pinned base images and locked packages may be downloaded; add ~25% headroom to arm64 memory figures before recommending 512 MB or 1 GB; commit, no push.
 - 2026-12-23 DECISION (user; public mode, [ADR-0025](adr/0025-public-demo-mode.md), plan only): no model for visitors (Gemini terms: paid-only for EEA/UK/CH, not for consumer use, unpaid input human-reviewed): code-written path only, no free text; model drafts only in labelled recorded examples; no Gemini key, enforced at startup; per-IP rate limit, no daily cap; Fly.io + Neon Sydney by direct connection, boundary shapes dropped; measure memory under load before 512 MB vs 1 GB.
 - 2026-12-23 DECISION (user; public live demo, PLAN ONLY, nothing built or deployed): a separate "public" mode (local mode unchanged): form-only input, no free text to the model, Request changes as code-written presets; run ownership by httpOnly cookie; per-IP limit and a global daily cap well under the free tier, then recorded examples; (model, cap, key and preset parts replaced by the line above); public runs purged after 24h; privacy note. Decision-advisor, then an ADR; ask before any deploy.
 - 2026-12-23 DECISION (user): the run's advisory lock is released with pg_advisory_unlock (finally, only if held) before the connection closes; test-first, polling with a short timeout; 30x locally; commit, push, CI green.
@@ -98,7 +99,6 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Decision bar at 390px: "Reject" wraps to a second row.
 
 ## Open questions
-- 2026-12-23 OPEN (before task 9): Neon's docs say role passwords must be sent in plain text; `hosted-setup` sends a SCRAM verifier, so its password step would fail there ([ADR-0026](adr/0026-hosted-schema-without-superuser.md), known limits). User to choose.
 - Backlog, after launch: show area candidates with postcodes for the renter to pick (tool contract change).
 - Runs paused before 53ba813 would publish their old draft uncleaned on approval (only possible if `fairrent serve` was used before it): reject them.
 - Before supplying prices: a failed attempt that a retry then recovers from adds no cost (`llm.py` counts only returned replies), and usage shown for an `INTERNAL` run omits the failed node's calls.
@@ -111,7 +111,6 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - Deferred (security review, low): add `defusedxml` so openpyxl uses it (expat already limits entity expansion); stream loader inserts if a month ever exceeds ~250k rows (MAX_ROWS refuses beyond that).
 
 ## Next steps
-- 2026-12-23: task 8 also sets the global ceilings (hourly runs that fit 24 hours inside the database's 1 GB, ADR-0025) and a cap on requests in flight.
 - Backlog: rank nearby suburb names by ABS census population instead of area.
 - NEXT: user pushes, then public (live checks passed 2026-12-23: 2000 unusually low, 2300 above, 2650 regional, 3216 not covered; 2000 and 2650 first ran in old web code). Polish: at 390px the decision bar's Reject wraps. See Go-public checklist.
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
@@ -119,6 +118,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 4. Later: runtime `db.py` pool, tracing. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output in LLMClient (usage counting done in K11 step 1; limits enforced since K20); dependency audit in CI; langfuse dep.
 
 ## Gotchas learned
+- 2026-12-24: psycopg-binary's OpenSSL does not read the Debian trust store: `sslrootcert=system` fails in the image; name the CA file.
 - 2026-12-23: one full `uv run pytest` hung 18 min (once stuck in a plain SHOW in test_db's role-limits test); not reproduced (alone 49 pass, full rerun 2027 in 44 s). Run long suites with `-o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true`.
 - 2026-12-23: closing a connection does not release a Postgres session advisory lock at once; unlock explicitly. CI failed once on an expiry sweep, most likely from this (not reproduced locally). `lock()` and `setup()` both do (user decision, same day).
 - 2026-12-23: a new draft check must also be stated in the writer's prompt, or the model keeps writing what it refuses (3 of 11 live evals lost their draft). Any prompt change makes every draft recording stale.
@@ -143,7 +143,6 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - 2026-12-20: record-decision is user-invoked only; steps were followed manually only when the user asked to apply and log.
 - 2026-12-20: Review fixes that mattered: tool params for the retry ladder; medians need `bedrooms_key`; windows end at data_as_of; band from IQR for record data.
 - 2026-12-21: `.gitignore` has `*.csv`; fixtures need the `!tests/fixtures/**/*.csv` exception (present).
-- 2026-12-21: `fairrent_api` keeps `search_path = checkpoints, pg_catalog` on purpose (langgraph creates tables unqualified); pg_catalog-first would make CREATE TABLE land in pg_catalog. A non-owner GRANT may only warn, so test the effect, not an error. Raise errors outside `except` blocks (`from None` still leaves `__context__`).
 - 2026-12-20: `/model` with pasted text as args fails; pass only the model name.
 - Step 4 review leftovers (2026-12-21): draft check allows any fact number in any role (the verdict direction and figure are now fixed, K6); median-basis facts/caveats/e2e test come with the Victoria adapter; one stdio child per tool call (reuse a session per run); `--live` on a paid tier records without `--synthetic`; add tests for hostile revise notes, E6, LLM failure at draft, the `--live` branch.
 - K6 leftovers: a negated verdict ('this is not $40 above the median') and comparative paraphrases ('cheap', 'higher than') are not caught; the human approval step is the backstop. The verdict sentence wording is per `band_basis`; the median-basis branch has no end-to-end test until the Victoria adapter exists.

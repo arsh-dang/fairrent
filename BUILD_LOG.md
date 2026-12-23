@@ -8,7 +8,7 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Open: the model can still assume things about the renter in other words.
 
 ## 2026-12-23: Run lock released explicitly
-- A CI expiry sweep skipped a run once; the likely cause is the lock outliving its closed connection. Now unlocked in a `finally` before closing.
+- A CI expiry sweep skipped a run once; the likely cause is the lock outliving its closed connection. Now unlocked in a `finally` before closing, and the setup lock the same way.
 
 ## 2026-12-23: About-page browser test flake
 - CI failed twice reading one `/about?_rsc` body. It was the click's own fetch, not a prefetch, so the earlier diagnosis did not apply.

@@ -340,6 +340,48 @@ def test_a_lock_that_was_not_taken_is_not_released(
     assert sent and not any("unlock" in query for query in sent)
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_setup_lock_is_released_before_its_connection_closes(
+    store: checkpoints.PostgresStore,
+    migrated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fails: bool,
+) -> None:
+    real = store._connect
+    kept: list[Any] = []
+
+    @contextmanager
+    def never_closed_yet() -> Iterator[Any]:
+        kept.append(real())
+        yield kept[-1].__enter__()
+
+    def broken(_saver: Any) -> None:
+        raise KeyError("the upgrade failed")
+
+    monkeypatch.setattr(store, "_connect", never_closed_yet)
+    if fails:
+        monkeypatch.setattr(checkpoints.PostgresSaver, "setup", broken)
+    try:
+        with contextlib.suppress(KeyError):
+            store.setup()
+        # another session can take it, while ours is still connected
+        with connect(migrated, "admin") as other:
+            deadline = time.monotonic() + 2.0
+            while not (held := _take(other)) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert held
+            # given back here, or the next test's setup could find it still taken
+            other.execute("SELECT pg_advisory_unlock(%s)", (checkpoints.SETUP_LOCK_KEY,))
+    finally:
+        for open_one in kept:
+            open_one.__exit__(None, None, None)
+
+
+def _take(conn: Any) -> bool:
+    row = conn.execute("SELECT pg_try_advisory_lock(%s)", (checkpoints.SETUP_LOCK_KEY,)).fetchone()
+    return bool(row[0])
+
+
 # ---- revise notes (SPEC 12) ---------------------------------------------------------------------
 
 
@@ -556,6 +598,8 @@ def test_setup_fails_rather_than_waits_while_another_runs(
         other.execute("SELECT pg_advisory_lock(%s)", (checkpoints.SETUP_LOCK_KEY,))
         with pytest.raises(checkpoints.SetupBusy):
             store.setup()
+        # released before closing, which the server may finish late
+        other.execute("SELECT pg_advisory_unlock(%s)", (checkpoints.SETUP_LOCK_KEY,))
     store.setup()
 
 

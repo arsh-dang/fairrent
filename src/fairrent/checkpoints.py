@@ -122,7 +122,11 @@ class PostgresStore:
             ).fetchone()
             if not row["held"]:
                 raise SetupBusy("another checkpoint setup is running")
-            PostgresSaver(conn).setup()
+            try:
+                PostgresSaver(conn).setup()
+            finally:  # as in `lock`: the server may finish a closed connection late
+                with contextlib.suppress(psycopg.Error):
+                    conn.execute("SELECT pg_advisory_unlock(%s)", (SETUP_LOCK_KEY,))
 
     @contextmanager
     def saver(self) -> Iterator[PostgresSaver]:

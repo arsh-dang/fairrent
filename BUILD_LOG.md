@@ -308,3 +308,8 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Load test (arm64, sampled): 1 GiB peaks 748 MiB at 150 visitors; 512 MiB is full at 60 and OOM-killed at 150. 1 GB recommended.
 - Found only in the container: `sslrootcert=system` fails to verify with psycopg-binary's OpenSSL (the image names the Debian CA file); the data-tool process was readable by the web server's user until it protected itself before its imports.
 - Reviews: spec, security, architecture, data; second round security and data, clean. Known limits: start-up window of the data-tool process, one user for all processes; no frontend cap on requests in flight (set at deploy).
+
+## 2026-12-24: Public mode tasks 9 and 10 (ADR-0025, ADR-0026)
+- Task 9 (run by the user): `hosted-setup` applied `001_baseline` to Neon and set the three role passwords; rent data copied (839,996 bond rows, 272 MB); public mode run locally against Neon reached approval in 5 s.
+- Task 10: `.github/workflows/deploy.yml` (by hand, `production` approval, pinned actions and flyctl, one machine, image rollback) and `docs/runbooks/deploy.md`. Not run. No automatic alerts.
+- Review finding left open for the owner: with `gh` signed in as the owner on a machine with agents, the approval gate does not stop an agent.

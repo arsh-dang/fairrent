@@ -90,6 +90,8 @@ describe("the privacy note", () => {
       /no AI model reads/i,
       /24 hours/,
       /deleted at the next/i,
+      /restore history of about 6 hours/i,
+      /can still be recovered from it/i,
       /don.t enter personal details/i,
       /not (legal or financial )?advice/i,
       /Fly\.io/,

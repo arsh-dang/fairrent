@@ -16,7 +16,7 @@ import {
 // answers the platform's health check, whatever host it names; touches nothing
 const HEALTH_PATH = "/healthz";
 // built files: not counted against the visitor, and no cookie on them
-const ASSETS = /^\/(?:_next\/static\/|(?:icon\.svg|apple-icon\.png|favicon\.ico)$)/;
+const ASSETS = /^\/(?:_next\/static\/|(?:icon\.svg|apple-icon\.png|favicon\.ico|robots\.txt)$)/;
 
 const refuse = (status: number, code: string, headers?: HeadersInit) =>
   NextResponse.json({ error: { code } }, { status, headers });

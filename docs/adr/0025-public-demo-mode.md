@@ -47,7 +47,7 @@ No daily cap is needed without a model. Limits protect the machine and database:
 
 ### Data
 - Runs and checkpoints expire after 24 hours (retention and approval time set by mode). An expired run is not readable even before it is deleted. The purge runs at start-up and hourly while the machine is awake, so a sleeping machine deletes at its next start; the privacy note says that. Spend rows go with their run.
-- The database host may keep history for point-in-time restore; the privacy note says deletion from that follows the host's window, to be checked before launch.
+- The database host may keep history for point-in-time restore; the privacy note says deleted data can be recovered from it for about 6 hours (see the history note below).
 - Privacy note on the page: what is collected (area, bedrooms, type, rent; one cookie; a hashed address for limits), where it is held, 24-hour deletion, no account, no model reads it, the hosts (Fly.io, Neon) hold it and see network addresses, do not enter personal details, not advice.
 - Logs hold no visitor input, cookie or address.
 - The hosted database holds `rent.*` and `checkpoints.*` data. The `geo.*` boundary shapes are not copied (runtime reads none), so it is about 284 MB of the local 555 MB.
@@ -105,7 +105,7 @@ Plus data out. Anything that keeps calling the site keeps it awake: **no outside
 A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s and the API in 3.7 to 4.7 s (three starts; a shared Fly CPU and waking Neon will be slower). So the web says it is waking and retries for up to a minute (SPEC AC-136). While stopped nothing is purged: an expired run is already unreadable and is deleted at the next start.
 
 ### Neon history and the certificate (before task 9)
-- Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and retention is left as it is. The window can be set in Settings > Postgres > History window; setting it to zero would also drop deleted visitor runs from restore history, at the cost of point-in-time restore.
+- Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and retention is left at its default (user, 2026-12-24); the privacy note says deleted data can be recovered from it for about 6 hours. The window can be set in Settings > Postgres > History window; setting it to zero would also drop deleted visitor runs from restore history, at the cost of point-in-time restore.
 - `hosted-setup` from the Mac: `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` (Neon's chain ends at ISRG Root X1 / X2; that file holds both). Not yet tried against Neon. Do not use `system` with psycopg's bundled libpq.
 
 ### Deploy
@@ -128,7 +128,7 @@ A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s
 | Operator's machine or data | the hosted database is a separate copy of public data |
 
 ## Deploy, rollback, monitoring
-- **Deploy:** a separate workflow, started by hand, from `master` only, after CI passes; `permissions: contents: read`; actions pinned to full SHAs; a deploy token limited to the one app, held in a GitHub environment. Whether a required reviewer is available on that environment for a private repository on the current plan is not checked. Migrations are a separate hand-run step with credentials that are not on the machine.
+- **Deploy:** a separate workflow, started by hand, from `master` only, after CI passes; `permissions: contents: read`; actions pinned to full SHAs; a deploy token limited to the one app, held in a GitHub environment. Whether a required reviewer is available on that environment on the current plan is not checked. Migrations are a separate hand-run step with credentials that are not on the machine.
 - **Rollback:** redeploy the previous image by digest. Migrations only add, so old code still runs. Kill switch: stop the app.
 - **Monitoring:** a health route that does not touch the database; no outside uptime check (it would keep the machine awake); daily counts of runs, 429s and 5xx; alerts on machine memory, Neon compute hours and size.
 
@@ -136,7 +136,7 @@ A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s
 1. Fly.io account and card; the app; a deploy token; the machine's secrets (`fly secrets set`), typed by the user.
 2. Neon account; a Sydney project; the database passwords.
 3. GitHub: a deployment environment holding the deploy token.
-4. Decide repository visibility: the About page links to ADRs on GitHub.
+4. Repository visibility: decided, public (2026-12-24).
 5. Optional domain and DNS records; a `fly.dev` name needs none.
 6. No Google account, project or key.
 

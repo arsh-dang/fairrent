@@ -29,3 +29,4 @@ data/.fetch.lock
 
 # third-party design analysis, used as a structural reference only; never committed
 design-reference.md
+.neon

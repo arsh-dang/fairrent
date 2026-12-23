@@ -5,10 +5,13 @@ Throwaway local Postgres, a stubbed model and stubbed tools: no network.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import pathlib
 import threading
+import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -272,6 +275,69 @@ def test_the_lock_is_per_run_and_is_released(store: checkpoints.PostgresStore) -
         assert (a, b, again) == (True, True, False)
     with store.lock("a") as a:
         assert a
+
+
+def free_within(store: checkpoints.PostgresStore, run_id: str, seconds: float = 2.0) -> bool:
+    """Polls for the lock, so a server that is a moment behind does not fail the test."""
+    deadline = time.monotonic() + seconds
+    while True:
+        with store.lock(run_id) as held:
+            if held:
+                return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.02)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_lock_is_released_before_its_connection_closes(
+    store: checkpoints.PostgresStore, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    """The server may finish a closed connection late, so closing must not be the release."""
+    real = store._connect
+    kept: list[Any] = []
+
+    @contextmanager
+    def never_closed_yet() -> Iterator[Any]:
+        kept.append(real())
+        yield kept[-1].__enter__()
+
+    monkeypatch.setattr(store, "_connect", never_closed_yet)
+    try:
+        with contextlib.suppress(KeyError), store.lock("a") as held:
+            assert held
+            if fails:
+                raise KeyError("the work failed")
+        monkeypatch.setattr(store, "_connect", real)
+        assert free_within(store, "a")
+    finally:
+        for open_one in kept:
+            open_one.__exit__(None, None, None)
+
+
+def test_a_lock_that_was_not_taken_is_not_released(
+    store: checkpoints.PostgresStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = store._connect
+    sent: list[str] = []
+
+    @contextmanager
+    def listened() -> Iterator[Any]:
+        with real() as conn:
+            execute = conn.execute
+
+            def record(query: Any, *args: Any, **kwargs: Any) -> Any:
+                sent.append(str(query))
+                return execute(query, *args, **kwargs)
+
+            conn.execute = record  # type: ignore[method-assign]
+            yield conn
+
+    with store.lock("a") as first:
+        monkeypatch.setattr(store, "_connect", listened)
+        with store.lock("a") as second:
+            assert first and not second
+    assert sent and not any("unlock" in query for query in sent)
 
 
 # ---- revise notes (SPEC 12) ---------------------------------------------------------------------

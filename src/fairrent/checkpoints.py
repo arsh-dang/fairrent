@@ -5,6 +5,7 @@ Everything here connects as `fairrent_api`, which owns the `checkpoints` schema.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -131,12 +132,18 @@ class PostgresStore:
     @contextmanager
     def lock(self, run_id: str) -> Iterator[bool]:
         """Try to lock one run; yields False if someone else holds it. Never waits."""
-        with self._connect() as conn:  # closing the connection releases the lock
-            row: Any = conn.execute(
-                "SELECT pg_try_advisory_lock(%s, %s) AS held",
-                (LOCK_NAMESPACE, _lock_key(run_id)),
-            ).fetchone()
-            yield bool(row["held"])
+        keys = (LOCK_NAMESPACE, _lock_key(run_id))
+        with self._connect() as conn:
+            row: Any = conn.execute("SELECT pg_try_advisory_lock(%s, %s) AS held", keys).fetchone()
+            held = bool(row["held"])
+            try:
+                yield held
+            finally:
+                # released here, not by closing: the server may finish a closed connection late.
+                # If the connection has failed, closing still releases it.
+                if held:
+                    with contextlib.suppress(psycopg.Error):
+                        conn.execute("SELECT pg_advisory_unlock(%s, %s)", keys)
 
     def started(self, run_id: str) -> None:
         with self._connect() as conn:

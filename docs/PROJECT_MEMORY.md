@@ -4,7 +4,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 
 ## Current status
 - 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
-- 2026-12-23: LANDING MOCKUP, ONE-ROW FORM AND PROGRESS PAGE (AC-121) COMMITTED, NOT PUSHED.
+- 2026-12-23: LANDING MOCKUP, ONE-ROW FORM AND PROGRESS PAGE (AC-121) PUSHED.
 - 2026-12-21: Licences verified by the user. `fairrent fetch` (ADR-0008, SPEC 9.1, AC-36..43) and `fairrent import` + wide-median checks (AC-44..47, Amendment C) BUILT, mutation-checked, four review rounds. Real runs: NSW Nov 2026 fetched clean (24,364 rows, 31 rejected, 142 unknown) and sits in `data/raw/nsw_bonds/`; Victoria got HTTP 403 from the dffh host, so it is a manual source: the Jun 2026 file (`data/inbox/vic_moving_annual/`) was imported in learning mode, then released to `data/raw/` once the user approved the 7 `expected_sheets` (DECISION K3; 1,022 rows, 0 rejected). NSW loader BUILT (SPEC 9.2, AC-48..52, ~560 tests): not yet run against the user's database; real file parses to 23,722 loadable rows (32 bad, 610 unknown). NSW query adapter + MCP tools BUILT (adjacency now comes from the ABS-built tables, K16).
 
 ## Decisions made
@@ -121,7 +121,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 ## Gotchas learned
 - 2026-12-23: a new draft check must also be stated in the writer's prompt, or the model keeps writing what it refuses (3 of 11 live evals lost their draft). Any prompt change makes every draft recording stale.
 - 2026-12-23: an event's `step` is the node ABOUT to run (`snapshot.next`); test UI against events captured from a real run, not hand-made ones. A spacing token named like a display value (`block`) makes `inline-block` set a width.
-- 2026-12-23: the intermittent browser-test failures were the header `<Link>` prefetching `/about`: the token-leak check could not read the unfinished response. Fixed with `prefetch={false}`. Repeating tests in one server (`--repeat-each`) fails on the run limit; run the suite again instead.
+- 2026-12-23: browser-test flake "unread, so unchecked": Chromium drops the body of a fetch the page cancels or aborts, so `response.text()` fails; the router's `/about?_rsc` fetch hit this on CI (which call it makes there is inferred; the drop was reproduced in a throwaway probe: cancel and abort lose the body, a read or ignored one does not). The token check now reads `/api/` and `_rsc` with `route.fetch`, and reads anything else normally; unreadable still fails, as does a redirect on a routed request. An earlier case was a header prefetch (`prefetch={false}`). `--repeat-each` works only for tests that start no run (10 an hour): repeat the whole suite in separate runs.
 - 2026-12-23: a container token named like a spacing token (`pill`) silently takes the spacing value in `max-w-*`.
 - 2026-12-22: the web theme resets Tailwind's spacing base, so `p-0`, `py-0`, `gap-0` etc. generate nothing and fail silently (a styles test bans them). Next allows one dev server per project: stop `next dev` before `pnpm --dir web check`.
 - 2026-12-22: A Starlette `StreamingResponse` generator may never start when the client leaves at once, so its `finally` never runs: release resources around the response's `__call__`. The test needs a `send` that yields.

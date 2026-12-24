@@ -344,3 +344,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-25: README polish
 - Wide hero picture: the approved 2300 report redrawn in the web app from its recorded figures (browser answers stubbed; no model or database). Eval table moved to docs/RUNNING.md; README keeps one line written by `scripts/results.py` (AC-146). Repo homepage set.
+
+## 2026-12-25: Evals shown by category
+- README table by category (AC-147), live line only from a real live run, history table shorter. Why: one pass count did not say what is tested, and replay latency "0.0s" read as a measurement.

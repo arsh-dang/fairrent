@@ -109,12 +109,11 @@ To keep the data current and old runs purged, schedule both from the repository 
 
 `uv run python evals/run_evals.py --provider gemini --model ID` runs the evals on made-up data; `--live` records new replies (free Gemini only). A run stopped by a quota is reported as incomplete, never as a pass.
 
-The latest run replays recorded replies, so it measures no latency or tokens.
+A complete `--live` run of every task also writes `evals/live.json`; then run `uv run python scripts/results.py` to put it in the README. The latest run of each mode (replay calls no model, so it has no latency or tokens; latency is model time per task, without rate-limit waits):
 
-<!-- run-agent-evals updates this table -->
-| Date | Provider | Model | Tier | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost | Run |
-|------|----------|-------|------|-----|-----------|---------|---------------|---------|--------|------|
-| 2026-12-25 | gemini | gemini-3.5-flash-lite | free | 34/34 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.5 | 0.0s | not reported | $0 (free tier) | complete |
+| Date | Model | Mode | Passed | Skipped | Latency | Tokens |
+|---|---|---|---|---|---|---|
+| 2026-12-25 | gemini-3.5-flash-lite | replay | 34/34 | 15 |  |  |
 
 ## Data figures on the landing page
 

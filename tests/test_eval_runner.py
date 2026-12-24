@@ -199,7 +199,7 @@ def args_for(tmp_path: Path, **over: Any) -> argparse.Namespace:
     base = dict(
         provider="gemini", model="gemini-test", live=False, replay=True, tier="free",
         tasks=ROOT / "evals" / "tasks.json", recordings=tmp_path / "rec", only="", rpm=12,
-        daily_cap=480, budget_file=tmp_path / "budget.json",
+        daily_cap=480, budget_file=tmp_path / "budget.json", live_file=tmp_path / "live.json",
     )  # fmt: skip
     return argparse.Namespace(**(base | over))
 
@@ -213,14 +213,14 @@ def run_runner(args: argparse.Namespace, env: dict[str, str]) -> tuple[int, str]
 
 def test_victoria_tasks_are_skipped_and_never_passes(tmp_path: Path) -> None:
     code, text = run_runner(args_for(tmp_path, only="E9,E31"), {})
-    summary = json.loads(text.split("README row")[0])
+    summary = json.loads(text.split("History row")[0])
     assert summary["counts"] == {"skipped_not_built": 2} and code == 0
-    assert "2 skipped: Victoria pending" in text
+    assert "| replay | 0/0 | 2 |  |  |" in text
 
 
 def test_no_recording_is_reported_and_is_not_a_pass(tmp_path: Path) -> None:
     code, text = run_runner(args_for(tmp_path, only="E1"), {})
-    summary = json.loads(text.split("README row")[0])
+    summary = json.loads(text.split("History row")[0])
     assert summary["counts"] == {"no_recording": 1} and code == 5
 
 
@@ -254,10 +254,62 @@ def test_one_row_per_provider_with_the_guard_result() -> None:
         {"id": "E1", "outcome": "fail", "llm_calls": 3, "seconds": 2.0},
         {"id": "E9", "outcome": "skipped_not_built"},
     ]
-    args = argparse.Namespace(provider="gemini", model="m", tier="free")
-    row = run_evals.readme_row(args, results, date(2026, 12, 22))
-    assert row.count("\n") == 0 and "1/2 passed, 1 skipped: Victoria pending" in row
-    assert "E23-E30 1/1" in row and "gemini" in row
+    args = argparse.Namespace(provider="gemini", model="m", tier="free", live=False)
+    row = run_evals.history_row(args, results, date(2026, 12, 22))
+    assert row == "| 2026-12-22 | m | replay | 1/2 | 1 |  |  |"
+    totals = run_evals.figures(results)
+    assert (totals["e23_e30"], totals["avg_llm_calls"]) == ("1/1", 2.0)  # AC-28
+
+
+def test_a_live_row_and_file_carry_model_time_and_tokens(tmp_path: Path) -> None:
+    args = args_for(tmp_path, live=True, only="", live_file=tmp_path / "live.json")
+    results = [
+        {"id": "E1", "outcome": "pass", "model_seconds": 1.0, "tokens_total": 100},
+        {"id": "E2", "outcome": "fail", "model_seconds": 2.0, "tokens_total": 50},
+        {"id": "E28", "outcome": "pass", "model_seconds": 0.0},
+        {"id": "E9", "outcome": "skipped_not_built"},
+    ]
+    row = run_evals.history_row(args, results, date(2027, 1, 2))
+    assert row == "| 2027-01-02 | gemini-test | live | 2/3 | 1 | 1.5s | 150 |"
+    run_evals.write_live(args, results, date(2027, 1, 2))
+    held = json.loads(args.live_file.read_text())
+    assert (held["passed"], held["total"], held["latency_s"], held["cost_usd"]) == (2, 3, 1.5, 0)
+
+
+def test_latency_counts_the_model_call_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = iter([10.0, 11.5, 90.0, 92.0])  # the gap between the two calls is a rate-limit wait
+    monkeypatch.setattr(run_evals.time, "monotonic", lambda: next(ticks))
+
+    def fail(_: str) -> str:
+        raise RuntimeError("down")
+
+    timed = run_evals.TimedBackend(lambda _: "reply")
+    assert timed("a") == "reply"
+    timed._inner = fail
+    with pytest.raises(RuntimeError):
+        timed("b")
+    assert timed.seconds == 3.5
+
+
+def test_a_partial_or_unfinished_run_writes_no_live_file(tmp_path: Path) -> None:
+    done = [{"id": "E1", "outcome": "pass"}]
+    stopped = [{"id": "E1", "outcome": "incomplete"}]
+    # a bad key or a provider that is down ends tasks in `error`: not a result to publish
+    broken = [{"id": "E1", "outcome": "fail", "status": "error"}]
+    limited = [{"id": "E1", "outcome": "fail", "limit_hit": "LIMIT_TIME"}]
+    other = tmp_path / "some_tasks.json"
+    cases = (
+        ({"only": "E1"}, done),
+        ({"tasks": other}, done),
+        ({}, stopped),
+        ({}, broken),
+        ({}, limited),
+        ({"live": False}, done),
+    )
+    for over, results in cases:
+        args = args_for(tmp_path, **({"live": True, "live_file": tmp_path / "live.json"} | over))
+        run_evals.write_live(args, results, date(2027, 1, 2))
+        assert not args.live_file.exists()
 
 
 def test_a_task_id_cannot_name_another_path() -> None:
@@ -291,7 +343,7 @@ def test_a_crashing_task_is_an_error_and_the_run_goes_on(
 
     monkeypatch.setattr(run_evals, "run_task", boom)
     code, text = run_runner(args_for(tmp_path, only="E1,E2"), {})
-    summary = json.loads(text.split("README row")[0])
+    summary = json.loads(text.split("History row")[0])
     assert summary["counts"] == {"error": 2} and code == 1 and "secret-looking" not in text
 
 
@@ -500,7 +552,7 @@ def run_quota(
     out = io.StringIO()
     with redirect_stdout(out):
         status = run_evals.run(run_evals.parse_args(["--model", "m", "--only", only]), {})
-    summary, row = out.getvalue().split("README row")
+    summary, row = out.getvalue().split("History row")
     return status, json.loads(summary), row
 
 
@@ -522,7 +574,7 @@ def test_a_provider_limit_stops_the_run_and_later_tasks_are_not_run(
     assert status == 4
     assert outcomes(summary) == {"E1": "incomplete", "E2": "not_run", "E6": "not_run"}
     assert len(asked) == calls  # the bounded retries of the first call, and nothing after
-    assert "incomplete (0/3 run)" in row and " complete |" not in row
+    assert "| 0/3, incomplete (0/3 run) |" in row
 
 
 @pytest.mark.parametrize("task", ["E6", "E30"])
@@ -549,7 +601,7 @@ def test_a_provider_limit_during_a_redraft_stops_at_once(
     assert status == 4
     assert outcomes(summary) == {task: "incomplete", "E38": "not_run"}
     assert len(refused) == 1
-    assert "incomplete (0/2 run)" in row
+    assert "| 0/2, incomplete (0/2 run) |" in row
 
 
 def test_the_local_budget_stops_the_run_the_same_way(

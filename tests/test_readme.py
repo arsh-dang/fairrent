@@ -45,35 +45,59 @@ def _results_script() -> Any:
     return module
 
 
-def test_one_eval_line_written_from_the_counted_results() -> None:
-    held = json.loads((ROOT / "web/src/lib/results.json").read_text(encoding="utf-8"))
-    assert f"\n{_results_script().eval_line(held['evals'])}\n" in README
-    assert not re.search(r"^\| \d{4}-\d{2}-\d{2} \|", README, re.M)
-    running = (ROOT / "docs" / "RUNNING.md").read_text(encoding="utf-8")
-    providers = re.findall(r"^\| \d{4}-\d{2}-\d{2} \| (\w+) \|", running, re.M)
-    assert providers and len(providers) == len(set(providers))  # the latest row of each
+def _held() -> dict[str, Any]:
+    held: dict[str, Any] = json.loads(
+        (ROOT / "web/src/lib/results.json").read_text(encoding="utf-8")
+    )
+    return held
 
 
-def test_the_eval_line_follows_the_counts() -> None:
+LIVE = {
+    "date": "2027-01-02", "model": "m", "passed": 33, "total": 34, "latency_s": 1.8, "cost_usd": 0,
+}  # fmt: skip
+
+
+def test_the_eval_table_is_written_from_the_counted_results() -> None:
     script = _results_script()
-    counted = {"passed": 40, "total": 41, "skipped": 2}
-    line = "Evals: 40/41 passing on recorded replies (2 Victoria tasks skipped)"
-    assert script.eval_line(counted) == line
-    written = script.with_eval_line("a\nEvals: 1/1 passing on recorded replies (0)\nb\n", counted)
-    assert written == f"a\n{line}\nb\n"
-    with pytest.raises(SystemExit):
-        script.with_eval_line("no line here\n", counted)
+    evals = _held()["evals"]
+    assert script.with_eval_block(README, evals, script._live()) == README
+    assert "| What's tested | Example | Tasks | Passing |" in README
+    assert sum(c["total"] for c in evals["categories"].values()) == evals["total"]
+    assert README.count("Victoria tasks are skipped") == 1
+    assert not re.search(r"^\| \d{4}-\d{2}-\d{2} \|", README, re.M)
 
 
-def test_the_check_fails_when_the_eval_line_is_out_of_date(
+def test_the_live_line_is_labelled_and_only_shown_for_a_real_run() -> None:
+    script = _results_script()
+    evals = _held()["evals"]
+    assert "live" not in script.eval_block(evals, None).lower()
+    said = script.eval_block(evals, LIVE)
+    assert "Latest **live** run (2027-01-02, m): 33/34 passed" in said
+    assert "average 1.8 s of model time per task, cost $0 (free tier)." in said
+
+
+def test_every_task_has_a_category_the_readme_can_name() -> None:
+    tasks = json.loads((ROOT / "evals/tasks.json").read_text(encoding="utf-8"))["tasks"]
+    assert {t.get("category") for t in tasks} == set(_results_script().CATEGORIES)
+
+
+def test_the_history_table_has_no_latency_or_tokens_for_replay() -> None:
+    running = (ROOT / "docs" / "RUNNING.md").read_text(encoding="utf-8")
+    assert "| Date | Model | Mode | Passed | Skipped | Latency | Tokens |" in running
+    rows = [r.split("|")[1:-1] for r in re.findall(r"^\| \d{4}-.*$", running, re.M)]
+    assert rows and all(len(r) == 7 for r in rows)
+    assert all(not r[5].strip() and not r[6].strip() for r in rows if r[2].strip() == "replay")
+
+
+def test_the_check_fails_when_the_eval_table_is_out_of_date(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     script = _results_script()
-    held = json.loads((ROOT / "web/src/lib/results.json").read_text(encoding="utf-8"))
+    held = _held()["evals"]
     stale = tmp_path / "README.md"
-    stale.write_text("Evals: 1/1 passing on recorded replies (0 Victoria tasks skipped)\n")
+    stale.write_text("<!-- evals:start -->\nold\n<!-- evals:end -->\n")
     monkeypatch.setattr(script, "README", stale)
-    monkeypatch.setattr(script, "count", lambda _: held["evals"])
+    monkeypatch.setattr(script, "count", lambda _: held)
     monkeypatch.setattr("sys.argv", ["results.py", "--check", "evals"])
     assert script.main() == 1
     assert "results: evals" in capsys.readouterr().out

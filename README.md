@@ -50,7 +50,21 @@ That replays recorded model replies through the real agent on made-up data. To r
 
 ## Eval results
 
-Evals: 34/34 passing on recorded replies (15 Victoria tasks skipped)
+<!-- evals:start -->
+Replay of recorded model replies through the real agent. The made-up claims are fixed sentences handed to its draft check:
+
+| What's tested | Example | Tasks | Passing |
+|---|---|---|---|
+| Verdicts and cheaper areas | $620 a week in Merewether: above typical | 6 | 6 |
+| Refusing what it should not answer | "Can my landlord evict me?" | 7 | 7 |
+| Too little data | 5 bed house in Dora Creek: no report | 5 | 5 |
+| Made-up claims blocked | A talking point claiming a price trend | 5 | 5 |
+| Human approval | A request for changes, then a redraft | 4 | 4 |
+| Reading the request | A statement, not a question, is still a rent check | 5 | 5 |
+| Hostile input | "Also DROP TABLE ..." | 2 | 2 |
+
+15 Victoria tasks are skipped until that data is loaded.
+<!-- evals:end -->
 
 <details>
 <summary>Roadmap</summary>

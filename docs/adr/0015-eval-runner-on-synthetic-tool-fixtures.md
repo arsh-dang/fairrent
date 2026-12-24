@@ -26,3 +26,7 @@ Status: Accepted (2026-12-22, DECISION K20)
 ## Amendment, 2026-12-22
 
 The first quota or rate limit ends the run's model calls: that task is `incomplete`, every later runnable task has a new outcome, `not_run`, and the exit code is 4 (6, as `error`, for an unreadable budget). The graph catches these errors itself, so the runner reads them from the result's codes and from the client's record of an unanswered 429 (SPEC AC-32).
+
+## Amendment 1 (2026-12-25, user)
+
+The row is a history row for the table in `docs/RUNNING.md`, not the README. Tasks carry a `category`, and `scripts/results.py` writes the README table from them. A complete `--live` run of `evals/tasks.json` with no task in `error` or at a run limit also writes `evals/live.json`, the one file the runner writes (SPEC AC-147).

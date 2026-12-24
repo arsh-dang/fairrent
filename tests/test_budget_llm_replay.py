@@ -333,7 +333,7 @@ def test_quota_stop_is_incomplete_not_a_pass(
 
     patch_runner(runner, run_task)
     assert runner.run(args, {}) == 4
-    out = json.loads(capsys.readouterr().out.split("README row")[0])
+    out = json.loads(capsys.readouterr().out.split("History row")[0])
     assert [r["outcome"] for r in out["results"]] == ["incomplete", "not_run"]
 
 
@@ -556,7 +556,7 @@ def test_llm_error_in_a_task_is_reported_not_fatal(
 
     patch_runner(runner, run_task)
     assert runner.run(args, {}) == 1
-    out = json.loads(capsys.readouterr().out.split("README row")[0])
+    out = json.loads(capsys.readouterr().out.split("History row")[0])
     assert len(out["results"]) == 2 and out["results"][0]["outcome"] == "error"
 
 

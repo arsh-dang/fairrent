@@ -2,11 +2,41 @@
   "evals": {
     "passed": 34,
     "total": 34,
-    "skipped": 15
+    "skipped": 15,
+    "categories": {
+      "verdicts": {
+        "passed": 6,
+        "total": 6
+      },
+      "out_of_scope": {
+        "passed": 7,
+        "total": 7
+      },
+      "thin_data": {
+        "passed": 5,
+        "total": 5
+      },
+      "made_up_claims": {
+        "passed": 5,
+        "total": 5
+      },
+      "approval": {
+        "passed": 4,
+        "total": 4
+      },
+      "reading": {
+        "passed": 5,
+        "total": 5
+      },
+      "hostile_input": {
+        "passed": 2,
+        "total": 2
+      }
+    }
   },
   "tools": 3,
   "tests": {
-    "python": 2210,
+    "python": 2215,
     "web": 268,
     "browser": 36
   }

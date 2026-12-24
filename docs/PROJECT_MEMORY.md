@@ -117,7 +117,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 
 ## Next steps
 - Backlog: rank nearby suburb names by ABS census population instead of area.
-- NEXT: user creates the Singapore Neon project, runs hosted-setup and data copy (runbook), replaces the Fly secrets (DB host, passwords) BEFORE any deploy; then the test on a branch; then task 11; then delete the Sydney project. Check GitHub reports can_admins_bypass false. Polish: at 390px the decision bar's Reject wraps.
+- NEXT: Singapore Neon passed on 2026-12-24 (user ran it: 001_baseline, three passwords, 839996 bond rows, 272 MB, smoke test within/$740 after 5 s). User replaces the four Fly secrets (DB host, three passwords), then task 11; then deletes the Sydney project. Check GitHub reports can_admins_bypass false. Polish: at 390px the decision bar's Reject wraps.
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.
 4. Later: runtime `db.py` pool, tracing. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output in LLMClient (usage counting done in K11 step 1; limits enforced since K20); dependency audit in CI; langfuse dep.

@@ -1,6 +1,7 @@
 // The wait (AC-121): steps and scenes drawn from the run's own events. Nothing moves on a timer,
 // and nothing is shown that an event did not carry; the moving dots are decoration only.
 import { Icon } from "@/components/Icon";
+import { usePublic } from "@/components/PublicMode";
 import { RangeBar } from "@/components/RangeBar";
 import type { Progress } from "@/lib/run";
 
@@ -12,6 +13,11 @@ const STEPS = [
   ["human_approval", "Ready for your review", "Nothing is final until you approve"],
 ] as const;
 const [GATHERING, CHECKING, WRITING, READY] = [1, 2, 3, 4];
+
+// the public demo has no model: nothing is written or draft-checked (AC-143)
+const PUBLIC_WRITING = ["draft_report", "Preparing your report", "From the figures, by code"] as const;
+const stepsFor = (isPublic: boolean) =>
+  isPublic ? STEPS.map((step, index) => (index === WRITING ? PUBLIC_WRITING : step)) : STEPS;
 
 const WIDENED = { areas: "Widening to nearby areas", months: "Looking back further" };
 
@@ -26,17 +32,18 @@ const TICK = "M5 12l5 5 9-10";
 // -1 when the step is not known (no stream to say): no step is then claimed
 const position = (step: string | null | undefined) => STEPS.findIndex(([name]) => name === step);
 
-export function progressWords(progress: Progress | null): string {
-  const words = STEPS[position(progress?.step)]?.[1];
+export function progressWords(progress: Progress | null, isPublic = false): string {
+  const words = stepsFor(isPublic)[position(progress?.step)]?.[1];
   if (!words) return "";
   const widened = progress?.widening ? ` ${WIDENED[progress.widening]}.` : "";
   return `Now: ${words}.${widened}`;
 }
 
 function Steps({ at, widening }: { at: number; widening: Progress["widening"] }) {
+  const steps = stepsFor(usePublic());
   return (
     <ol aria-label="Progress">
-      {STEPS.map(([name, words, detail], index) => {
+      {steps.map(([name, words, detail], index) => {
         const done = index < at;
         const now = index === at;
         return (
@@ -118,7 +125,8 @@ function Figures({ progress }: { progress: Progress }) {
 
 function Scene({ at, progress }: { at: number; progress: Progress | null }) {
   const { rewriting, checks } = progress ?? {};
-  const title = <p className="text-title">{STEPS[at]?.[1] ?? "Checking your rent"}</p>;
+  const isPublic = usePublic();
+  const title = <p className="text-title">{stepsFor(isPublic)[at]?.[1] ?? "Checking your rent"}</p>;
   if (at === GATHERING) {
     return (
       <>
@@ -134,7 +142,7 @@ function Scene({ at, progress }: { at: number; progress: Progress | null }) {
           <Icon d={TICK} size={28} />
         </span>
         <p className="mt-md text-title">{checks ? "Your draft is ready" : "Preparing your review"}</p>
-        {checks && (
+        {checks && !isPublic && (
           <ul aria-label="Checks on the draft" className="mt-md flex flex-wrap gap-base">
             {CHECKS.filter(([name]) => checks[name]).map(([name, words]) => (
               <li key={name} className="rise inline-flex items-center gap-xxs rounded-pill bg-below-surface px-sm py-xxs text-label text-below-ink">
@@ -150,7 +158,7 @@ function Scene({ at, progress }: { at: number; progress: Progress | null }) {
   return (
     <>
       {title}
-      {at === WRITING && rewriting && (
+      {at === WRITING && rewriting && !isPublic && (
         <p className="text-caption text-ink-muted">Writing it again: a check did not pass.</p>
       )}
       {(at === CHECKING || at === WRITING) && progress && <Figures progress={progress} />}

@@ -46,7 +46,8 @@ export function Notice({ code, message }: { code: string; message: string }) {
           .
         </p>
       )}
-      <p className="mt-xxs text-caption">Code: {code}</p>
+      {/* a check still running is not a fault: nothing to quote to anyone */}
+      {code !== "RUN_ACTIVE" && <p className="mt-xxs text-caption">Code: {code}</p>}
     </StateCard>
   );
 }

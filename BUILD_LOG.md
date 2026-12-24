@@ -326,3 +326,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-24: First deploy
 - https://fairrent.fly.dev: workflow run for 320e86e succeeded after the move to Singapore (ADR-0027). Outside check by GET only: pages 200, redirect and security headers in place.
+
+## 2026-12-25: Fixes from the first live check
+- A second tab is offered the running check (AC-142; the run id goes only to its owner's cookie). The public wait no longer claims a draft is written or checked (AC-143). The report page lines up with the header (AC-144).

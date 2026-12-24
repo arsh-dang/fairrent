@@ -10,7 +10,7 @@ import { RunView } from "@/components/RunView";
 import { SampleReport } from "@/components/SampleReport";
 import { WhatYouGet } from "@/components/WhatYouGet";
 import { COVERED } from "@/lib/credits";
-import { GUTTER, WRAP } from "@/lib/gutter";
+import { WRAP } from "@/lib/gutter";
 import { keepRunId, readRunId, watchRunId } from "@/lib/runId";
 
 const onServer = () => null;
@@ -44,7 +44,7 @@ export function AskScreen() {
     );
   }
   return (
-    <div className={`py-section ${GUTTER}`}>
+    <div className={`${WRAP} py-section`}>
       <RunView key={runId} runId={runId} onDone={() => keepRunId(null)} />
     </div>
   );

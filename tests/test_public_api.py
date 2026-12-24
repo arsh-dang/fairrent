@@ -555,6 +555,28 @@ def test_an_address_has_one_run_working_at_a_time(web: Harness, cluster: Path) -
     assert web.create(visitor=THEIRS).status_code == 202  # waiting for approval is not working
 
 
+def test_a_refusal_names_the_running_check_to_its_owner_only(web: Harness) -> None:
+    first = web.create().json()["run_id"]
+    mine = web.create()
+    limited(mine, "RUN_ACTIVE")
+    assert mine.json()["error"]["run_id"] == first
+    theirs = web.create(visitor=THEIRS)
+    limited(theirs, "RUN_ACTIVE")
+    assert "run_id" not in theirs.json()["error"]
+    assert first not in theirs.text
+
+
+def test_with_every_slot_taken_an_owner_is_still_shown_their_own_run(web: Harness) -> None:
+    first = web.create().json()["run_id"]
+    assert web.create(visitor=THEIRS, address=ELSEWHERE).status_code == 202
+    mine = web.create()
+    limited(mine, "RUN_ACTIVE")
+    assert mine.json()["error"]["run_id"] == first
+    theirs = web.create(visitor=THEIRS)
+    limited(theirs, "SERVER_BUSY")
+    assert first not in theirs.text
+
+
 def test_a_run_stuck_working_does_not_block_its_address_for_long(
     web: Harness, cluster: Path
 ) -> None:
@@ -648,7 +670,8 @@ def test_requests_at_once_cannot_pass_the_limits(cluster: Path, web: Harness) ->
         admitted = list(
             pool.map(lambda n: store.admit_owned(f"run-{n}", "d4" * 32, who), range(12))
         )
-    assert counted.count(None) == 20 and sorted(admitted) == ["busy"] * 11 + ["new"]
+    assert counted.count(None) == 20
+    assert sorted(outcome for outcome, _ in admitted) == ["busy"] * 11 + ["new"]
 
 
 # ---- ceilings for everyone together, from the load test ----------------------------------------

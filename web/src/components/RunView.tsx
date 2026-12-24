@@ -207,7 +207,7 @@ export function RunView({
     run && (run.status === "awaiting_approval" || run.status === "approved") ? run.view : null;
   const wide = useWide();
   return (
-    <div className={`mx-auto ${view ? "max-w-report split:max-w-page" : working ? "max-w-column" : "max-w-report"}`}>
+    <div className={view ? "max-w-report split:max-w-none" : working ? "" : "max-w-report"}>
       <h1 ref={heading} tabIndex={-1} className="text-display">
         {working ? "Checking your rent" : "Your rent check"}
       </h1>
@@ -219,7 +219,9 @@ export function RunView({
         className={!waking && (working || (run && notCovered(run))) ? "sr-only" : "mt-md"}
       >
         {spoken}
-        {working && progressWords(progress) && <span className="sr-only"> {progressWords(progress)}</span>}
+        {working && progressWords(progress, isPublic) && (
+          <span className="sr-only"> {progressWords(progress, isPublic)}</span>
+        )}
         {sending && <span className="sr-only"> Sending your decision…</span>}
       </p>
       {working && <ProgressView progress={progress} />}

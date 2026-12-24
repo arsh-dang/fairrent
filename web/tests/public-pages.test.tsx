@@ -141,7 +141,7 @@ describe("starting a check", () => {
   });
 
   it.each([
-    ["RUN_ACTIVE", /already being checked/],
+    ["RUN_ACTIVE", /from your network is still running/],
     ["TOO_MANY_REQUESTS", /Too many requests/],
   ])("explains %s", async (code, said) => {
     answer({ code }, 429);

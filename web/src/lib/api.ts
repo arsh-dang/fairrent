@@ -1,9 +1,12 @@
 // Reading what the proxy answers (SPEC 14). Nothing from a response is shown as it is.
 
+import { isRunId } from "@/lib/runId";
+
 export type Refused = {
   code: string;
   retryAfter: string | null;
   fields: string[];
+  runId: string | null;
   uncoveredState: string | null;
   /** suburb names from the server's own list */
   candidates: string[];
@@ -29,6 +32,7 @@ export function refused(
     code: typeof error.code === "string" && CODE.test(error.code) ? error.code : unnamed,
     retryAfter: answer.headers.get("retry-after"),
     fields: Array.isArray(error.fields) ? error.fields.map(String) : [],
+    runId: isRunId(error.run_id) ? error.run_id : null,
     uncoveredState: typeof error.uncovered_state === "string" ? error.uncovered_state : null,
     candidates: Array.isArray(error.candidates) ? error.candidates.slice(0, 10).map(String) : [],
   };

@@ -78,6 +78,37 @@ test("a check is approved by the person who asked, and is theirs alone", async (
   expect(bad).toEqual([]);
 });
 
+test("a second tab is taken to the check already running", async ({ context }) => {
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await first.goto("/");
+  await second.goto("/");
+  await check(first, "2300");
+  await expect(first.getByRole("heading", { name: "Checking your rent" })).toBeVisible();
+  await check(second, "2300");
+  await expect(second.getByText("You already have a check running")).toBeVisible();
+  await expect(second.locator("body")).not.toContainText(/RUN_ACTIVE|Code:/);
+  await second.getByRole("button", { name: "View" }).click();
+  await expect(second.getByRole("button", { name: "Approve" })).toBeVisible({ timeout: 30_000 });
+  const ids = await Promise.all(
+    [first, second].map((page) => page.evaluate(() => Object.values(sessionStorage)[0])),
+  );
+  expect(ids[1]).toBe(ids[0]);
+});
+
+test("a report lines up with the header", async ({ page }) => {
+  for (const width of [390, 900, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    if (width === 390) await check(page, "2300");
+    const title = page.getByRole("heading", { name: "Your rent check" });
+    await expect(title).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Approve" })).toBeVisible({ timeout: 30_000 });
+    const logo = page.getByRole("banner").getByRole("link", { name: "FairRent" });
+    expect((await title.boundingBox())!.x).toBeCloseTo((await logo.boundingBox())!.x, 0);
+  }
+});
+
 test("an area that is not covered is refused in words", async ({ page }) => {
   await page.goto("/");
   await check(page, "3000");

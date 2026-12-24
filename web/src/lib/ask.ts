@@ -55,7 +55,8 @@ export function check(values: Values): { errors: Errors; request: RentRequest | 
   };
 }
 
-export type Refusal = { code: string; message: string; fields: Field[] };
+// `runId`: the visitor's own check that is still running (AC-142)
+export type Refusal = { code: string; message: string; fields: Field[]; runId?: string };
 export type Started = { runId: string } | { refusal: Refusal };
 
 const NOT_STARTED = "The check could not be started. Try again.";
@@ -89,7 +90,14 @@ export async function startRun(
   }
   const body = await readJson(answer);
   if (answer.ok && isRunId(body.run_id)) return { runId: body.run_id };
-  const { code, retryAfter, fields, uncoveredState, candidates } = refused(answer, body, isPublic);
+  const { code, retryAfter, fields, uncoveredState, candidates, runId } = refused(
+    answer,
+    body,
+    isPublic,
+  );
+  if (code === "RUN_ACTIVE" && runId) {
+    return { refusal: { code, message: "You already have a check running", fields: [], runId } };
+  }
   const area = areaMessage(code, uncoveredState, candidates);
   if (area) return { refusal: { code, message: area, fields: ["area_text"] } };
   return refusal(code, retryAfter, fields);

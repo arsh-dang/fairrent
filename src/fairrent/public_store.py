@@ -72,33 +72,50 @@ class PublicStore(PostgresStore):
             ).fetchone()
         return max(int(row["s"]), 1) if row else 1
 
-    def admit_owned(self, run_id: str, owner_hash: str, address_hash: str) -> str:
+    def working_for(self, owner_hash: str, address_hash: str) -> str | None:
+        """This owner's run still working from this address, if any (AC-142)."""
+        with self._connect() as conn:
+            row: Any = conn.execute(
+                "SELECT thread_id FROM checkpoints.runs "
+                "WHERE address_hash = %s AND owner_hash = %s AND status = 'running' "
+                "AND created_at > now() - make_interval(secs => %s)",
+                (address_hash, owner_hash, BUSY_FOR.total_seconds()),
+            ).fetchone()
+        return str(row["thread_id"]) if row else None
+
+    def admit_owned(
+        self, run_id: str, owner_hash: str, address_hash: str
+    ) -> tuple[str, str | None]:
         """Record a new run for its owner: `new`, `exists`, `busy` if this address already has
-        one working, or `full` if everyone together has had the hour's runs."""
+        one working, or `full` if everyone together has had the hour's runs. With `busy` comes the
+        working run's id, only if it is this owner's (AC-142)."""
         with self._connect() as conn, conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (HIT_LOCK_KEY,))
             if conn.execute(
                 "SELECT 1 FROM checkpoints.runs WHERE thread_id = %s", (run_id,)
             ).fetchone():
-                return "exists"
-            if conn.execute(
-                "SELECT 1 FROM checkpoints.runs WHERE address_hash = %s AND status = 'running' "
+                return "exists", None
+            working: Any = conn.execute(
+                "SELECT thread_id, owner_hash FROM checkpoints.runs "
+                "WHERE address_hash = %s AND status = 'running' "
                 "AND created_at > now() - make_interval(secs => %s)",
                 (address_hash, BUSY_FOR.total_seconds()),
-            ).fetchone():
-                return "busy"
+            ).fetchone()
+            if working:
+                mine = working["owner_hash"] == owner_hash
+                return "busy", str(working["thread_id"]) if mine else None
             recent: Any = conn.execute(
                 "SELECT count(*) AS n FROM checkpoints.runs "
                 "WHERE created_at > now() - interval '1 hour'"
             ).fetchone()
             if recent["n"] >= RUNS_PER_HOUR_ALL:
-                return "full"
+                return "full", None
             conn.execute(
                 "INSERT INTO checkpoints.runs (thread_id, owner_hash, address_hash) "
                 "VALUES (%s, %s, %s)",
                 (run_id, owner_hash, address_hash),
             )
-        return "new"
+        return "new", None
 
     def settle_spend(self, reservation: int, cost: float) -> None:
         """There is no model and no money, so nothing was reserved."""

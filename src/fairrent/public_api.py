@@ -221,14 +221,27 @@ class PublicService(api.Service):
         owned = _OwnedRun(
             request=request, synthetic=False, owner_hash=_owner_hash(visitor), address_hash=who
         )
-        return self.create(_run_id(visitor, key), owned)
+        try:
+            return self.create(_run_id(visitor, key), owned)
+        except api.ApiError as refused:
+            # the shared slots are counted first: the owner of a working run is still shown it
+            if refused.code != "SERVER_BUSY":
+                raise
+            with self._db:
+                working = self.store.working_for(owned.owner_hash, who)
+            if working is None:
+                raise
+            raise api.ApiError(
+                429, "RUN_ACTIVE", retry_after=api.BUSY_RETRY_S, run_id=working
+            ) from None
 
     def _admit(self, run_id: str, body: api.CreateRun) -> tuple[str, int | None]:
         if not isinstance(body, _OwnedRun):
             raise TypeError("a public run always has an owner")
-        outcome = self.store.admit_owned(run_id, body.owner_hash, body.address_hash)
+        outcome, working = self.store.admit_owned(run_id, body.owner_hash, body.address_hash)
         if outcome == "busy":
-            raise api.ApiError(429, "RUN_ACTIVE", retry_after=api.BUSY_RETRY_S)
+            own = {"run_id": working} if working else {}
+            raise api.ApiError(429, "RUN_ACTIVE", retry_after=api.BUSY_RETRY_S, **own)
         if outcome == "full":
             raise api.ApiError(429, "SERVER_BUSY", retry_after=self.store.room_in_s())
         if outcome == "new":

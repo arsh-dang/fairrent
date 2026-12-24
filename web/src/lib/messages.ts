@@ -80,7 +80,7 @@ export function refusalMessage(code: string, retryAfter: string | null, fallback
     case "TOO_MANY_STREAMS":
       return `The server is busy. ${wait(retryAfter)}`;
     case "RUN_ACTIVE":
-      return `Your last check is already being checked. ${wait(retryAfter)}`;
+      return `A check from your network is still running. ${wait(retryAfter)}`;
     case "TOO_MANY_REQUESTS":
       return `Too many requests. ${wait(retryAfter)}`;
     case "SPEND_LIMIT":

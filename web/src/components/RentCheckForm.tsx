@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { DemoNote } from "@/components/DemoNote";
 import { Notice } from "@/components/Notice";
 import { usePublic } from "@/components/PublicMode";
+import { StateCard } from "@/components/StateCard";
 import { ExampleMeanwhile } from "@/components/RecordedExample";
 import {
   check,
@@ -16,6 +17,7 @@ import {
   startRun,
   type Values,
 } from "@/lib/ask";
+import { OUTLINE } from "@/lib/styles";
 import { unreachable, WAKING, whileWaking } from "@/lib/waking";
 
 const EMPTY: Values = {
@@ -223,7 +225,15 @@ export function RentCheckForm({ onStarted }: { onStarted: (runId: string) => voi
           </div>
         )}
       </div>
-      {refusal && <Notice code={refusal.code} message={refusal.message} />}
+      {refusal?.runId ? (
+        <StateCard card={{ label: refusal.message, icon: "clock" }} role="alert">
+          <button type="button" onClick={() => onStarted(refusal.runId!)} className={`mt-md ${OUTLINE}`}>
+            View
+          </button>
+        </StateCard>
+      ) : (
+        refusal && <Notice code={refusal.code} message={refusal.message} />
+      )}
       {isPublic && refusal?.code === "API_DOWN" && <ExampleMeanwhile />}
     </form>
   );

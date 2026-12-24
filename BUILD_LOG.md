@@ -323,3 +323,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - Fly's 2027 Region Consolidation closes SYD (changelog, 2026-12-10). Advisor: app and database to Singapore (medium). User: the same, now; not overridden.
 - Changed: fly.toml `sin`, privacy note, SPEC AC-134/138/140, runbook (Neon project steps), ADR-0027. Agents are also denied `gh api` and `gh run rerun`.
 - Not done yet: the Singapore Neon project, its setup and data copy (user), the test, and the deploy.
+
+## 2026-12-24: First deploy
+- https://fairrent.fly.dev: workflow run for 320e86e succeeded after the move to Singapore (ADR-0027). Outside check by GET only: pages 200, redirect and security headers in place.

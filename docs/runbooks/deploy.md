@@ -1,6 +1,6 @@
 # Deploy, rollback and monitoring (public demo)
 
-ADR-0025, ADR-0026, ADR-0027, SPEC AC-138 and AC-140. **Nothing here has been run.** Commands marked *you* are typed by the owner in their own terminal; secrets never go to an agent or into a command line.
+ADR-0025, ADR-0026, ADR-0027, SPEC AC-138 and AC-140. First deploy 2026-12-24; **the rollback drill has not been run.** Commands marked *you* are typed by the owner in their own terminal; secrets never go to an agent or into a command line.
 
 ## Before the first deploy
 - Neon: a project in **AWS Singapore (`aws-ap-southeast-1`)**, Postgres 18, with schema, roles and data (below). Settings > Postgres > History window must read **0**: the privacy page depends on it.

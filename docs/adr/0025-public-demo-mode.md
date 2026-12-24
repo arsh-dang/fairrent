@@ -1,7 +1,7 @@
 # 25. Public demo mode
 
 Date: 2026-12-23
-Status: Accepted (2026-12-24, by the user, after two rounds of review). Nothing is deployed. It supersedes ADR-0017 and ADR-0019 **for public mode only**; local mode is unchanged. The region is amended by ADR-0027: read Singapore wherever Sydney is named as the host.
+Status: Accepted (2026-12-24, by the user, after two rounds of review). First deployed 2026-12-24 (ADR-0027). It supersedes ADR-0017 and ADR-0019 **for public mode only**; local mode is unchanged. The region is amended by ADR-0027: read Singapore wherever Sydney is named as the host.
 
 ## Context
 The app is built for one user on their own machine: a shared bearer token, one configured approver, a web server and API that listen on loopback only. A live demo has anonymous visitors.

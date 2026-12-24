@@ -3,7 +3,7 @@
 Newest entries first within each section. Keep under 150 lines. Updated by the save-memory skill.
 
 ## Current status
-- 2026-12-25: content rewrite (About, "Under the hood", README + docs/RUNNING.md) committed 8c4d78b, NOT pushed, not deployed. 2206 Python, 268 web, 36 browser tests; replay 34/34. `fairrent coverage` after each data refresh. Rollback drill done by the user (times not recorded).
+- 2026-12-25: content rewrite (About, "Under the hood", README + docs/RUNNING.md) 8c4d78b pushed (CI green) and deployed by the user; live pages show the new copy. 2206 Python, 268 web, 36 browser tests; replay 34/34. `fairrent coverage` after each data refresh. Rollback drill done by the user (times not recorded).
 - 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
 - 2026-12-25: second deploy (14ac862) succeeded; live pages answer. README now links the live demo.
 - 2026-12-24: PUBLIC DEMO LIVE at https://fairrent.fly.dev (Fly `sin`, Neon Singapore; deploy of 320e86e succeeded, run by the user). Outside check: pages and /healthz 200, /nope 404, http redirects, security headers present, privacy says Singapore. Not yet: a check through approval, log review, timed wake-up, rollback drill.
@@ -116,7 +116,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 
 ## Next steps
 - Backlog: rank nearby suburb names by ABS census population instead of area.
-- NEXT: push the content rewrite and deploy when the user asks; logs and timed wake-up; replace the deploy token by late March 2027. Done by the user 2026-12-25: Sydney Neon project deleted, admin bypass unticked, secret scanning, rollback drill (times not reported).
+- NEXT: logs and timed wake-up; replace the deploy token by late March 2027. Done by the user 2026-12-25: Sydney Neon project deleted, admin bypass unticked, secret scanning, rollback drill (times not reported).
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.
 4. Later: runtime `db.py` pool, tracing. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output in LLMClient (usage counting done in K11 step 1; limits enforced since K20); dependency audit in CI; langfuse dep.

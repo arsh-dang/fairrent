@@ -338,3 +338,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-25: Rollback drill
 - Run by the user. The first try failed on an image given without the `registry.fly.io/` prefix; the runbook now says so. Timings not recorded.
+
+## 2026-12-25: Third deploy, content rewrite
+- `d56e63b` pushed, CI green, deployed by the user. By GET only: pages and /healthz 200, /nope 404, landing and About show the new copy.

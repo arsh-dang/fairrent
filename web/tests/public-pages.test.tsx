@@ -94,6 +94,7 @@ describe("the privacy note", () => {
       /not (legal or financial )?advice/i,
       /Fly\.io/,
       /Neon/,
+      /both in Singapore/,
     ]) {
       expect(text()).toMatch(said);
     }

@@ -14,7 +14,7 @@ const NOTES = [
   ],
   [
     "Who holds it",
-    "The site runs on Fly.io and its database is at Neon, in Sydney. Both hold this data. Fly.io, which your connection goes to, also sees your network address.",
+    "The site runs on Fly.io and its database is at Neon, both in Singapore. Both hold this data. Fly.io, which your connection goes to, also sees your network address.",
   ],
   ["AI", "No AI model reads your check. Code works out every figure and writes the report."],
   [

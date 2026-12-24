@@ -25,7 +25,9 @@
       "Bash(gh secret*)",
       "Bash(gh variable*)",
       "Bash(gh api *environments*)",
-      "Bash(gh api *pending_deployments*)"
+      "Bash(gh api *pending_deployments*)",
+      "Bash(gh api*)",
+      "Bash(gh run rerun*)"
     ],
     "ask": ["Bash(git push *)"]
   },

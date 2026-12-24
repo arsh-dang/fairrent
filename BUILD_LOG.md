@@ -318,3 +318,8 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 - First deploy: the image built on amd64 (252 MB) and pushed; creating the machine failed, "Region syd is deprecated". `fly platform regions` lists no `syd`; status page shows no notice.
 - Advisor: move app and database to Singapore after one check (medium). User chose to wait with a deadline (2026-12-26), then Singapore. Overridden: timing only.
 - Web (AC-141): a host error page now counts as waking, and after a minute the page shows the recorded example built into it. Files: api.ts, RecordedExample.tsx, RentCheckForm.tsx, RunView.tsx.
+
+## 2026-12-24: The public demo moves to Singapore (ADR-0027)
+- Fly's 2027 Region Consolidation closes SYD (changelog, 2026-12-10). Advisor: app and database to Singapore (medium). User: the same, now; not overridden.
+- Changed: fly.toml `sin`, privacy note, SPEC AC-134/138/140, runbook (Neon project steps), ADR-0027. Agents are also denied `gh api` and `gh run rerun`.
+- Not done yet: the Singapore Neon project, its setup and data copy (user), the test, and the deploy.

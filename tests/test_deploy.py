@@ -117,6 +117,8 @@ DENIED = (
     "gh variable*",
     "gh api *environments*",
     "gh api *pending_deployments*",
+    "gh api*",
+    "gh run rerun*",
 )
 
 

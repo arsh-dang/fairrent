@@ -1,7 +1,7 @@
 # 25. Public demo mode
 
 Date: 2026-12-23
-Status: Accepted (2026-12-24, by the user, after two rounds of review). Nothing is deployed. It supersedes ADR-0017 and ADR-0019 **for public mode only**; local mode is unchanged.
+Status: Accepted (2026-12-24, by the user, after two rounds of review). Nothing is deployed. It supersedes ADR-0017 and ADR-0019 **for public mode only**; local mode is unchanged. The region is amended by ADR-0027: read Singapore wherever Sydney is named as the host.
 
 ## Context
 The app is built for one user on their own machine: a shared bearer token, one configured approver, a web server and API that listen on loopback only. A live demo has anonymous visitors.
@@ -106,7 +106,7 @@ A container started on one CPU on a Mac had the web server ready in 2.5 to 3.5 s
 
 **A machine that cannot start** (2026-12-24, after Fly refused `syd`; SPEC AC-141): a page already loaded waits its minute and then shows the recorded example from its own code. A visitor arriving then gets Fly's error page: every page, the example included, is served by that one machine.
 
-**Region** (2026-12-24): Fly refused to create a machine in `syd` ("deprecated"), though its regions page still lists it. Decided: check on 2026-12-24, -25 and -26; if it still cannot be used on the 26th, move the app and database to Singapore under a new ADR, keeping the Sydney Neon project until that works.
+**Region** (2026-12-24): Fly refused to create a machine in `syd`. Superseded the same day by ADR-0027: Singapore.
 
 ### Neon history and the certificate (before task 9)
 - Read 2026-12-24: <https://neon.com/docs/introduction/plans> gives the free plan 1 GB of storage per project, and restore history as a separate line, free, up to 6 hours and capped at 1 GB of history. So history does not appear to count toward the 1 GB (the pages do not say so outright), and at first retention was left at its default. **Superseded the same day (user): retention is set to 0**, since the rent data reloads from its source and a deleted visitor run should not stay recoverable. This gives up point-in-time restore. To be confirmed in the console before launch (it read 6 hours on 2026-12-24).
@@ -136,7 +136,7 @@ Written 2026-12-24, not yet run: `.github/workflows/deploy.yml` and `docs/runboo
 - **Deploy:** started by hand, from `master`, only for a commit whose CI passed; the GitHub environment `production` requires the owner's approval and holds a deploy token limited to the one app. One machine (`--ha=false`, checked after). Migrations are a separate hand-run step with credentials that are not on the machine.
 - **Rollback:** the same workflow redeploys an earlier image of the app. Migrations only add, so old code still runs. Kill switch: scale to no machine.
 - **Monitoring:** a health route that does not touch the database; no outside uptime check (it would keep the machine awake); a weekly look at Fly's metrics, Neon's usage and the day's run counts. **No automatic alerts**: Fly has none built in, and none are set up.
-- **Agents:** this project's settings deny `fly`, `flyctl`, `gh workflow run`, `gh secret`, `gh variable` and `gh api` environment calls (2026-12-24). Not every route: the dispatch API, `gh run rerun` and GraphQL are not covered, and any rule can be worked around; signing `fly` out after setup is the stronger control, and `gh` stays signed in.
+- **Agents:** this project's settings deny `fly`, `flyctl`, `gh workflow run`, `gh secret`, `gh variable`, `gh api` and `gh run rerun` (2026-12-24). Any rule can be worked around; signing `fly` out after setup is the stronger control, and `gh` stays signed in.
 
 ## Done by hand by the user
 1. Fly.io account and card; the app; a deploy token; the machine's secrets (`fly secrets set`), typed by the user.

@@ -1,7 +1,7 @@
 # Public demo (ADR-0025). Nothing here is a secret: those go in `fly secrets set`.
 # Deploy with `fly deploy --ha=false`: exactly one machine, because the limits and the running
 # checks live in one process.
-primary_region = "syd"
+primary_region = "sin"  # ADR-0027
 
 [build]
   dockerfile = "Dockerfile"

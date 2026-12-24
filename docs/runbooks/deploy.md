@@ -1,10 +1,42 @@
 # Deploy, rollback and monitoring (public demo)
 
-ADR-0025, ADR-0026, SPEC AC-138 and AC-140. **Nothing here has been run.** Commands marked *you* are typed by the owner in their own terminal; secrets never go to an agent or into a command line.
+ADR-0025, ADR-0026, ADR-0027, SPEC AC-138 and AC-140. **Nothing here has been run.** Commands marked *you* are typed by the owner in their own terminal; secrets never go to an agent or into a command line.
 
 ## Before the first deploy
-- Neon: schema, roles and data are in place (done 2026-12-24). Settings > Postgres > History window must read **0**: the privacy page depends on it.
+- Neon: a project in **AWS Singapore (`aws-ap-southeast-1`)**, Postgres 18, with schema, roles and data (below). Settings > Postgres > History window must read **0**: the privacy page depends on it.
 - The GitHub environment `production` exists (made 2026-12-24): the owner is its required reviewer and only `master` may use it. Verify in Settings > Environments, or `gh api repos/arsh-dang/fairrent/environments/production`; the approval gate is only as good as that setting. Admins can bypass it unless "Allow administrators to bypass" is unticked there.
+
+## Neon project (*you*)
+Do this in a terminal of its own and close it afterwards. You need `psql`, and the local `fairrent_dev_pg` container running with the rent data loaded.
+
+1. Neon console > New project: Postgres **18**, region **AWS Asia Pacific (Singapore)**. The region cannot be changed later.
+2. Settings > Postgres > History window: move the slider to **0**, Save.
+3. Note the database name and the **direct** host (Connect, pooling off).
+4. Schema and roles, from the repository, with new passwords:
+   ```
+   export FAIRRENT_DB_HOST=<neon direct host>
+   export FAIRRENT_DB_NAME=neondb
+   export FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem
+   export FAIRRENT_API_PASSWORD=$(openssl rand -hex 32)
+   export FAIRRENT_TOOLS_PASSWORD=$(openssl rand -hex 32)
+   export FAIRRENT_PURGE_PASSWORD=$(openssl rand -hex 32)
+   uv run fairrent hosted-setup --admin-user neondb_owner
+   ```
+   Save the three passwords in your password manager: `print -rn -- "$FAIRRENT_API_PASSWORD" | pbcopy`, and so on.
+5. Copy the rent data from the local database, in one transaction:
+   ```
+   read -rs "PGPASSWORD?Neon owner password: " && export PGPASSWORD
+   docker exec fairrent_dev_pg pg_dump -U postgres -d fairrent_dev --data-only --no-owner \
+     -t rent.nsw_bond_lodgements -t rent.vic_rent_medians \
+     -t rent.suburb_postcode -t rent.postcode_adjacency \
+   | psql "host=$FAIRRENT_DB_HOST dbname=neondb user=neondb_owner sslmode=verify-full sslrootcert=/etc/ssl/cert.pem channel_binding=require" \
+     -q -v ON_ERROR_STOP=1 --single-transaction
+   psql "host=$FAIRRENT_DB_HOST dbname=neondb user=neondb_owner sslmode=verify-full sslrootcert=/etc/ssl/cert.pem" \
+     -c "select count(*) from rent.nsw_bond_lodgements" -c "select pg_size_pretty(pg_database_size(current_database()))"
+   unset PGPASSWORD
+   ```
+6. When the passwords are saved: clear the clipboard (`pbcopy </dev/null`) and close this terminal, so that nothing started from it inherits them or points at Neon.
+   On 2026-12-24 this gave 839996 rows and about 272 MB.
 
 ## One-time setup (*you*)
 1. Fly.io account with a card; `brew install flyctl`, `fly auth login`.
@@ -13,7 +45,7 @@ ADR-0025, ADR-0026, SPEC AC-138 and AC-140. **Nothing here has been run.** Comma
    APP=fairrent
    fly apps create "$APP"
    ```
-3. Give the app its settings. The three passwords come from your password manager; the token and address secret are new and need not be kept.
+3. Give the app its settings. **If the app already has the Sydney settings, run this again before any deploy**, or it will use the old database. The three passwords come from your password manager; the token and address secret are new and need not be kept.
    ```
    read -rs "API?api password: "; echo
    read -rs "TOOLS?tools password: "; echo
@@ -39,7 +71,7 @@ ADR-0025, ADR-0026, SPEC AC-138 and AC-140. **Nothing here has been run.** Comma
    gh variable set FLY_APP_NAME --env production --body "$APP"
    ```
    Put a reminder in your calendar to replace it.
-5. **Sign out: `fly auth logout`.** A signed-in `fly` on a machine where an agent has a shell can deploy, open a console on the app (which shows the database passwords) or change its secrets, with no approval. `gh` signed in as you can also start this workflow and approve it: approve only runs you started. `.claude/settings.json` denies these commands to agents in this project; they do not cover every route (the dispatch API, `gh run rerun`, GraphQL), so sign out as well.
+5. **Sign out: `fly auth logout`.** A signed-in `fly` on a machine where an agent has a shell can deploy, open a console on the app (which shows the database passwords) or change its secrets, with no approval. `gh` signed in as you can also start this workflow and approve it: approve only runs you started. `.claude/settings.json` denies these commands to agents in this project; they match command text, so they can be worked around (another path to `gh`, or `curl` with its token): sign out as well.
 
 **Every later section that uses `fly` starts with `fly auth login` and ends with `fly auth logout`.**
 
@@ -51,7 +83,7 @@ ADR-0025, ADR-0026, SPEC AC-138 and AC-140. **Nothing here has been run.** Comma
 5. `/healthz` is the web server alone: **run one check on the site through to approval**, which also proves the API and database.
 
 ### Check after the first deploy (*you*)
-- `fly machine list --app "$APP"`: one machine, region `syd`, 1 GB.
+- `fly machine list --app "$APP"`: one machine, region `sin`, 1 GB.
 - `fly ips list --app "$APP"` shows a shared IPv4 and an IPv6. If not: `fly ips allocate-v4 --shared` and `fly ips allocate-v6`.
 - In a browser: the landing page, `/privacy`, `/about`, `/robots.txt`; one check through to approval.
 - `fly logs --app "$APP"`: no `config error`, no error lines, no address or suburb.
@@ -73,7 +105,7 @@ gh workflow run deploy.yml -f image=registry.fly.io/$APP:deployment-<id>
 2. Look at `fly releases --app "$APP" --image` and `fly machine list` for anything you did not deploy.
 3. Rotate everything the app held: the three database passwords (`fairrent hosted-setup`), `FAIRRENT_API_TOKEN` and `FAIRRENT_ADDRESS_SECRET`.
 4. Deploy a known-good commit, and give GitHub a new token.
-**A leaked database password:** run `fairrent hosted-setup` again with new ones (it sets all three), then `fly secrets import`.
+**A leaked database password:** run `fairrent hosted-setup` again with new ones (it sets all three), then `fly secrets import`, then close that terminal.
 
 ## Rollback drill
 Do it once, after the second deploy, when there are two images. Write the results in BUILD_LOG.md.

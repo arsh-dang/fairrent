@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_the_machine_stops_when_idle_and_starts_on_a_request() -> None:
     fly = tomllib.loads((ROOT / "fly.toml").read_text())
     service = fly["http_service"]
-    assert fly["primary_region"] == "syd"
+    assert fly["primary_region"] == "sin"
     assert service["auto_stop_machines"] == "stop" and service["auto_start_machines"] is True
     assert service["min_machines_running"] == 0
     assert service["internal_port"] == 8080 and service["force_https"] is True

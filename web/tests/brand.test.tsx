@@ -37,7 +37,7 @@ it("credits the data in the footer, with the licence as a link to its text", () 
   expect(screen.getByText("© 2026 Arsh Dang · General information, not advice")).toBeTruthy();
   const links = screen.getByRole("navigation", { name: "Footer" });
   expect([...links.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
-    "How it works",
+    "Under the hood",
     "About",
     "GitHub",
     "LinkedIn",
@@ -48,7 +48,8 @@ it("links the author's profiles on the About page", () => {
   render(<About />);
   for (const [name, href] of [
     ["LinkedIn", "https://www.linkedin.com/in/arshdang"],
-    ["GitHub profile", "https://github.com/arsh-dang"],
+    ["Arsh Dang", "https://github.com/arsh-dang"],
+    ["GitHub", "https://github.com/arsh-dang/fairrent"],
   ] as const) {
     expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
   }

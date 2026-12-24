@@ -38,6 +38,7 @@ src/fairrent/
   apitoken.py          the API token rule, shared by the server and the launcher
   web.py               `fairrent web`: starts the frontend on loopback with only the token and ports (ADR-0019) (built)
   (repo root) web/     Next.js frontend: `src/proxy.ts` (host check, CSP), `src/lib/server/forward.ts` (the only token holder), four routes under `src/app/api/`, screens in `src/components/`, client logic and the renter-facing words in `src/lib/`, theme generated from DESIGN.md
+  coverage.py          `fairrent coverage`: writes the landing page's data figures to web/src/lib/coverage.json (SELECT-only role; only cli.py calls it)
   cli.py               `fairrent` console script (fetch, import, ask, serve, web, doctor, migrate, purge); never imported by mcp/ or agent/ (it prints to stdout)
   fetch/               allowlisted HTTPS fetcher (ADR-0008): errors, sources, periods, http, discover, checks, store, run
   mcp/
@@ -60,7 +61,7 @@ src/fairrent/
 (repo root) .github/workflows/ci.yml  every check with no key or secret: python (PostGIS service, replay evals, pip-audit), web (check, pnpm audit), browser (Playwright)
 config/sources.toml    per-source verified licence entries (loader gate)
 scripts/list_models.py lists Gemini model IDs (no guessing)
-scripts/results.py counts the eval score and tests into web/src/lib/results.json for the About page; CI runs it with `--check`
+scripts/results.py counts the eval score, MCP tools and tests into web/src/lib/results.json for the About page; CI runs it with `--check`
 evals/                 tasks.json (49 tasks), run_evals.py (replay default, --live), recordings/
 data/                  local state, gitignored: raw/ (accepted files), quarantine/, drift/ (reports), manifest.json, .fetch.lock
 tests/                 synthetic fixtures only; conftest.py + pgsupport.py = throwaway local Postgres (unix socket) shared by the DB tests and the browser tests; e2e_stack.py starts the stack for web/e2e/ (Playwright; its request, notes and ports must match web/e2e/flows.spec.ts); adapter contract suite

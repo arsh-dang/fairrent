@@ -21,7 +21,7 @@ export function SiteHeader() {
       </Link>
       <nav aria-label="Site" className="hidden items-center gap-snug md:flex">
         <a href={how} className={NAV_LINK}>
-          How it works
+          Under the hood
         </a>
         <Link href="/about" prefetch={false} className={NAV_LINK}>
           About

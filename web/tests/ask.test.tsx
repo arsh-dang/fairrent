@@ -279,10 +279,10 @@ it("still moves on when the browser lets storage be read but not written", async
   vi.restoreAllMocks();
 });
 
-it("says how it works in three steps", () => {
+it("shows the three tools under the hood", () => {
   render(<AskScreen />);
-  const steps = screen.getByRole("list", { name: "How it works" });
-  expect(steps.querySelectorAll("li")).toHaveLength(3);
+  const region = screen.getByRole("region", { name: "Under the hood" });
+  expect(region.querySelectorAll("li")).toHaveLength(3);
 });
 
 it("fills the form from the example, sending nothing and putting nothing in the URL", () => {

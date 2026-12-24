@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "web" / "src" / "lib" / "results.json"
-PARTS = ("evals", "python", "web", "browser")
+PARTS = ("evals", "tools", "python", "web", "browser")
 EVALS = [sys.executable, "evals/run_evals.py", "--provider", "gemini", "--model"]
 MODEL = "gemini-3.5-flash-lite"  # the model the CI eval step names: change both together
 
@@ -46,6 +46,13 @@ def count(part: str) -> object:
             "total": _found(r"\d+/(\d+) passed", row),
             "skipped": _found(r"(\d+) skipped: Victoria", row),
         }
+    if part == "tools":
+        # as the server registers them; listing opens no connection
+        code = (
+            "import asyncio; from fairrent.mcp.server import build_server; "
+            "print(len(asyncio.run(build_server(lambda: None).list_tools())), 'tools')"
+        )
+        return _found(r"(\d+) tools", _run([sys.executable, "-c", code]))
     if part == "python":
         return _found(
             r"(\d+) tests collected", _run([sys.executable, "-m", "pytest", "--collect-only", "-q"])
@@ -74,11 +81,14 @@ def main() -> int:
         parser.error(f"unknown part: {unknown[0]}")
     found = {part: count(part) for part in parts}
     if not args.check:
-        tests = {part: found[part] for part in PARTS[1:]}
-        FILE.write_text(json.dumps({"evals": found["evals"], "tests": tests}, indent=2) + "\n")
+        tests = {part: found[part] for part in ("python", "web", "browser")}
+        held = {"evals": found["evals"], "tools": found["tools"], "tests": tests}
+        FILE.write_text(json.dumps(held, indent=2) + "\n")
         return 0
     held = json.loads(FILE.read_text(encoding="utf-8"))
-    stale = [p for p in parts if found[p] != (held["evals"] if p == "evals" else held["tests"][p])]
+    stale = [
+        p for p in parts if found[p] != (held[p] if p in ("evals", "tools") else held["tests"][p])
+    ]
     for part in stale:
         print(f"results: {part} is now {found[part]}; run `uv run python scripts/results.py`")
     return 1 if stale else 0

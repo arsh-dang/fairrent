@@ -332,3 +332,9 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-25: Second deploy
 - `14ac862` deployed by the user; pages and /healthz answer. README: live demo link and how it differs.
+
+## 2026-12-25: Content rewrite, one reader per page
+- About for a reader with a minute, landing "Under the hood" with data figures (`fairrent coverage`, committed `coverage.json`), README for an engineer with detail in docs/RUNNING.md (AC-119, AC-145, AC-146). Why: the words read like internal notes.
+
+## 2026-12-25: Rollback drill
+- Run by the user. The first try failed on an image given without the `registry.fly.io/` prefix; the runbook now says so. Timings not recorded.

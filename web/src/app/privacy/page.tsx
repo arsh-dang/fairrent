@@ -19,7 +19,7 @@ const NOTES = [
   ["AI", "No AI model reads your check. Code works out every figure and writes the report."],
   [
     "How long",
-    "A check is deleted 24 hours after the run. It can't be read from then, and it is removed within the hour, or, if the server has gone to sleep, when it next starts.",
+    "A check can't be read after 24 hours, then is deleted: within the hour, or, if the server has gone to sleep, when it next starts.",
   ],
   ["Please", "Don't enter personal details. There is no account and nothing to sign up for."],
   [

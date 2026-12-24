@@ -330,7 +330,7 @@ for (const width of LANDING) {
     const nav = header.getByRole("navigation");
     if (width >= 744) {
       for (const [name, href] of [
-        ["How it works", "#how"],
+        ["Under the hood", "#how"],
         ["About", "/about"],
         ["GitHub", "https://github.com/arsh-dang/fairrent"],
       ] as const) {
@@ -371,10 +371,10 @@ for (const width of LANDING) {
       expect((await note.boundingBox())!.x).toBeGreaterThan(chip.x + chip.width);
     }
 
-    // three proofs, three steps, what you get, the call to action
+    // three proofs, three tools, what you get, the call to action
     const proof = page.getByRole("region", { name: "Why trust it" });
     await expect(proof.getByRole("listitem")).toHaveCount(3);
-    const how = page.getByRole("region", { name: "How it works" });
+    const how = page.getByRole("region", { name: "Under the hood" });
     await expect(how.getByRole("listitem")).toHaveCount(3);
     await expect(how.getByRole("listitem").first()).toHaveCSS("border-top-width", "1px");
     await expect(how.getByRole("listitem").first()).toHaveCSS("border-top-left-radius", "20px");
@@ -465,8 +465,8 @@ for (const width of WIDTHS) {
 test("the about page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("banner").getByRole("link", { name: "About" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("About");
-  await expect(page.getByRole("list", { name: "How a check runs" }).getByRole("listitem")).toHaveCount(6);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("FairRent");
+  await expect(page.getByRole("list", { name: "Highlights" }).getByRole("listitem")).toHaveCount(4);
   // one drawing at a time: left to right from two columns, top to bottom below
   for (const [width, across] of [
     [1440, true],
@@ -478,31 +478,24 @@ test("the about page", async ({ page }) => {
     const box = (await drawing.boundingBox())!;
     expect(box.width > box.height).toBe(across);
     await expect(drawing.getByText(/^MCP data/)).toBeVisible(); // two lines when narrow
-    await expect(drawing.getByText("human_approval")).toBeVisible();
+    // plain words drawn; the code name is only the hover text
+    await expect(drawing.locator("text", { hasText: "_" })).toHaveCount(0);
+    await expect(drawing.locator("title", { hasText: "human_approval" })).toHaveCount(1);
     // the two loops back, and a person on approval
     await expect(drawing.getByText(/^(search|too little data)/)).toBeVisible();
     await expect(drawing.getByText(/^changes/)).toBeVisible();
     await expect(drawing.locator("[data-person]")).toHaveCount(1);
+    const widest = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(widest).toBeLessThanOrEqual(width);
   }
-  // each list of decisions is one column: no half-empty rows
-  const lefts = await page
-    .getByRole("list", { name: "Decisions about MCP tools" })
-    .getByRole("listitem")
-    .evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().left)));
-  expect(new Set(lefts).size).toBe(1);
-  for (const name of ["MCP tools", "Evals", "Human approval", "Security"]) {
-    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
-    const links = page.getByRole("list", { name: `Decisions about ${name}` }).getByRole("link");
-    expect(await links.first().getAttribute("href")).toContain("/blob/master/docs/adr/");
-    expect(await links.first().textContent()).toMatch(/^[A-Z].* .*ADR \d{4}$/);
-  }
-  await expect(page.getByRole("list", { name: "Tech stack" }).getByRole("listitem")).toHaveCount(6);
-  await expect(page.getByText("Built by Arsh Dang.")).toBeVisible();
-  const shown = page.getByRole("region", { name: "Results" }).locator("dd");
-  const { evals, tests } = results;
-  await expect(shown).toHaveText(
-    [`${evals.passed}/${evals.total}`, tests.python, tests.web, tests.browser].map(String),
-  );
+  const decisions = page.getByRole("list", { name: "Decisions" }).getByRole("link");
+  await expect(decisions).toHaveCount(6);
+  expect(await decisions.first().getAttribute("href")).toContain("/blob/master/docs/adr/");
+  await expect(page.getByRole("list", { name: "Stack" }).getByRole("listitem")).toHaveCount(9);
+  await expect(page.getByText(/^Built with Claude Code/)).toBeVisible();
+  // the figures on the cards are the counted ones
+  const figures = page.getByRole("list", { name: "Highlights" }).getByRole("listitem");
+  await expect(figures.last()).toContainText(`${results.evals.passed}/${results.evals.total}`);
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     expect(await broken(page)).toEqual([]);

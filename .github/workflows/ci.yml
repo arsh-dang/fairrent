@@ -54,7 +54,7 @@ jobs:
       - name: Replay evals
         run: uv run python evals/run_evals.py --provider gemini --model gemini-3.5-flash-lite
       - name: The About page's eval and test figures are current
-        run: uv run python scripts/results.py --check evals,python
+        run: uv run python scripts/results.py --check evals,tools,python
       - name: Audit Python dependencies (any known vulnerability fails)
         run: |
           uv export --frozen --all-groups --no-emit-project -o "$RUNNER_TEMP/requirements.txt"

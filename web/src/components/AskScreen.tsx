@@ -3,11 +3,11 @@
 import { useSyncExternalStore } from "react";
 
 import { CallToAction } from "@/components/CallToAction";
-import { HowItWorks } from "@/components/HowItWorks";
 import { ProofStrip } from "@/components/ProofStrip";
 import { RentCheckForm } from "@/components/RentCheckForm";
 import { RunView } from "@/components/RunView";
 import { SampleReport } from "@/components/SampleReport";
+import { UnderTheHood } from "@/components/UnderTheHood";
 import { WhatYouGet } from "@/components/WhatYouGet";
 import { COVERED } from "@/lib/credits";
 import { WRAP } from "@/lib/gutter";
@@ -37,7 +37,7 @@ export function AskScreen() {
           </div>
           <ProofStrip />
         </div>
-        <HowItWorks />
+        <UnderTheHood />
         <WhatYouGet />
         <CallToAction />
       </>

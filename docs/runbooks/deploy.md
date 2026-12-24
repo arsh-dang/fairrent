@@ -1,6 +1,6 @@
 # Deploy, rollback and monitoring (public demo)
 
-ADR-0025, ADR-0026, ADR-0027, SPEC AC-138 and AC-140. First deploy 2026-12-24; **the rollback drill has not been run.** Commands marked *you* are typed by the owner in their own terminal; secrets never go to an agent or into a command line.
+ADR-0025, ADR-0026, ADR-0027, SPEC AC-138 and AC-140. First deploy 2026-12-24; rollback drill run by the owner 2026-12-25. Commands marked *you* are typed by the owner in their own terminal; secrets never go to an agent or into a command line.
 
 ## Before the first deploy
 - Neon: a project in **AWS Singapore (`aws-ap-southeast-1`)**, Postgres 18, with schema, roles and data (below). Settings > Postgres > History window must read **0**: the privacy page depends on it.
@@ -77,7 +77,14 @@ Do this in a terminal of its own and close it afterwards. You need `psql`, and t
 
 ## Deploy
 1. The commit is on `master` and its CI run is green.
-2. If `migrations/hosted/` changed since the last deploy, first run `fairrent hosted-setup` (*you*, as on 2026-12-24). It needs `FAIRRENT_DB_HOST`, `FAIRRENT_DB_NAME=neondb`, `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` and the three role passwords exported, then `uv run fairrent hosted-setup --admin-user neondb_owner`, which asks for the owner password. It sets all three role passwords, so give it the current ones. Hosted migrations only add: an older image must run on the newer schema.
+2. If `migrations/hosted/` changed since the last deploy, first run `fairrent hosted-setup` (*you*, as on 2026-12-24). It needs `FAIRRENT_DB_HOST`, `FAIRRENT_DB_NAME=neondb`, `FAIRRENT_DB_SSLROOTCERT=/etc/ssl/cert.pem` and the three role passwords exported, then `uv run fairrent hosted-setup --admin-user neondb_owner`, which asks for the owner password. It sets all three role passwords, so give it the current ones, typed at a prompt so none reaches the shell history (block below), and close the terminal afterwards. Hosted migrations only add: an older image must run on the newer schema.
+
+   ```
+   read -rs "FAIRRENT_API_PASSWORD?api password: "; echo; export FAIRRENT_API_PASSWORD
+   read -rs "FAIRRENT_TOOLS_PASSWORD?tools password: "; echo; export FAIRRENT_TOOLS_PASSWORD
+   read -rs "FAIRRENT_PURGE_PASSWORD?purge password: "; echo; export FAIRRENT_PURGE_PASSWORD
+   ```
+
 3. `gh workflow run deploy.yml`, then approve the waiting run in the Actions tab after checking the commit it shows.
 4. The workflow fails unless `/healthz` answers and exactly one machine exists.
 5. `/healthz` is the web server alone: **run one check on the site through to approval**, which also proves the API and database.
@@ -97,6 +104,8 @@ Fly has no rollback command; a rollback redeploys an earlier image (<https://doc
 fly releases --app "$APP" --image          # pick the last good image
 gh workflow run deploy.yml -f image=registry.fly.io/$APP:deployment-<id>
 ```
+Give the image with its full `registry.fly.io/<app>:` prefix, or the run fails with "not an image of this app". The newest release is what is running now: pick an older one.
+
 **Before approving, check `git diff <last good commit> <commit of the run> -- fly.toml`**: a rollback uses `master`'s `fly.toml`, whether or not CI passed for it. A rollback does not ask that `master`'s CI passed. If GitHub is unavailable: `fly deploy --app "$APP" --image <image> --rollback --ha=false`.
 
 **Stop the site at once:** `fly scale count 0 --app "$APP"`. Bring it back with a deploy.

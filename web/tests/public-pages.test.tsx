@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import About from "@/app/about/page";
 import Examples from "@/app/examples/page";
 import Privacy from "@/app/privacy/page";
-import { HowItWorks } from "@/components/HowItWorks";
+import { UnderTheHood } from "@/components/UnderTheHood";
 import { ProofStrip } from "@/components/ProofStrip";
 import { PublicMode } from "@/components/PublicMode";
 import { ReviewControls } from "@/components/ReviewControls";
@@ -48,7 +48,7 @@ describe("the public pages promise only what public mode does", () => {
     open(
       <>
         <ProofStrip />
-        <HowItWorks />
+        <UnderTheHood />
         <WhatYouGet />
       </>,
     );
@@ -59,7 +59,7 @@ describe("the public pages promise only what public mode does", () => {
   it("keeps the local words in local mode", () => {
     render(
       <>
-        <HowItWorks />
+        <UnderTheHood />
         <WhatYouGet />
       </>,
     );
@@ -69,7 +69,7 @@ describe("the public pages promise only what public mode does", () => {
 
   it("says on About that this demo runs without a model", () => {
     render(<About />);
-    expect(text()).toMatch(/This public demo runs without an AI model/);
+    expect(text()).toMatch(/This public demo runs the code-only path, with no AI model/);
     expect(text()).not.toMatch(/listen on this computer only/);
   });
 
@@ -88,7 +88,7 @@ describe("the privacy note", () => {
       /one cookie/i,
       /network address/i,
       /no AI model reads/i,
-      /deleted 24 hours after the run/i,
+      /can't be read after 24 hours, then is deleted/i,
       /if the server has gone to sleep, when it next starts/i,
       /don.t enter personal details/i,
       /not (legal or financial )?advice/i,

@@ -561,21 +561,21 @@ One shadow, `raised`, for the form box, the report and landing cards and the app
 - **Demo note:** "Demo. Don't enter personal details." in muted caption beside the example button, not dismissible.
 - **Rent-check box:** four labelled segments (Area, Bedrooms, Type, Weekly rent, the rent between a "$" and "/week") in a rounded box, one row in a pill with the button at its end from 1280px (14px values, the hero columns at 1.75 to 1), two by two from 744px and one per row below; a blue pill button, "Check rent" at every width (with its icon below 1280px), full width under the fields when they stack. An invalid field shows red text below, linked to its input, and takes focus on submit.
 - **Below the pill:** an example that fills the form without sending it.
-- **App bar:** every page, the mark and "FairRent" on the left; "How it works", "About" and GitHub on the right; one hairline below.
+- **App bar:** every page, the mark and "FairRent" on the left; "Under the hood", "About" and GitHub on the right; one hairline below.
 - **Sample report:** a still report card labelled "Example", with made-up figures that say so: the verdict badge, the gap as its large figure, a range bar with the figures on it, three counts.
 - **Range bar:** for individual records only: a soft track, the typical range as an outlined band (the outline is the 3:1 control border), a tick at the median and a round marker at the asking rent in the verdict's colour. The four figures are written under it and one sentence says where the rent sits; the drawing is hidden from screen readers.
 - **Hero panel:** an eyebrow naming the coverage, the headline (36px on a phone, 56px above), one line, the form in a rounded box (one field per row on a phone, two by two above), the example button and the demo line, on a pale-tint panel; the sample card beside them from 1024px.
 - **Proof strip:** three short claims under the panel, above a hairline.
-- **How it works:** three outlined cards, each an icon tile, "Step n", a title and two lines.
+- **Under the hood:** three large figures about the data (with a muted note if months are missing), the three tools as outlined cards, then two bold-led lines.
 - **What you get:** three points beside a made-up preview card on a pale-tint panel.
 - **Call to action:** the one dark surface: a heading, a line and a button that brings the reader back to the form.
 - **Top bar:** sticks to the top, slightly see-through; its links give way to the footer's below 744px.
-- **Site footer:** every page, under a hairline: one row (mark and "FairRent"; How it works, About, GitHub, LinkedIn; "© 2026 Arsh Dang · General information, not advice"), then the report's credit and licence lines in small type.
+- **Site footer:** every page, under a hairline: one row (mark and "FairRent"; Under the hood, About, GitHub, LinkedIn; "© 2026 Arsh Dang · General information, not advice"), then the report's credit and licence lines in small type.
 - **Progress page:** on a pale-tint panel, five numbered steps with a line that fills as events arrive, beside a white stage: falling dots with no figures; the lease count and range bar marked "Not a report yet" over skeleton lines; then ticks for the checks that ran. Stacked below 1024px; still under reduced motion.
-- **Flow diagram:** About's agent graph in SVG: nodes outlined in the control border, card radius, with plain labels and the code name in the `code` style, curved loop-backs, the data server beside gathering, a person on approval (the node outlined in blue). Left to right from 1024px, top to bottom below; hidden from screen readers, which get the same steps as a list.
+- **Flow diagram:** About's agent graph in SVG: nodes outlined in the control border, card radius, with plain labels only (the code name is the hover title), curved loop-backs, the data server beside gathering, a person on approval (the node outlined in blue). Left to right from 1024px, top to bottom below; a screen reader hears the steps and loops as one description. The changes loop is left out in public mode.
 - **Decision panel:** from 1024px, beside the report and staying in view: verdict badge, the asking rent large, the median and the approval bar.
 - **Links by role:** top-bar links in ink without underline (underlined and darker blue on hover); GitHub a quiet ghost button with an icon; the example a soft pill chip; "Check another rent" and "Try again" outlined buttons; links inside prose always underlined. All keep the focus ring.
-- **Link cards:** About's decision links: a hairline card with the decision's title and its number.
+- **Decision list:** About's decision links: titles only, underlined, in a wrapping row.
 - **Chips:** the tech stack, soft-surface pills; not interactive.
 - **Step stream:** the run's steps in plain words with done, current and waiting marks; a polite live region.
 - **Report card:** the headline written by code (verdict, median and gap, percentile, typical range, recent leases), then the sections listed under Layout, ending with negotiation points when the report has them.

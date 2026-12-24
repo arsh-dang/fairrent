@@ -24,7 +24,7 @@ export function SiteFooter() {
           </Link>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-lg">
             <a href={how} className={NAV_LINK}>
-              How it works
+              Under the hood
             </a>
             <Link href="/about" prefetch={false} className={NAV_LINK}>
               About

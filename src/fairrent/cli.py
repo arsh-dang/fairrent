@@ -74,6 +74,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="prompt for the admin password (otherwise trust, ~/.pgpass or PGPASSWORD apply)",
     )
+    commands.add_parser("coverage", help="write the data figures the landing page shows")
     purge = commands.add_parser(
         "purge", help="delete runs and reports older than 30 days (a dry run without --apply)"
     )
@@ -286,6 +287,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 2
             return web.run_web(os.environ, port=args.port, api_port=args.api_port, from_file=held)
         return web.run_web(args.env, port=args.port, api_port=args.api_port)
+    if args.command == "coverage":
+        from fairrent import coverage, db
+
+        try:
+            return coverage.write(db.tools_connector(args.env), say=print)
+        except dbconfig.DbConfigError as exc:
+            print(f"config error: {exc}", file=sys.stderr)
+            return 2
+        except psycopg.Error as exc:  # the text can carry host or user: classify, never print it
+            print(f"coverage: FAILED, {dbconfig.classify_error(exc)}", file=sys.stderr)
+            return 1
     if args.command == "purge":
         return _with_redaction(args, _purge_with)
     if args.command == "fetch":

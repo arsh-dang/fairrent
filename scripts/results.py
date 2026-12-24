@@ -1,7 +1,8 @@
 """The figures the About page shows, counted from the eval run and the test suites.
 
-`python scripts/results.py` writes web/src/lib/results.json. `--check evals,python,web,browser`
-(any of them) counts again and fails if the file no longer says so; CI runs that.
+`python scripts/results.py` writes web/src/lib/results.json and the README's eval line.
+`--check evals,python,web,browser` (any of them) counts again and fails if the files no longer
+say so; CI runs that.
 """
 
 from __future__ import annotations
@@ -13,9 +14,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "web" / "src" / "lib" / "results.json"
+README = ROOT / "README.md"
+_EVAL_LINE = re.compile(r"^Evals: .*$", re.M)
 PARTS = ("evals", "tools", "python", "web", "browser")
 EVALS = [sys.executable, "evals/run_evals.py", "--provider", "gemini", "--model"]
 MODEL = "gemini-3.5-flash-lite"  # the model the CI eval step names: change both together
@@ -36,6 +40,20 @@ def _found(pattern: str, text: str) -> int:
     if match is None:
         raise SystemExit(f"results: no count matching {pattern!r}")
     return int(match.group(1))
+
+
+def eval_line(evals: dict[str, int]) -> str:
+    return (
+        f"Evals: {evals['passed']}/{evals['total']} passing on recorded replies "
+        f"({evals['skipped']} Victoria tasks skipped)"
+    )
+
+
+def with_eval_line(readme: str, evals: dict[str, int]) -> str:
+    written, found = _EVAL_LINE.subn(eval_line(evals), readme)
+    if found != 1:
+        raise SystemExit("results: the README needs exactly one line starting 'Evals: '")
+    return written
 
 
 def count(part: str) -> object:
@@ -79,16 +97,20 @@ def main() -> int:
     parts = [p for p in args.check.split(",") if p] or list(PARTS)
     if unknown := [p for p in parts if p not in PARTS]:
         parser.error(f"unknown part: {unknown[0]}")
-    found = {part: count(part) for part in parts}
+    found: dict[str, Any] = {part: count(part) for part in parts}
     if not args.check:
         tests = {part: found[part] for part in ("python", "web", "browser")}
         held = {"evals": found["evals"], "tools": found["tools"], "tests": tests}
         FILE.write_text(json.dumps(held, indent=2) + "\n")
+        README.write_text(with_eval_line(README.read_text(encoding="utf-8"), found["evals"]))
         return 0
     held = json.loads(FILE.read_text(encoding="utf-8"))
     stale = [
         p for p in parts if found[p] != (held[p] if p in ("evals", "tools") else held["tests"][p])
     ]
+    readme = README.read_text(encoding="utf-8")
+    if "evals" in parts and with_eval_line(readme, found["evals"]) != readme:
+        stale = sorted({*stale, "evals"})
     for part in stale:
         print(f"results: {part} is now {found[part]}; run `uv run python scripts/results.py`")
     return 1 if stale else 0

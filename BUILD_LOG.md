@@ -341,3 +341,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-25: Third deploy, content rewrite
 - `d56e63b` pushed, CI green, deployed by the user. By GET only: pages and /healthz 200, /nope 404, landing and About show the new copy.
+
+## 2026-12-25: README polish
+- Wide hero picture: the approved 2300 report redrawn in the web app from its recorded figures (browser answers stubbed; no model or database). Eval table moved to docs/RUNNING.md; README keeps one line written by `scripts/results.py` (AC-146). Repo homepage set.

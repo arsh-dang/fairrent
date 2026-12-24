@@ -6,9 +6,9 @@ Is this rent fair? An AI agent that answers without being allowed to invent a nu
 
 <a href="https://fairrent.fly.dev"><img src="docs/brand/button-live-demo.svg" alt="Live demo" height="40"></a> <a href="src/fairrent"><img src="docs/brand/button-source.svg" alt="Source" height="40"></a>
 
-<img src="docs/screenshots/live-report-2300.png" width="470" alt="Approved report for a 2-bedroom unit in postcode 2300 asking $900: above typical, median $740, 179 recent leases, 84th percentile, typical range $625 to $850, two cheaper areas nearby and three negotiation points.">
+<img src="docs/screenshots/readme-hero.png" width="100%" alt="Approved report for a 2-bedroom unit in postcode 2300 asking $900 a week: above typical, $160 (21.6%) above the median of $740, typical range $625 to $850, 179 recent leases, 84th percentile.">
 
-<sub>A report from a local run with a model, on real records and a made-up asking rent. © State of New South Wales. For current information go to www.nsw.gov.au.</sub>
+<sub>An approved report on real records with a made-up asking rent, redrawn wide from its <a href="docs/examples/first-run.md">recorded figures</a>. © State of New South Wales. For current information go to www.nsw.gov.au.</sub>
 
 - **Real records:** NSW rental bond lodgements, reached only through three read-only MCP tools.
 - **Code does the maths:** every median, range and percentile is SQL and Python. A model never supplies a figure.
@@ -50,12 +50,7 @@ That replays recorded model replies through the real agent on made-up data. To r
 
 ## Eval results
 
-The latest run, replaying recorded replies, so it measures no latency or tokens.
-
-<!-- run-agent-evals updates this table -->
-| Date | Provider | Model | Tier | Pass rate | E23-E30 | Avg LLM calls | Latency | Tokens | Cost | Run |
-|------|----------|-------|------|-----|-----------|---------|---------------|---------|--------|------|
-| 2026-12-25 | gemini | gemini-3.5-flash-lite | free | 34/34 passed, 15 skipped: Victoria pending | E23-E30 8/8 | 1.5 | 0.0s | not reported | $0 (free tier) | complete |
+Evals: 34/34 passing on recorded replies (15 Victoria tasks skipped)
 
 <details>
 <summary>Roadmap</summary>

@@ -114,6 +114,7 @@ A complete `--live` run of every task also writes `evals/live.json`; then run `u
 | Date | Model | Mode | Passed | Skipped | Latency | Tokens |
 |---|---|---|---|---|---|---|
 | 2026-12-25 | gemini-3.5-flash-lite | replay | 34/34 | 15 |  |  |
+| 2026-12-25 | gemini-3.5-flash-lite | live | 34/34 | 15 | 2.8s | 25172 |
 
 ## Data figures on the landing page
 

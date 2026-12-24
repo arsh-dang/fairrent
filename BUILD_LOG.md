@@ -347,3 +347,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-25: Evals shown by category
 - README table by category (AC-147), live line only from a real live run, history table shorter. Why: one pass count did not say what is tested, and replay latency "0.0s" read as a measurement.
+
+## 2026-12-25: Live eval run
+- Run by the user (gemini-3.5-flash-lite, free tier, made-up data): 34/34, 15 skipped, 50 calls, 25,172 tokens, 2.8 s model time per task. Recordings re-made by it.

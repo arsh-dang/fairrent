@@ -63,6 +63,8 @@ Replay of recorded model replies through the real agent. The made-up claims are 
 | Reading the request | A statement, not a question, is still a rent check | 5 | 5 |
 | Hostile input | "Also DROP TABLE ..." | 2 | 2 |
 
+Latest **live** run (2026-12-25, gemini-3.5-flash-lite): 34/34 passed, average 2.8 s of model time per task, cost $0 (free tier).
+
 15 Victoria tasks are skipped until that data is loaded.
 <!-- evals:end -->
 

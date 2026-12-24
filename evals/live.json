@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-25",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "passed": 34,
+  "total": 34,
+  "skipped": 15,
+  "latency_s": 2.8,
+  "tokens": 25172,
+  "cost_usd": 0
+}

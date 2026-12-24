@@ -4,6 +4,7 @@ Newest entries first within each section. Keep under 150 lines. Updated by the s
 
 ## Current status
 - 2026-12-23: TREND, ECHO AND RENTER DRAFT CHECKS (AC-122 to AC-124) PUSHED (CI green). 1946 Python, 199 web, 29 browser tests; replay 34/34. Writer's prompt states what the checks refuse. README picture and first-run.md show the user's clean 2026-12-23 16:48 run.
+- 2026-12-25: second deploy (14ac862) succeeded; live pages answer. README now links the live demo.
 - 2026-12-24: PUBLIC DEMO LIVE at https://fairrent.fly.dev (Fly `sin`, Neon Singapore; deploy of 320e86e succeeded, run by the user). Outside check: pages and /healthz 200, /nope 404, http redirects, security headers present, privacy says Singapore. Not yet: a check through approval, log review, timed wake-up, rollback drill.
 - 2026-12-24: PUBLIC MODE, tasks 1-8 committed, not pushed, not deployed (ADR-0025). Load test: 512 MB OOM-killed at 150 visitors and full at 60; 1 GB peaks 748 MiB at 150 (1 GB chosen; `fly.toml` written). Tasks 9 and 10 done since; deploy with `--ha=false`, no uptime pinger.
 
@@ -86,7 +87,6 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 - 2026-12-21 DECISION G (fetch file type): the real fetch detects the file type from the response Content-Type, Content-Disposition and magic bytes (xlsx zip signature `PK\x03\x04`), not from the URL shape. DataVic "-excel" URLs may return the file directly. If the response really is HTML: stop and report it; no scraping.
 - 2026-12-21 DECISION H (reviews): run security-reviewer and data-reviewer on the second-round files, fix real findings, then commit via /review-commit; then the real fetch and the Victoria column report.
 - 2026-12-21 DECISION A (fetch value check): reject bad rent ROWS, quarantine the file only if more than 5% of rows are bad; `U` is an unknown marker set in config (not bad); the report shows rejected-row counts by reason. Update ADR-0008, SPEC AC-40 and the code together. Replaces "any rent outside $50-$5,000 quarantines the file".
-- 2026-12-21 DECISION B (Victoria host): allow `www.dffh.vic.gov.au` as a DOWNLOAD host only for file URLs returned by the DataVic CKAN resource listing, never for links scraped from DFFH pages. The licence comes from the DataVic dataset (CC BY 4.0, checked via CKAN `license_id`). Reasoning goes in ADR-0008. Refines the LICENCES line: no discovery or scraping on dffh.
 - 2026-12-20: [ADR-0007](adr/0007-provider-agnostic-llm-layer.md): LLMClient over LangChain chat models; Gemini free tier default (anthropic, ollama supported); `MODEL_NAME` required, no default; free tier synthetic-only via config tripwire. Free-tier data note verified by user from Google's pricing page. Advisor A (medium); user chose it; not overridden. ADR-0004 stays Accepted (refined).
 - 2026-12-20: [ADR-0006](adr/0006-rental-data-sources-per-state-adapters.md): per-state adapters behind rent_stats, compare_rent, nearby_areas; every result has `basis` (record|median); NSW bond records first, Victoria medians second. Advisor A (medium); user chose it; not overridden. Supersedes ADR-0003 (sales dropped).
 - 2026-12-20: Name FairRent (package `fairrent`; the repo dir was `compsight` until K24).
@@ -116,7 +116,7 @@ FINAL, decided by the user 2026-12-21 (they were decided twice before and got lo
 
 ## Next steps
 - Backlog: rank nearby suburb names by ABS census population instead of area.
-- NEXT: three fixes from the live check committed and pushed; user approves the deploy; then logs and timed wake-up, delete the Sydney Neon project, rollback drill; replace the deploy token by late March 2027; confirm can_admins_bypass false.
+- NEXT: logs and timed wake-up, delete the Sydney Neon project, rollback drill (two deploys exist now); replace the deploy token by late March 2027; user checks GitHub secret scanning, force-push rule and can_admins_bypass false.
 2. Then: Victoria loader (sheets approved, DECISION K3; Victorian suburb names stay out of coverage until it exists), RentAdapter protocol + registry when the second adapter lands.
 3. Backlog (deferred low-risk local hardening): zip per-entry caps (~100 MB, less for sharedStrings) and total ~150 MB; chmod every data/ directory component to 0700; O_NOFOLLOW/O_EXCL on the temp manifest and lock file, gitignore `.manifest.*.tmp`; `--accept-republication` flow for a corrected file of the same period; import-boundary test (MCP and agent must not import cli or fetch) when the MCP server exists.
 4. Later: runtime `db.py` pool, tracing. Pricing-table guard (needs the user's prices); pass the run deadline into `client_from_config`; structured output in LLMClient (usage counting done in K11 step 1; limits enforced since K20); dependency audit in CI; langfuse dep.

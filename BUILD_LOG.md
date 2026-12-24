@@ -329,3 +329,6 @@ Append-only. Newest first. Entries: date, what, why. Decisions: advisor recommen
 
 ## 2026-12-25: Fixes from the first live check
 - A second tab is offered the running check (AC-142; the run id goes only to its owner's cookie). The public wait no longer claims a draft is written or checked (AC-143). The report page lines up with the header (AC-144).
+
+## 2026-12-25: Second deploy
+- `14ac862` deployed by the user; pages and /healthz answer. README: live demo link and how it differs.

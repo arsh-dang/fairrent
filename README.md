@@ -2,9 +2,11 @@
 
 [![CI](https://github.com/arsh-dang/fairrent/actions/workflows/ci.yml/badge.svg)](https://github.com/arsh-dang/fairrent/actions/workflows/ci.yml)
 
+**[Live demo](https://fairrent.fly.dev)** (no AI model, see [below](#live-demo))
+
 FairRent checks whether an asking weekly rent is fair, using recorded rents for the same area, size and type of home. An AI agent drafts the report, and nothing is final until a human approves it.
 
-It is a portfolio project that runs on your own machine, with New South Wales data.
+It is a portfolio project with New South Wales data. It runs in full on your own machine, and a cut-down public demo is hosted online.
 
 ## Example
 
@@ -13,6 +15,18 @@ A [live run](docs/examples/first-run.md) on real NSW bond lodgements, with a mad
 <img src="docs/screenshots/live-report-2300.png" width="470" alt="Approved report for a 2-bedroom unit in postcode 2300 asking $900: above typical, median $740, 179 recent leases, 84th percentile, typical range $625 to $850, two cheaper areas nearby and three negotiation points.">
 
 © State of New South Wales. For current information go to www.nsw.gov.au.
+
+## Live demo
+
+<https://fairrent.fly.dev>. It runs the same calculations on the same data, with these differences:
+
+- **No AI model and no model key.** You use the form, code writes the report, and there are no negotiation points or requests for changes. A [recorded example](https://fairrent.fly.dev/examples) shows what a model adds.
+- You still approve or reject your own draft, and only you can read it.
+- A check is deleted 24 hours after it is run. The site and its database are in Singapore ([privacy note](https://fairrent.fly.dev/privacy)).
+- One check at a time, and 20 checks an hour from one network address.
+- The server sleeps when nobody is using it, so the first visit can be slow while it wakes.
+
+Decisions: [public mode](docs/adr/0025-public-demo-mode.md), [hosting](docs/adr/0027-public-demo-in-singapore.md). Deploy, rollback and monitoring: [runbook](docs/runbooks/deploy.md).
 
 ## How it works
 
@@ -62,7 +76,7 @@ uv run fairrent serve                            # one terminal
 uv run fairrent web                              # another, then open http://127.0.0.1:3000
 ```
 
-Needs Node 22 or newer and pnpm 10. `serve` replays recorded replies, which only answers requests already recorded: add `--live` for your own (made-up) ones. The web app holds the API token itself, so the browser never receives it. Anyone on your machine who can reach the page can approve reports ([ADR-0019](docs/adr/0019-web-frontend-loopback-proxy.md)): it is not built to be exposed to a network.
+Needs Node 22 or newer and pnpm 10. `serve` replays recorded replies, which only answers requests already recorded: add `--live` for your own (made-up) ones. The web app holds the API token itself, so the browser never receives it. Anyone on your machine who can reach the page can approve reports ([ADR-0019](docs/adr/0019-web-frontend-loopback-proxy.md)): it is not built to be exposed to a network. The live demo is a separate mode with its own guards.
 
 The screenshots in this table show **demo data**: made-up rents and scripted model text from the browser tests.
 
@@ -89,6 +103,8 @@ curl -s http://127.0.0.1:8000/runs -H "Authorization: Bearer $FAIRRENT_API_TOKEN
 Endpoints and errors: [SPEC](docs/SPEC.md) section 14.
 
 ## Before you type anything real
+
+This section is about running it yourself. The live demo sends nothing to a model.
 
 The default model is the Gemini API free tier. Google's pricing page lists "Used to improve our products: Yes" for the free tier ([source](https://ai.google.dev/gemini-api/docs/pricing), checked 2026-12-20), and people may review that data.
 

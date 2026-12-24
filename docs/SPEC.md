@@ -20,7 +20,7 @@ Non-goals (v1)
 - Personal data. Bond or lease records are used only for postcode, month, type, bedrooms and rent.
 - Ranking or comparing areas across different bases or states.
 - v1 scope: NSW (all postcodes with data); Victoria pending adapter (ADR-0024). Other states are out of scope. Later: Tasmania (record-level), SA Private Rent Report (medians), Queensland RTA (licence unconfirmed).
-- Accounts. Local mode is local only (§14, ADR-0019); a separate public demo mode has no accounts and no model (§15, ADR-0025; designed, nothing deployed). The earlier PSI sales plan is dropped.
+- Accounts. Local mode is local only (§14, ADR-0019); a separate public demo mode has no accounts and no model (§15, ADR-0025; live at https://fairrent.fly.dev). The earlier PSI sales plan is dropped.
 - Real-user traffic on the free LLM tier. Free-tier prompts may be used by the provider; only synthetic or test input until a local model is configured (paid tiers are refused, K28; ADR-0007).
 
 ## 2. Inputs
